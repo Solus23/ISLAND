@@ -1,0 +1,68 @@
+package com.example.dynamicisland.domain.model
+
+enum class IslandStylePreset {
+    AMOLED,
+    LIQUID_GLASS,
+    ADAPTIVE
+}
+
+enum class AccentPreset(val label: String, val colorHex: Long) {
+    ADAPTIVE("Adaptive", 0xFF38BDF8),
+    ELECTRIC_CYAN("Electric Cyan", 0xFF38BDF8),
+    ORIGIN_VIOLET("Origin Violet", 0xFF8B5CF6),
+    EMERALD("Emerald", 0xFF34D399),
+    AMBER("Amber", 0xFFFBBF24),
+    CORAL("Coral", 0xFFFB7185)
+}
+
+enum class TapAction(val label: String) {
+    EXPAND_COLLAPSE("Expand / Collapse"),
+    OPEN_APP("Open Source App"),
+    TOGGLE_PLAYBACK("Play / Pause Media")
+}
+
+enum class LongPressAction(val label: String) {
+    CONTEXT_MENU("Show Quick Actions"),
+    DISMISS_CURRENT("Dismiss Activity"),
+    SWITCH_ACTIVITY("Cycle Next Activity")
+}
+
+data class IslandPreferences(
+    val islandEnabled: Boolean = false,
+    val stylePreset: IslandStylePreset = IslandStylePreset.ADAPTIVE,
+    val compactWidthDp: Float = 136f,
+    val compactHeightDp: Float = 36f,
+    val topMarginDp: Float = 10f,
+    val horizontalOffsetDp: Float = 0f,
+    val cornerRadiusDp: Float = 26f,
+    val glassOpacity: Float = 0.86f,
+    val glowIntensity: Float = 0.55f,
+    val animationSpeed: Float = 1.0f,
+    val accentPreset: AccentPreset = AccentPreset.ADAPTIVE,
+    val reducedMotion: Boolean = false,
+
+    // Activity toggles
+    val enableNotifications: Boolean = true,
+    val enableMedia: Boolean = true,
+    val enableCharging: Boolean = true,
+    val enableBatteryAlerts: Boolean = true,
+    val enableBluetooth: Boolean = true,
+    val enableVolume: Boolean = true,
+    val enableTimer: Boolean = true,
+    val enableStopwatch: Boolean = true,
+    val enableCalls: Boolean = false,
+
+    // Notification app filter
+    val filterAllApps: Boolean = true,
+    val allowedNotificationPackages: Set<String> = emptySet(),
+
+    // Gestures
+    val tapAction: TapAction = TapAction.EXPAND_COLLAPSE,
+    val longPressAction: LongPressAction = LongPressAction.CONTEXT_MENU,
+    val swipeHorizontalEnabled: Boolean = true,
+    val swipeUpToDismissEnabled: Boolean = true,
+    val gestureSensitivity: Float = 1.0f,
+    val autoHideDurationSec: Int = 5,
+    val hapticFeedback: Boolean = true,
+    val autoStartOnBoot: Boolean = false
+)

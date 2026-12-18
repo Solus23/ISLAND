@@ -1,0 +1,107 @@
+<resources>
+    <string name="app_name">Dynamic Island</string>
+    <string name="notification_listener_label">Dynamic Island Notification Bridge</string>
+    <string name="fgs_channel_name">Dynamic Island Service</string>
+    <string name="fgs_channel_desc">Keeps the interactive Dynamic Island overlay responsive</string>
+    <string name="fgs_notification_title">Dynamic Island is active</string>
+    <string name="fgs_notification_text">Tap to open customization controls</string>
+    <string name="test_channel_name">Island Test Alerts</string>
+    <string name="test_channel_desc">Sample notifications triggered from the Dynamic Island dashboard</string>
+    <string name="test_notification_title">Live Flight Update</string>
+    <string name="test_notification_text">Gate B14 boarding begins in 12 minutes</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_appearance">Style</string>
+    <string name="nav_activities">Activities</string>
+    <string name="nav_gestures">Gestures</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home -->
+    <string name="home_headline">Dynamic Island</string>
+    <string name="home_subtitle">Adaptive AMOLED &amp; Liquid Glass</string>
+    <string name="island_enabled_title">Enable Floating Island</string>
+    <string name="island_enabled_subtitle">Display an adaptive pill near the camera cutout</string>
+    <string name="service_status_active">Overlay Active</string>
+    <string name="service_status_standby">Standby</string>
+    <string name="service_status_permission_needed">Overlay Permission Needed</string>
+    <string name="live_preview_title">Interactive Live Stage</string>
+    <string name="live_preview_hint">Tap to expand, swipe horizontally to switch, swipe up to dismiss</string>
+    <string name="test_notification_btn">Send Test Notification</string>
+    <string name="test_timer_btn">Start 45s Demo Timer</string>
+    <string name="test_music_btn">Preview Media Card</string>
+
+    <!-- Permissions -->
+    <string name="perm_overlay_title">Display Over Other Apps</string>
+    <string name="perm_overlay_desc">Required to render the floating AMOLED pill above system apps without blocking status bar touches.</string>
+    <string name="perm_notif_listener_title">Notification Access</string>
+    <string name="perm_notif_listener_desc">Reads active notification titles, icons, and actions locally on-device. Never uploaded.</string>
+    <string name="perm_post_notif_title">Post Notifications</string>
+    <string name="perm_post_notif_desc">Allows the lightweight foreground service indicator and dashboard test alerts.</string>
+    <string name="perm_bluetooth_title">Bluetooth Devices</string>
+    <string name="perm_bluetooth_desc">Detects connected wireless audio accessories and supported battery telemetry.</string>
+    <string name="perm_phone_title">Call Status Detection</string>
+    <string name="perm_phone_desc">Optional permission to show active call state and elapsed duration without replacing your dialer.</string>
+    <string name="grant_permission">Grant</string>
+    <string name="permission_granted">Granted</string>
+    <string name="permission_missing">Missing</string>
+    <string name="permission_optional">Optional</string>
+
+    <!-- Appearance -->
+    <string name="style_preset_title">Surface Preset</string>
+    <string name="style_amoled">True AMOLED</string>
+    <string name="style_liquid_glass">Liquid Glass</string>
+    <string name="style_adaptive">Adaptive Hybrid</string>
+    <string name="pill_width_label">Compact Pill Width</string>
+    <string name="pill_height_label">Compact Pill Height</string>
+    <string name="pill_offset_y_label">Top Margin Offset</string>
+    <string name="pill_offset_x_label">Horizontal Alignment Offset</string>
+    <string name="corner_radius_label">Corner Radius</string>
+    <string name="glass_alpha_label">Glass Opacity</string>
+    <string name="glow_intensity_label">Rim Glow Intensity</string>
+    <string name="anim_speed_label">Animation Speed</string>
+    <string name="accent_color_label">Accent Lighting</string>
+    <string name="reduced_motion_label">Reduced Motion</string>
+    <string name="reduced_motion_desc">Use crisp fades instead of spring morphing</string>
+
+    <!-- Activities -->
+    <string name="activity_notifications">Notifications</string>
+    <string name="activity_notifications_desc">Live alerts, app badges, and notification actions</string>
+    <string name="activity_media">Media Playback</string>
+    <string name="activity_media_desc">Active MediaSession artwork, scrubber, and transport</string>
+    <string name="activity_charging">Charging Pulse</string>
+    <string name="activity_charging_desc">Instant feedback when power is connected</string>
+    <string name="activity_battery">Low &amp; Full Battery</string>
+    <string name="activity_battery_desc">Alert when battery drops below 20% or reaches 100%</string>
+    <string name="activity_bluetooth">Bluetooth Accessories</string>
+    <string name="activity_bluetooth_desc">Show connected earbuds, headphones, or speakers</string>
+    <string name="activity_volume">Volume HUD</string>
+    <string name="activity_volume_desc">Smooth animated indicator on hardware volume changes</string>
+    <string name="activity_timer">Countdown Timer</string>
+    <string name="activity_timer_desc">Monotonic timer controls directly in the island</string>
+    <string name="activity_stopwatch">Stopwatch</string>
+    <string name="activity_stopwatch_desc">Live lap-ready elapsed stopwatch</string>
+    <string name="activity_calls">Supported Call Status</string>
+    <string name="activity_calls_desc">Displays active call duration when supported by device</string>
+    <string name="filter_apps_button">Allowed Notification Apps</string>
+
+    <!-- Gestures -->
+    <string name="tap_action_label">Single Tap Behavior</string>
+    <string name="long_press_action_label">Long Press Behavior</string>
+    <string name="swipe_horizontal_label">Swipe Left / Right to Switch</string>
+    <string name="swipe_up_dismiss_label">Swipe Up to Dismiss</string>
+    <string name="gesture_sensitivity_label">Gesture Sensitivity</string>
+    <string name="auto_hide_label">Auto-Collapse Delay</string>
+    <string name="haptic_feedback_label">Haptic Feedback</string>
+
+    <!-- Settings -->
+    <string name="battery_guidance_title">Manufacturer Battery Guidance</string>
+    <string name="battery_guidance_body">To prevent OEM task killers (Samsung One UI, Xiaomi HyperOS, Vivo OriginOS, Realme UI) from stopping the notification bridge, set Dynamic Island battery usage to Unrestricted in Android App Info.</string>
+    <string name="open_battery_settings">Open Battery Settings</string>
+    <string name="open_app_info">Open App Info</string>
+    <string name="diagnostics_title">System Diagnostics</string>
+    <string name="privacy_title">Privacy &amp; On-Device Guarantee</string>
+    <string name="privacy_body">All notification titles, media metadata, and device telemetry remain strictly on your device. No analytics, cloud sync, or external servers are used.</string>
+    <string name="reset_preferences">Reset All Preferences</string>
+    <string name="app_version_label">Version 1.0 • API 26+</string>
+</resources>

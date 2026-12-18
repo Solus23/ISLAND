@@ -1,0 +1,195 @@
+package com.example.dynamicisland.domain.model
+
+import android.app.PendingIntent
+import android.graphics.Bitmap
+
+enum class ActivityType {
+    CALL,
+    TIMER,
+    STOPWATCH,
+    MEDIA,
+    NOTIFICATION,
+    BLUETOOTH,
+    BATTERY,
+    VOLUME
+}
+
+enum class ActivityPriority(val weight: Int) {
+    CRITICAL(100),
+    HIGH(80),
+    MEDIUM_HIGH(70),
+    MEDIUM(55),
+    LOW(35),
+    TRANSIENT(25)
+}
+
+enum class IslandDisplayState {
+    IDLE,
+    COMPACT,
+    EXPANDED,
+    DISMISSING,
+    HIDDEN
+}
+
+enum class BluetoothCategory {
+    HEADPHONES,
+    SPEAKER,
+    WATCH,
+    CAR,
+    GENERIC
+}
+
+data class NotificationActionItem(
+    val title: String,
+    val actionIndex: Int,
+    val pendingIntent: PendingIntent? = null
+)
+
+sealed class IslandActivity {
+    abstract val id: String
+    abstract val type: ActivityType
+    abstract val priority: ActivityPriority
+    abstract val updatedAtMs: Long
+    abstract val autoCollapseEligible: Boolean
+
+    data class CallStatus(
+        override val id: String = "call_active",
+        val callerName: String,
+        val callStateLabel: String,
+        val startedAtElapsedMs: Long,
+        val isOngoing: Boolean,
+        val packageName: String? = null,
+        val contentIntent: PendingIntent? = null,
+        override val priority: ActivityPriority = ActivityPriority.CRITICAL,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = false
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.CALL
+    }
+
+    data class TimerActivity(
+        override val id: String = "timer_primary",
+        val label: String = "Timer",
+        val totalDurationMs: Long,
+        val remainingMs: Long,
+        val isRunning: Boolean,
+        val endElapsedMs: Long,
+        val isFinished: Boolean = false,
+        override val priority: ActivityPriority = ActivityPriority.HIGH,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = false
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.TIMER
+    }
+
+    data class StopwatchActivity(
+        override val id: String = "stopwatch_primary",
+        val label: String = "Stopwatch",
+        val elapsedMs: Long,
+        val isRunning: Boolean,
+        val startedAtElapsedMs: Long,
+        val lapCount: Int = 0,
+        val lastLapMs: Long = 0L,
+        override val priority: ActivityPriority = ActivityPriority.MEDIUM_HIGH,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = false
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.STOPWATCH
+    }
+
+    data class MediaPlayback(
+        override val id: String,
+        val title: String,
+        val artist: String,
+        val album: String = "",
+        val appName: String,
+        val packageName: String,
+        val isPlaying: Boolean,
+        val durationMs: Long,
+        val positionMs: Long,
+        val artwork: Bitmap? = null,
+        override val priority: ActivityPriority = ActivityPriority.MEDIUM,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = false
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.MEDIA
+    }
+
+    data class NotificationAlert(
+        override val id: String,
+        val notificationKey: String,
+        val packageName: String,
+        val appName: String,
+        val title: String,
+        val text: String,
+        val timestampMs: Long,
+        val appIcon: Bitmap? = null,
+        val contentIntent: PendingIntent? = null,
+        val actions: List<NotificationActionItem> = emptyList(),
+        val isClearable: Boolean = true,
+        override val priority: ActivityPriority = ActivityPriority.HIGH,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = true
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.NOTIFICATION
+    }
+
+    data class BluetoothDeviceActivity(
+        override val id: String,
+        val deviceName: String,
+        val category: BluetoothCategory,
+        val isConnected: Boolean,
+        val batteryPercent: Int? = null,
+        override val priority: ActivityPriority = ActivityPriority.LOW,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = true
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.BLUETOOTH
+    }
+
+    data class BatteryStatus(
+        override val id: String = "battery_status",
+        val percentage: Int,
+        val isCharging: Boolean,
+        val isFull: Boolean,
+        val isLow: Boolean,
+        val sourceLabel: String,
+        override val priority: ActivityPriority = ActivityPriority.LOW,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = true
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.BATTERY
+    }
+
+    data class VolumeStatus(
+        override val id: String = "volume_status",
+        val streamLabel: String,
+        val currentVolume: Int,
+        val maxVolume: Int,
+        val isMuted: Boolean,
+        override val priority: ActivityPriority = ActivityPriority.TRANSIENT,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = true
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.VOLUME
+    }
+}
+
+data class IslandUiState(
+    val displayState: IslandDisplayState = IslandDisplayState.IDLE,
+    val activities: List<IslandActivity> = emptyList(),
+    val selectedActivityId: String? = null,
+    val showContextMenu: Boolean = false
+) {
+    val primaryActivity: IslandActivity?
+        get() = activities.firstOrNull { it.id == selectedActivityId } ?: activities.firstOrNull()
+
+    val secondaryActivity: IslandActivity?
+        get() {
+            val primary = primaryActivity ?: return null
+            return activities.firstOrNull { it.id != primary.id }
+        }
+
+    val hasMultipleActivities: Boolean
+        get() = activities.size > 1
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Dynamic Island",
+  "description": "Adaptive AMOLED & Liquid Glass Dynamic Island for Android with real-time notifications, media playback, battery, Bluetooth, volume, timer, and call status integrations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,267 @@
+package com.example.dynamicisland.integrations
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.example.dynamicisland.domain.model.ActivityPriority
+import com.example.dynamicisland.domain.model.ActivityType
+import com.example.dynamicisland.domain.model.IslandActivity
+import com.example.dynamicisland.domain.usecase.IslandActivityManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class MediaIntegration(
+    private val context: Context,
+    private val activityManager: IslandActivityManager,
+    private val scope: CoroutineScope
+) {
+    private val mediaSessionManager =
+        context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+    private val listenerComponent =
+        ComponentName(context, IslandNotificationListenerService::class.java)
+
+    private var enabled = true
+    private var registered = false
+    private var activeController: MediaController? = null
+    private var progressJob: Job? = null
+
+    private val controllerCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            publishFromController(activeController)
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            publishFromController(activeController)
+        }
+
+        override fun onSessionDestroyed() {
+            detachActiveController()
+            refreshActiveSessions()
+        }
+    }
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        handleSessionsChanged(controllers.orEmpty())
+    }
+
+    fun start() {
+        val manager = mediaSessionManager ?: return
+        if (registered) return
+        runCatching {
+            manager.addOnActiveSessionsChangedListener(
+                sessionsListener,
+                listenerComponent,
+                Handler(Looper.getMainLooper())
+            )
+            registered = true
+            refreshActiveSessions()
+        }
+    }
+
+    fun stop() {
+        progressJob?.cancel()
+        detachActiveController()
+        val manager = mediaSessionManager
+        if (registered && manager != null) {
+            runCatching { manager.removeOnActiveSessionsChangedListener(sessionsListener) }
+        }
+        registered = false
+        activityManager.removeByType(ActivityType.MEDIA)
+    }
+
+    fun setEnabled(isEnabled: Boolean) {
+        enabled = isEnabled
+        if (!isEnabled) {
+            progressJob?.cancel()
+            activityManager.removeByType(ActivityType.MEDIA)
+        } else {
+            refreshActiveSessions()
+        }
+    }
+
+    fun refreshActiveSessions() {
+        val manager = mediaSessionManager ?: return
+        if (!enabled) return
+        val controllers = runCatching {
+            manager.getActiveSessions(listenerComponent)
+        }.getOrNull() ?: return
+        handleSessionsChanged(controllers)
+    }
+
+    fun togglePlayPause() {
+        val controller = activeController ?: return
+        val state = controller.playbackState?.state
+        if (state == PlaybackState.STATE_PLAYING) {
+            controller.transportControls.pause()
+        } else {
+            controller.transportControls.play()
+        }
+    }
+
+    fun skipToNext() {
+        activeController?.transportControls?.skipToNext()
+    }
+
+    fun skipToPrevious() {
+        activeController?.transportControls?.skipToPrevious()
+    }
+
+    fun seekTo(positionMs: Long) {
+        activeController?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+    }
+
+    fun openMediaApp() {
+        val pkg = activeController?.packageName ?: return
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
+        launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(launchIntent) }
+    }
+
+    private fun handleSessionsChanged(controllers: List<MediaController>) {
+        if (!enabled) return
+        val preferred = controllers.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: controllers.firstOrNull {
+            val st = it.playbackState?.state
+            st == PlaybackState.STATE_PAUSED || st == PlaybackState.STATE_BUFFERING
+        }
+
+        if (preferred == null) {
+            detachActiveController()
+            activityManager.removeByType(ActivityType.MEDIA)
+            return
+        }
+
+        if (activeController?.sessionToken != preferred.sessionToken) {
+            detachActiveController()
+            activeController = preferred
+            preferred.registerCallback(controllerCallback, Handler(Looper.getMainLooper()))
+        }
+        publishFromController(preferred)
+    }
+
+    private fun detachActiveController() {
+        progressJob?.cancel()
+        activeController?.let { runCatching { it.unregisterCallback(controllerCallback) } }
+        activeController = null
+    }
+
+    private fun publishFromController(controller: MediaController?) {
+        if (!enabled || controller == null) return
+        val metadata = controller.metadata
+        val playbackState = controller.playbackState
+        val stateCode = playbackState?.state ?: PlaybackState.STATE_NONE
+
+        if (stateCode == PlaybackState.STATE_NONE || stateCode == PlaybackState.STATE_STOPPED) {
+            progressJob?.cancel()
+            activityManager.removeByType(ActivityType.MEDIA)
+            return
+        }
+
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: ""
+        if (title.isBlank()) {
+            // Do not fabricate track info when metadata is absent
+            return
+        }
+
+        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: ""
+        val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+        val artwork = extractArtwork(metadata)
+        val isPlaying = stateCode == PlaybackState.STATE_PLAYING
+        val pkg = controller.packageName
+        val appName = resolveAppLabel(pkg)
+        val position = computeCurrentPosition(playbackState, duration)
+
+        activityManager.upsertActivity(
+            IslandActivity.MediaPlayback(
+                id = "media_$pkg",
+                title = title,
+                artist = artist,
+                album = album,
+                appName = appName,
+                packageName = pkg,
+                isPlaying = isPlaying,
+                durationMs = duration,
+                positionMs = position,
+                artwork = artwork,
+                priority = if (isPlaying) ActivityPriority.MEDIUM_HIGH else ActivityPriority.MEDIUM
+            )
+        )
+
+        if (isPlaying && duration > 0L) {
+            startProgressTicker(controller, duration)
+        } else {
+            progressJob?.cancel()
+        }
+    }
+
+    private fun startProgressTicker(controller: MediaController, durationMs: Long) {
+        progressJob?.cancel()
+        progressJob = scope.launch {
+            while (isActive && enabled && activeController?.sessionToken == controller.sessionToken) {
+                delay(1000L)
+                val ps = controller.playbackState ?: break
+                if (ps.state != PlaybackState.STATE_PLAYING) break
+                val currentPos = computeCurrentPosition(ps, durationMs)
+                val currentState = activityManager.uiState.value.activities
+                    .filterIsInstance<IslandActivity.MediaPlayback>()
+                    .firstOrNull { it.id == "media_${controller.packageName}" } ?: break
+                activityManager.upsertActivity(
+                    currentState.copy(
+                        positionMs = currentPos,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    private fun extractArtwork(metadata: MediaMetadata?): Bitmap? {
+        val raw = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: return null
+        return if (raw.width > 256 || raw.height > 256) {
+            runCatching { Bitmap.createScaledBitmap(raw, 256, 256, true) }.getOrDefault(raw)
+        } else {
+            raw
+        }
+    }
+
+    private fun resolveAppLabel(packageName: String): String {
+        return runCatching {
+            val pm = context.packageManager
+            val appInfo = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(appInfo).toString()
+        }.getOrDefault(packageName)
+    }
+
+    companion object {
+        fun computeCurrentPosition(state: PlaybackState?, durationMs: Long): Long {
+            if (state == null) return 0L
+            val basePos = state.position.coerceAtLeast(0L)
+            val computed = if (state.state == PlaybackState.STATE_PLAYING && state.lastPositionUpdateTime > 0L) {
+                val delta = (SystemClock.elapsedRealtime() - state.lastPositionUpdateTime).coerceAtLeast(0L)
+                basePos + (delta * state.playbackSpeed).toLong()
+            } else {
+                basePos
+            }
+            return if (durationMs > 0L) computed.coerceIn(0L, durationMs) else computed
+        }
+    }
+}
