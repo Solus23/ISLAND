@@ -1,14 +1,22 @@
 package com.example.dynamicisland.ui.island
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,22 +27,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AvTimer
+import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
-import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.DeliveryDining
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocalTaxi
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Watch
-import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,7 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -53,19 +75,26 @@ import androidx.compose.ui.unit.sp
 import com.example.dynamicisland.domain.model.BluetoothCategory
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
+import com.example.dynamicisland.domain.model.JourneyKind
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.LiquidGlassEngine
+import com.example.dynamicisland.engine.LiquidGlassTokens
+import com.example.dynamicisland.engine.SmartIntentKind
+import com.example.dynamicisland.ui.glass.DarkGlassSurface
 import com.example.dynamicisland.utils.TimeFormatter
-import com.example.ui.theme.CrystalWhite
 
 @Composable
 fun CompactIslandContent(
     primaryActivity: IslandActivity?,
     secondaryActivity: IslandActivity?,
     prefs: IslandPreferences,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
+    showInlineSecondaryBadge: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val accentColor = tokens.accentColor
+    val textColor = tokens.primaryTextColor
+
     if (primaryActivity == null) {
         Box(
             modifier = modifier
@@ -78,7 +107,7 @@ fun CompactIslandContent(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
+                    .background(textColor.copy(alpha = 0.16f))
             )
         }
         return
@@ -87,34 +116,84 @@ fun CompactIslandContent(
     Row(
         modifier = modifier
             .height(prefs.compactHeightDp.coerceAtLeast(32f).dp)
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 11.dp)
             .testTag("compact_active_pill"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         CompactLeadingVisual(
             activity = primaryActivity,
-            accentColor = accentColor
+            accentColor = accentColor,
+            prefs = prefs
         )
 
         CompactCenterSummary(
             activity = primaryActivity,
+            textColor = textColor,
             modifier = Modifier.weight(1f, fill = false)
         )
 
         CompactTrailingIndicator(
             activity = primaryActivity,
-            secondaryActivity = secondaryActivity,
+            secondaryActivity = if (showInlineSecondaryBadge) secondaryActivity else null,
             accentColor = accentColor,
+            textColor = textColor,
             prefs = prefs
         )
+    }
+}
+
+/**
+ * iOS-signature detached circular secondary activity bubble floating beside the main pill.
+ */
+@Composable
+fun SecondaryActivityBubble(
+    activity: IslandActivity,
+    prefs: IslandPreferences,
+    baseTokens: LiquidGlassTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tint = LiquidGlassEngine.activityTint(activity.type)
+    val bubbleSize = prefs.compactHeightDp.coerceIn(32f, 44f).dp
+    val bubbleTokens = baseTokens.copy(accentColor = tint)
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(bubbleSize)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("detached_secondary_bubble"),
+        contentAlignment = Alignment.Center
+    ) {
+        DarkGlassSurface(
+            shape = CircleShape,
+            tokens = bubbleTokens,
+            cornerRadiusForGlow = bubbleSize / 2,
+            glowIntensity = prefs.glowIntensity * 0.7f,
+            showGlow = prefs.glowIntensity > 0.08f
+        ) {
+            Box(
+                modifier = Modifier.size(bubbleSize),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = iconForActivity(activity),
+                    contentDescription = "Switch to ${activity.type.name}",
+                    tint = tint,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun CompactLeadingVisual(
     activity: IslandActivity,
-    accentColor: Color
+    accentColor: Color,
+    prefs: IslandPreferences
 ) {
     when (activity) {
         is IslandActivity.MediaPlayback -> {
@@ -122,15 +201,48 @@ private fun CompactLeadingVisual(
                 bitmap = activity.artwork,
                 fallbackIcon = Icons.Rounded.MusicNote,
                 tint = accentColor,
-                contentDescription = activity.title
+                contentDescription = activity.title,
+                sizeDp = 22,
+                roundedSquare = true
             )
         }
         is IslandActivity.NotificationAlert -> {
             BitmapOrIconBadge(
                 bitmap = activity.appIcon,
-                fallbackIcon = Icons.Rounded.NotificationsActive,
+                fallbackIcon = if (activity.otpCode != null) Icons.Rounded.Pin else Icons.Rounded.NotificationsActive,
                 tint = accentColor,
                 contentDescription = activity.appName
+            )
+        }
+        is IslandActivity.SmartDropActivity -> {
+            BitmapOrIconBadge(
+                bitmap = activity.previewBitmap,
+                fallbackIcon = iconForActivity(activity),
+                tint = accentColor,
+                contentDescription = activity.kind.label,
+                sizeDp = 22,
+                roundedSquare = activity.previewBitmap != null
+            )
+        }
+        is IslandActivity.TimerActivity -> {
+            val ratio = if (activity.totalDurationMs > 0L) {
+                (activity.remainingMs.toFloat() / activity.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            CircularRingIconBadge(
+                progress = ratio,
+                icon = Icons.Rounded.Timer,
+                tint = accentColor,
+                contentDescription = activity.label,
+                reducedMotion = prefs.reducedMotion
+            )
+        }
+        is IslandActivity.LiveProgressActivity -> {
+            CircularRingIconBadge(
+                progress = activity.progress.coerceIn(0f, 1f),
+                icon = iconForActivity(activity),
+                tint = accentColor,
+                contentDescription = activity.journeyKind.label,
+                reducedMotion = prefs.reducedMotion
             )
         }
         else -> {
@@ -153,12 +265,58 @@ private fun CompactLeadingVisual(
 }
 
 @Composable
+private fun CircularRingIconBadge(
+    progress: Float,
+    icon: ImageVector,
+    tint: Color,
+    contentDescription: String,
+    reducedMotion: Boolean
+) {
+    val animated by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = AnimationEngine.floatProgressSpec(reducedMotion),
+        label = "compact_ring_progress"
+    )
+    Box(
+        modifier = Modifier.size(23.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(23.dp)) {
+            val stroke = 2.dp.toPx()
+            drawArc(
+                color = tint.copy(alpha = 0.22f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = tint,
+                startAngle = -90f,
+                sweepAngle = 360f * animated,
+                useCenter = false,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(12.dp)
+        )
+    }
+}
+
+@Composable
 private fun CompactCenterSummary(
     activity: IslandActivity,
+    textColor: Color,
     modifier: Modifier = Modifier
 ) {
     val labelText = when (activity) {
         is IslandActivity.CallStatus -> activity.callerName
+        is IslandActivity.SmartDropActivity -> activity.displayTitle
+        is IslandActivity.LiveProgressActivity -> activity.title
         is IslandActivity.TimerActivity -> activity.label
         is IslandActivity.StopwatchActivity -> activity.label
         is IslandActivity.MediaPlayback -> activity.title
@@ -170,7 +328,7 @@ private fun CompactCenterSummary(
 
     Text(
         text = labelText,
-        color = CrystalWhite,
+        color = textColor,
         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -183,6 +341,7 @@ private fun CompactTrailingIndicator(
     activity: IslandActivity,
     secondaryActivity: IslandActivity?,
     accentColor: Color,
+    textColor: Color,
     prefs: IslandPreferences
 ) {
     Row(
@@ -206,8 +365,25 @@ private fun CompactTrailingIndicator(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+            is IslandActivity.LiveProgressActivity -> {
+                Text(
+                    text = activity.etaLabel,
+                    color = accentColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            is IslandActivity.SmartDropActivity -> {
+                val badge = if (activity.kind == SmartIntentKind.OTP) "COPY" else activity.kind.label.substringBefore(" ")
+                Text(
+                    text = badge,
+                    color = accentColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             is IslandActivity.CallStatus -> {
-                val elapsed = (android.os.SystemClock.elapsedRealtime() - activity.startedAtElapsedMs)
+                val elapsed = (SystemClock.elapsedRealtime() - activity.startedAtElapsedMs)
                     .coerceAtLeast(0L)
                 Text(
                     text = if (activity.isOngoing) TimeFormatter.formatDurationMs(elapsed) else "Ring",
@@ -243,7 +419,7 @@ private fun CompactTrailingIndicator(
                         .width(34.dp)
                         .height(5.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(textColor.copy(alpha = 0.16f))
                 ) {
                     Box(
                         modifier = Modifier
@@ -255,15 +431,28 @@ private fun CompactTrailingIndicator(
                 }
             }
             is IslandActivity.MediaPlayback -> {
-                CompactAudioBars(isPlaying = activity.isPlaying, accentColor = accentColor)
+                CompactAudioBars(
+                    isPlaying = activity.isPlaying,
+                    animate = activity.isPlaying && prefs.enableLiveWaveform && !prefs.reducedMotion,
+                    accentColor = accentColor
+                )
             }
             is IslandActivity.NotificationAlert -> {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(accentColor)
-                )
+                if (activity.otpCode != null) {
+                    Text(
+                        text = activity.otpCode,
+                        color = accentColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(accentColor)
+                    )
+                }
             }
         }
 
@@ -288,23 +477,70 @@ private fun CompactTrailingIndicator(
     }
 }
 
+/**
+ * 5-bar iOS-style live audio visualizer. Stops running its infinite transition immediately
+ * when paused, disabled, or reduced motion is enabled to stay battery-friendly.
+ */
 @Composable
 private fun CompactAudioBars(
     isPlaying: Boolean,
+    animate: Boolean,
     accentColor: Color
 ) {
+    val heightsDp: List<Float> = if (animate) {
+        val transition = rememberInfiniteTransition(label = "media_waveform")
+        val b1 by transition.animateFloat(
+            initialValue = 4f,
+            targetValue = 13f,
+            animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+            label = "bar1"
+        )
+        val b2 by transition.animateFloat(
+            initialValue = 14f,
+            targetValue = 5f,
+            animationSpec = infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse),
+            label = "bar2"
+        )
+        val b3 by transition.animateFloat(
+            initialValue = 6f,
+            targetValue = 15f,
+            animationSpec = infiniteRepeatable(tween(480, easing = LinearEasing), RepeatMode.Reverse),
+            label = "bar3"
+        )
+        val b4 by transition.animateFloat(
+            initialValue = 12f,
+            targetValue = 4f,
+            animationSpec = infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse),
+            label = "bar4"
+        )
+        val b5 by transition.animateFloat(
+            initialValue = 5f,
+            targetValue = 10f,
+            animationSpec = infiniteRepeatable(tween(450, easing = LinearEasing), RepeatMode.Reverse),
+            label = "bar5"
+        )
+        listOf(b1, b2, b3, b4, b5)
+    } else if (isPlaying) {
+        listOf(6f, 12f, 9f, 14f, 7f)
+    } else {
+        listOf(3.5f, 3.5f, 3.5f, 3.5f, 3.5f)
+    }
+
     Row(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .height(16.dp)
+            .testTag("compact_audio_waveform")
     ) {
-        val heights = if (isPlaying) listOf(8.dp, 13.dp, 6.dp) else listOf(4.dp, 4.dp, 4.dp)
-        heights.forEach { h ->
+        heightsDp.forEachIndexed { idx, h ->
+            val alpha = if (isPlaying) (0.78f + (idx % 2) * 0.22f) else 0.45f
             Box(
                 modifier = Modifier
-                    .width(2.5.dp)
-                    .height(h)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(accentColor)
+                    .width(2.2.dp)
+                    .height(h.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accentColor.copy(alpha = alpha))
             )
         }
     }
@@ -316,8 +552,10 @@ fun BitmapOrIconBadge(
     fallbackIcon: ImageVector,
     tint: Color,
     contentDescription: String,
-    sizeDp: Int = 22
+    sizeDp: Int = 22,
+    roundedSquare: Boolean = false
 ) {
+    val badgeShape = if (roundedSquare) RoundedCornerShape((sizeDp * 0.28f).dp) else CircleShape
     AnimatedContent(
         targetState = bitmap,
         transitionSpec = { AnimationEngine.artworkTransition(reducedMotion = false) },
@@ -331,13 +569,13 @@ fun BitmapOrIconBadge(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(sizeDp.dp)
-                    .clip(CircleShape)
+                    .clip(badgeShape)
             )
         } else {
             Box(
                 modifier = Modifier
                     .size(sizeDp.dp)
-                    .clip(CircleShape)
+                    .clip(badgeShape)
                     .background(tint.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -355,6 +593,24 @@ fun BitmapOrIconBadge(
 fun iconForActivity(activity: IslandActivity): ImageVector {
     return when (activity) {
         is IslandActivity.CallStatus -> Icons.Rounded.Call
+        is IslandActivity.SmartDropActivity -> when (activity.kind) {
+            SmartIntentKind.OTP -> Icons.Rounded.Pin
+            SmartIntentKind.URL -> Icons.Rounded.Link
+            SmartIntentKind.PHONE -> Icons.Rounded.Call
+            SmartIntentKind.EMAIL -> Icons.Rounded.Mail
+            SmartIntentKind.ADDRESS -> Icons.Rounded.LocationOn
+            SmartIntentKind.FLIGHT -> Icons.Rounded.Flight
+            SmartIntentKind.IMAGE -> Icons.Rounded.Image
+            SmartIntentKind.TEXT -> Icons.Rounded.AutoAwesome
+        }
+        is IslandActivity.LiveProgressActivity -> when (activity.journeyKind) {
+            JourneyKind.DELIVERY -> Icons.Rounded.DeliveryDining
+            JourneyKind.RIDE -> Icons.Rounded.LocalTaxi
+            JourneyKind.FLIGHT -> Icons.Rounded.Flight
+            JourneyKind.NAVIGATION -> Icons.Rounded.Navigation
+            JourneyKind.DOWNLOAD -> Icons.Rounded.Download
+            JourneyKind.GENERIC -> Icons.Rounded.AutoAwesome
+        }
         is IslandActivity.TimerActivity -> Icons.Rounded.Timer
         is IslandActivity.StopwatchActivity -> Icons.Rounded.AvTimer
         is IslandActivity.MediaPlayback -> Icons.Rounded.MusicNote

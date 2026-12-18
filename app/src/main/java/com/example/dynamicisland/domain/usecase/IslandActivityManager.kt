@@ -4,6 +4,7 @@ import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandUiState
+import com.example.dynamicisland.domain.model.PinnedDropItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,7 +28,8 @@ class IslandActivityManager(
 
     fun upsertActivity(
         activity: IslandActivity,
-        autoDismissAfterMs: Long? = null
+        autoDismissAfterMs: Long? = null,
+        selectImmediately: Boolean = false
     ) {
         synchronized(lock) {
             val existing = activeMap[activity.id]
@@ -36,22 +38,24 @@ class IslandActivityManager(
             }
             activeMap[activity.id] = activity
             val sorted = sortedActivitiesLocked()
-            val currentSelected = _uiState.value.selectedActivityId
+            val prev = _uiState.value
+            val currentSelected = prev.selectedActivityId
             val resolvedSelected = when {
+                selectImmediately -> activity.id
                 currentSelected != null && sorted.any { it.id == currentSelected } &&
-                    _uiState.value.displayState == IslandDisplayState.EXPANDED -> currentSelected
+                    prev.displayState == IslandDisplayState.EXPANDED -> currentSelected
                 else -> sorted.firstOrNull()?.id
             }
 
             val nextDisplayState = stateEngine.transition(
-                _uiState.value.displayState,
+                prev.displayState,
                 IslandStateEvent.ActivityAdded
             )
-            _uiState.value = IslandUiState(
+            _uiState.value = prev.copy(
                 displayState = nextDisplayState,
                 activities = sorted,
                 selectedActivityId = resolvedSelected,
-                showContextMenu = _uiState.value.showContextMenu && nextDisplayState == IslandDisplayState.EXPANDED
+                showContextMenu = prev.showContextMenu && nextDisplayState == IslandDisplayState.EXPANDED
             )
         }
 
@@ -67,20 +71,21 @@ class IslandActivityManager(
         synchronized(lock) {
             if (activeMap.remove(activityId) == null) return
             val sorted = sortedActivitiesLocked()
+            val prev = _uiState.value
             if (sorted.isEmpty()) {
                 autoCollapseJob?.cancel()
                 val nextState = stateEngine.transition(
-                    _uiState.value.displayState,
+                    prev.displayState,
                     IslandStateEvent.AllActivitiesCleared
                 )
-                _uiState.value = IslandUiState(
+                _uiState.value = prev.copy(
                     displayState = nextState,
                     activities = emptyList(),
                     selectedActivityId = null,
                     showContextMenu = false
                 )
             } else {
-                val currentSelected = _uiState.value.selectedActivityId
+                val currentSelected = prev.selectedActivityId
                 val nextSelected = if (currentSelected != null && sorted.any { it.id == currentSelected }) {
                     currentSelected
                 } else {
@@ -177,11 +182,12 @@ class IslandActivityManager(
         synchronized(lock) {
             activeMap.remove(targetId)
             val sorted = sortedActivitiesLocked()
+            val prev = _uiState.value
             val finalState = stateEngine.transition(
-                _uiState.value.displayState,
+                prev.displayState,
                 IslandStateEvent.DismissCompleted(hasRemainingActivities = sorted.isNotEmpty())
             )
-            _uiState.value = IslandUiState(
+            _uiState.value = prev.copy(
                 displayState = finalState,
                 activities = sorted,
                 selectedActivityId = sorted.firstOrNull()?.id,
@@ -199,6 +205,23 @@ class IslandActivityManager(
                 _uiState.value.displayState
             }
             _uiState.update { it.copy(displayState = nextDisplay, showContextMenu = visible) }
+        }
+    }
+
+    fun setDragTargetState(active: Boolean, hovered: Boolean) {
+        synchronized(lock) {
+            _uiState.update {
+                it.copy(
+                    isDragTargetActive = active,
+                    isDragHovered = active && hovered
+                )
+            }
+        }
+    }
+
+    fun setPinnedDrops(items: List<PinnedDropItem>) {
+        synchronized(lock) {
+            _uiState.update { it.copy(pinnedDrops = items.take(4)) }
         }
     }
 
@@ -223,11 +246,17 @@ class IslandActivityManager(
         transientJobs.clear()
         synchronized(lock) {
             activeMap.clear()
+            val prev = _uiState.value
             val next = stateEngine.transition(
-                _uiState.value.displayState,
+                prev.displayState,
                 IslandStateEvent.AllActivitiesCleared
             )
-            _uiState.value = IslandUiState(displayState = next)
+            _uiState.value = prev.copy(
+                displayState = next,
+                activities = emptyList(),
+                selectedActivityId = null,
+                showContextMenu = false
+            )
         }
     }
 
@@ -261,7 +290,8 @@ class IslandActivityManager(
             val current = _uiState.value
             val primary = current.primaryActivity
             if (current.displayState == IslandDisplayState.EXPANDED &&
-                (primary?.autoCollapseEligible == true || !current.showContextMenu)
+                primary?.autoCollapseEligible == true &&
+                !current.showContextMenu
             ) {
                 collapse()
             }

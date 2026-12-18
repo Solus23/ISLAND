@@ -3,14 +3,17 @@ package com.example.dynamicisland.core
 import android.content.Context
 import android.content.Intent
 import com.example.dynamicisland.data.DataStorePreferencesRepository
+import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.repository.PreferencesRepository
 import com.example.dynamicisland.domain.usecase.ActivityStateEngine
 import com.example.dynamicisland.domain.usecase.IslandActivityManager
+import com.example.dynamicisland.engine.SmartActionType
 import com.example.dynamicisland.integrations.BatteryIntegration
 import com.example.dynamicisland.integrations.BluetoothIntegration
 import com.example.dynamicisland.integrations.CallIntegration
+import com.example.dynamicisland.integrations.ClipboardAndDropIntegration
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.integrations.MediaIntegration
 import com.example.dynamicisland.integrations.TimerIntegration
@@ -42,6 +45,7 @@ class AppContainer(private val context: Context) {
     val timerIntegration = TimerIntegration(activityManager, applicationScope)
     val mediaIntegration = MediaIntegration(context, activityManager, applicationScope)
     val callIntegration = CallIntegration(context, activityManager, applicationScope)
+    val clipboardAndDropIntegration = ClipboardAndDropIntegration(context, activityManager)
     val testNotificationHelper = TestNotificationHelper(context)
 
     private val _preferencesState = MutableStateFlow(IslandPreferences())
@@ -78,6 +82,7 @@ class AppContainer(private val context: Context) {
         if (prefs.enableCalls) {
             callIntegration.start()
         }
+        clipboardAndDropIntegration.start()
     }
 
     fun stopCoreIntegrations() {
@@ -86,6 +91,7 @@ class AppContainer(private val context: Context) {
         volumeIntegration.stop()
         mediaIntegration.stop()
         callIntegration.stop()
+        clipboardAndDropIntegration.stop()
         timerIntegration.stopAll()
     }
 
@@ -146,12 +152,37 @@ class AppContainer(private val context: Context) {
                     activity.packageName?.let { launchPackage(it) }
                 }
             }
-            else -> {
-                val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (launch != null) runCatching { context.startActivity(launch) }
+            is IslandActivity.LiveProgressActivity -> {
+                if (activity.contentIntent != null) {
+                    IslandNotificationListenerService.triggerPendingIntent(activity.contentIntent)
+                } else {
+                    launchPackage(activity.packageName)
+                }
             }
+            is IslandActivity.SmartDropActivity -> {
+                val primaryAction = activity.actions.firstOrNull { it.type != SmartActionType.PIN_TO_SHELF }
+                if (primaryAction != null) {
+                    clipboardAndDropIntegration.executeAction(primaryAction, activity)
+                } else {
+                    launchSelf()
+                }
+            }
+            else -> launchSelf()
         }
+    }
+
+    fun seekMediaTo(positionMs: Long) {
+        mediaIntegration.seekTo(positionMs)
+    }
+
+    fun copyText(label: String, text: String) {
+        clipboardAndDropIntegration.copyToClipboard(label, text)
+    }
+
+    private fun launchSelf() {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (launch != null) runCatching { context.startActivity(launch) }
     }
 
     private fun launchPackage(packageName: String) {
@@ -173,8 +204,12 @@ class AppContainer(private val context: Context) {
         )
         mediaIntegration.setEnabled(prefs.enableMedia)
         callIntegration.setEnabled(prefs.enableCalls)
+        clipboardAndDropIntegration.setEnabled(prefs.enableSmartDrop)
         if (!prefs.enableNotifications) {
-            activityManager.removeByType(com.example.dynamicisland.domain.model.ActivityType.NOTIFICATION)
+            activityManager.removeByType(ActivityType.NOTIFICATION)
+        }
+        if (!prefs.enableLiveProgress) {
+            activityManager.removeByType(ActivityType.LIVE_PROGRESS)
         }
     }
 }

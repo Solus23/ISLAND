@@ -19,7 +19,7 @@
 
     <!-- Home -->
     <string name="home_headline">Dynamic Island</string>
-    <string name="home_subtitle">Adaptive AMOLED &amp; Liquid Glass</string>
+    <string name="home_subtitle">iOS 27 Liquid Glass &amp; Origin Island</string>
     <string name="island_enabled_title">Enable Floating Island</string>
     <string name="island_enabled_subtitle">Display an adaptive pill near the camera cutout</string>
     <string name="service_status_active">Overlay Active</string>
@@ -30,6 +30,9 @@
     <string name="test_notification_btn">Send Test Notification</string>
     <string name="test_timer_btn">Start 45s Demo Timer</string>
     <string name="test_music_btn">Preview Media Card</string>
+    <string name="test_delivery_btn">Delivery</string>
+    <string name="test_origin_drop_btn">Origin Drop</string>
+    <string name="test_paste_btn">Paste</string>
 
     <!-- Permissions -->
     <string name="perm_overlay_title">Display Over Other Apps</string>
@@ -103,5 +106,23 @@
     <string name="privacy_title">Privacy &amp; On-Device Guarantee</string>
     <string name="privacy_body">All notification titles, media metadata, and device telemetry remain strictly on your device. No analytics, cloud sync, or external servers are used.</string>
     <string name="reset_preferences">Reset All Preferences</string>
-    <string name="app_version_label">Version 1.0 • API 26+</string>
+    <string name="app_version_label">Version 1.1 • API 26+</string>
+    <string name="share_to_island_label">Drop to Origin Island</string>
+    <string name="glass_clarity_label">Liquid Glass Clarity</string>
+    <string name="glass_tone_label">Glass Tone (Light / Dark)</string>
+    <string name="split_bubble_label">Twin-Pill Split Bubble</string>
+    <string name="split_bubble_desc">Detach a secondary activity into its own floating mini-bubble beside the pill</string>
+    <string name="live_waveform_label">Animated Audio Waveform</string>
+    <string name="live_waveform_desc">Live multi-bar equalizer motion while music is playing</string>
+    <string name="artwork_tint_label">Album Art Glass Tint</string>
+    <string name="artwork_tint_desc">Adapt the refractive rim glow to the current track artwork</string>
+    <string name="backdrop_blur_label">Native Backdrop Blur</string>
+    <string name="backdrop_blur_desc">Blur content behind the expanded glass card on Android 12+</string>
+    <string name="activity_smart_drop">Origin Super Drop &amp; Share</string>
+    <string name="activity_smart_drop_desc">Drag, share, or paste links, OTPs, addresses, phones, and images for instant actions</string>
+    <string name="activity_live_progress">Live Journey &amp; Order Tracker</string>
+    <string name="activity_live_progress_desc">Turn delivery, ride, flight, navigation, and progress alerts into a live route bar</string>
+    <string name="activity_otp_copy">One-Tap OTP Extraction</string>
+    <string name="activity_otp_copy_desc">Surface a Copy button directly inside verification code notifications</string>
+    <string name="origin_drop_privacy_note">Use Android Share (\u201cDrop to Origin Island\u201d), cross-app drag-and-drop, or the Home Paste button. Android 10+ restricts reading the clipboard silently in the background.</string>
 </resources>

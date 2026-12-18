@@ -11,7 +11,11 @@ import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandUiState
+import com.example.dynamicisland.domain.model.JourneyKind
 import com.example.dynamicisland.domain.model.PermissionSnapshot
+import com.example.dynamicisland.domain.model.PinnedDropItem
+import com.example.dynamicisland.engine.SmartActionOption
+import com.example.dynamicisland.engine.SmartActionType
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
 import com.example.dynamicisland.utils.DeviceCompatibilityInfo
@@ -47,6 +51,8 @@ class MainViewModel(
     private val _statusBannerMessage = MutableStateFlow<String?>(null)
     val statusBannerMessage: StateFlow<String?> = _statusBannerMessage.asStateFlow()
 
+    private var previewDropIndex = 0
+
     val islandCallbacks = object : IslandInteractionCallbacks {
         override fun onCollapse() = container.activityManager.collapse()
         override fun onDismiss(activity: IslandActivity) = container.handleDismissActivity(activity)
@@ -59,15 +65,55 @@ class MainViewModel(
         override fun onTriggerNotificationAction(intent: PendingIntent?) {
             IslandNotificationListenerService.triggerPendingIntent(intent)
         }
-        override fun onMediaTogglePlayPause() = container.mediaIntegration.togglePlayPause()
+        override fun onMediaTogglePlayPause() {
+            val preview = islandUiState.value.primaryActivity as? IslandActivity.MediaPlayback
+            if (preview != null && preview.id == "preview_media_demo") {
+                container.activityManager.upsertActivity(
+                    preview.copy(isPlaying = !preview.isPlaying, updatedAtMs = System.currentTimeMillis())
+                )
+            } else {
+                container.mediaIntegration.togglePlayPause()
+            }
+        }
         override fun onMediaNext() = container.mediaIntegration.skipToNext()
         override fun onMediaPrevious() = container.mediaIntegration.skipToPrevious()
+        override fun onMediaSeekTo(positionMs: Long) {
+            val preview = islandUiState.value.primaryActivity as? IslandActivity.MediaPlayback
+            if (preview != null && preview.id == "preview_media_demo") {
+                container.activityManager.upsertActivity(
+                    preview.copy(
+                        positionMs = positionMs.coerceIn(0L, preview.durationMs.coerceAtLeast(0L)),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            } else {
+                container.seekMediaTo(positionMs)
+            }
+        }
         override fun onTimerToggle() = container.timerIntegration.toggleTimer()
         override fun onTimerReset() = container.timerIntegration.resetTimer()
         override fun onStopwatchToggle() = container.timerIntegration.toggleStopwatch()
         override fun onStopwatchLap() = container.timerIntegration.lapStopwatch()
         override fun onStopwatchReset() = container.timerIntegration.resetStopwatch()
         override fun onCloseContextMenu() = container.activityManager.setContextMenuVisible(false)
+        override fun onCopyText(label: String, text: String) {
+            container.copyText(label, text)
+            _statusBannerMessage.value = "Copied to clipboard."
+        }
+        override fun onSmartDropAction(action: SmartActionOption, activity: IslandActivity.SmartDropActivity) {
+            container.clipboardAndDropIntegration.executeAction(action, activity)
+            when (action.type) {
+                SmartActionType.COPY_VALUE -> _statusBannerMessage.value = "Copied to clipboard."
+                SmartActionType.PIN_TO_SHELF -> _statusBannerMessage.value = "Pinned to Transfer Shelf."
+                else -> Unit
+            }
+        }
+        override fun onReopenPinnedDrop(item: PinnedDropItem) {
+            container.clipboardAndDropIntegration.reopenPinnedItem(item)
+        }
+        override fun onRemovePinnedDrop(id: String) {
+            container.clipboardAndDropIntegration.removePinnedDrop(id)
+        }
     }
 
     fun refreshPermissions() {
@@ -154,6 +200,66 @@ class MainViewModel(
                     positionMs = 68_000L,
                     priority = ActivityPriority.MEDIUM
                 )
+            )
+        }
+    }
+
+    fun pasteClipboardToIsland() {
+        val handled = container.clipboardAndDropIntegration.inspectClipboard(expandImmediately = true)
+        if (!handled) {
+            _statusBannerMessage.value = if (!preferences.value.enableSmartDrop) {
+                "Enable Origin Super Drop in Activities to paste items into the island."
+            } else {
+                "Clipboard is empty or has no readable text."
+            }
+        }
+    }
+
+    fun triggerPreviewSmartDrop() {
+        if (!preferences.value.enableSmartDrop) {
+            _statusBannerMessage.value = "Enable Origin Super Drop in Activities first."
+            return
+        }
+        val samples = listOf(
+            "Your verification code is 482910",
+            "https://developer.android.com/jetpack/compose",
+            "1600 Amphitheatre Parkway, Mountain View",
+            "+1 (650) 555-0194",
+            "Flight EK 204 boarding at Gate B14"
+        )
+        val payload = samples[previewDropIndex % samples.size]
+        previewDropIndex++
+        container.clipboardAndDropIntegration.handleDroppedText(
+            rawText = payload,
+            sourceLabel = "Origin Preview",
+            expandImmediately = true
+        )
+    }
+
+    fun togglePreviewLiveDelivery() {
+        if (!preferences.value.enableLiveProgress) {
+            _statusBannerMessage.value = "Enable Live Journey & Order Tracker in Activities first."
+            return
+        }
+        val existing = islandUiState.value.activities
+            .firstOrNull { it.id == "preview_live_delivery" }
+        if (existing != null) {
+            container.activityManager.removeActivity("preview_live_delivery")
+        } else {
+            container.activityManager.upsertActivity(
+                IslandActivity.LiveProgressActivity(
+                    id = "preview_live_delivery",
+                    journeyKind = JourneyKind.DELIVERY,
+                    title = "Artisan Coffee Order",
+                    subtitle = "Courier is 0.4 km away • Preview",
+                    etaLabel = "4 min",
+                    progress = 0.72f,
+                    appName = "Preview Delivery",
+                    packageName = "com.example",
+                    priority = ActivityPriority.HIGH,
+                    updatedAtMs = System.currentTimeMillis()
+                ),
+                selectImmediately = true
             )
         }
     }

@@ -3,7 +3,6 @@ package com.example.dynamicisland.integrations
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -14,13 +13,27 @@ import com.example.dynamicisland.core.DynamicIslandApplication
 import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
+import com.example.dynamicisland.domain.model.JourneyKind
 import com.example.dynamicisland.domain.model.NotificationActionItem
+import com.example.dynamicisland.engine.SmartIntentRecognizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.lang.ref.WeakReference
+import java.util.regex.Pattern
 
 object NotificationParser {
+    private val ETA_REGEX = Pattern.compile(
+        "(?i)\\b(\\d{1,3}\\s?(?:min|mins|minute|minutes|hr|hrs|hour|hours|m|s))\\b"
+    )
+
+    data class ParsedProgress(
+        val journeyKind: JourneyKind,
+        val progress: Float,
+        val isIndeterminate: Boolean,
+        val etaLabel: String
+    )
+
     data class ParsedNotification(
         val title: String,
         val text: String,
@@ -28,7 +41,9 @@ object NotificationParser {
         val isMediaStyle: Boolean,
         val isCallCategory: Boolean,
         val isOngoing: Boolean,
-        val actions: List<NotificationActionItem>
+        val actions: List<NotificationActionItem>,
+        val otpCode: String? = null,
+        val liveProgress: ParsedProgress? = null
     )
 
     fun parse(notification: Notification, defaultAppName: String): ParsedNotification? {
@@ -66,6 +81,21 @@ object NotificationParser {
             ?.take(3)
             ?: emptyList()
 
+        val otpCode = SmartIntentRecognizer.extractOtpFromNotification(finalTitle, finalText)
+
+        val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val progressVal = extras.getInt(Notification.EXTRA_PROGRESS, 0)
+        val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        val liveProgress = parseLiveProgress(
+            title = finalTitle,
+            text = finalText,
+            category = notification.category,
+            isOngoing = isOngoing,
+            progress = progressVal,
+            progressMax = progressMax,
+            indeterminate = indeterminate
+        )
+
         return ParsedNotification(
             title = finalTitle,
             text = finalText,
@@ -73,8 +103,77 @@ object NotificationParser {
             isMediaStyle = isMedia,
             isCallCategory = isCall,
             isOngoing = isOngoing,
-            actions = parsedActions
+            actions = parsedActions,
+            otpCode = otpCode,
+            liveProgress = liveProgress
         )
+    }
+
+    private fun parseLiveProgress(
+        title: String,
+        text: String,
+        category: String?,
+        isOngoing: Boolean,
+        progress: Int,
+        progressMax: Int,
+        indeterminate: Boolean
+    ): ParsedProgress? {
+        val hasProgressBar = progressMax > 0 || indeterminate
+        val lower = "$title $text".lowercase()
+
+        val detectedKind = when {
+            lower.containsAny("out for delivery", "delivering", "courier", "order arriving", "picked up your order", "preparing your order", "doorstep") ->
+                JourneyKind.DELIVERY
+            lower.containsAny("driver is", "ride arriving", "cab arriving", "uber", "lyft", "ola", "en route to pickup", "trip in progress") ->
+                JourneyKind.RIDE
+            lower.containsAny("boarding", "gate ", "flight ", "departing", "landing in") ->
+                JourneyKind.FLIGHT
+            category == Notification.CATEGORY_NAVIGATION || lower.containsAny("turn left", "turn right", "head north", "head south", "head east", "head west", "eta ") ->
+                JourneyKind.NAVIGATION
+            hasProgressBar && (category == Notification.CATEGORY_PROGRESS || lower.containsAny("downloading", "uploading", "installing", "exporting", "syncing")) ->
+                JourneyKind.DOWNLOAD
+            hasProgressBar && isOngoing ->
+                JourneyKind.GENERIC
+            else -> null
+        } ?: return null
+
+        val ratio = if (progressMax > 0) {
+            (progress.toFloat() / progressMax.toFloat()).coerceIn(0f, 1f)
+        } else {
+            when (detectedKind) {
+                JourneyKind.DELIVERY -> when {
+                    lower.contains("arriving") || lower.contains("doorstep") -> 0.85f
+                    lower.contains("picked up") || lower.contains("out for delivery") || lower.contains("on the way") -> 0.6f
+                    lower.contains("preparing") -> 0.28f
+                    else -> 0.45f
+                }
+                JourneyKind.RIDE -> if (lower.contains("arriving") || lower.contains("1 min")) 0.88f else 0.52f
+                JourneyKind.FLIGHT -> if (lower.contains("boarding")) 0.72f else if (lower.contains("landing")) 0.9f else 0.4f
+                else -> 0f
+            }
+        }
+
+        val etaMatcher = ETA_REGEX.matcher("$title $text")
+        val etaLabel = when {
+            etaMatcher.find() -> etaMatcher.group(1).orEmpty()
+            progressMax > 0 && !indeterminate -> "${(ratio * 100).toInt()}%"
+            detectedKind == JourneyKind.DELIVERY && lower.contains("arriving") -> "Soon"
+            detectedKind == JourneyKind.FLIGHT && lower.contains("boarding") -> "Boarding"
+            else -> detectedKind.label
+        }
+
+        val isActuallyIndeterminate = !hasProgressBar && detectedKind == JourneyKind.GENERIC || (hasProgressBar && indeterminate)
+
+        return ParsedProgress(
+            journeyKind = detectedKind,
+            progress = ratio,
+            isIndeterminate = isActuallyIndeterminate,
+            etaLabel = etaLabel
+        )
+    }
+
+    private fun String.containsAny(vararg needles: String): Boolean {
+        return needles.any { this.contains(it) }
     }
 
     fun shouldProcessPackage(
@@ -82,14 +181,12 @@ object NotificationParser {
         selfPackageName: String,
         prefs: IslandPreferences
     ): Boolean {
-        if (packageName == selfPackageName && !isTestAlertOverride(packageName)) {
-            return true // Self test notifications are checked separately via channel/tag
+        if (packageName == selfPackageName) {
+            return true
         }
         if (prefs.filterAllApps) return true
         return prefs.allowedNotificationPackages.contains(packageName)
     }
-
-    private fun isTestAlertOverride(packageName: String): Boolean = false
 }
 
 class IslandNotificationListenerService : NotificationListenerService() {
@@ -135,6 +232,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
             container.callIntegration.onCallNotificationRemoved()
         }
         container.activityManager.removeActivity(activityIdFor(sbn.key))
+        container.activityManager.removeActivity(progressActivityIdFor(sbn.key))
     }
 
     private fun processPostedNotification(
@@ -184,12 +282,37 @@ class IslandNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        // Skip low-priority silent ongoing system services
+        val iconBitmap = resolveAppIconBitmap(this, sbn.packageName)
+
+        // Route live delivery/ride/flight/navigation/progress notifications to OriginOS LiveProgressActivity
+        val live = parsed.liveProgress
+        if (live != null && prefs.enableLiveProgress) {
+            container.activityManager.upsertActivity(
+                activity = IslandActivity.LiveProgressActivity(
+                    id = progressActivityIdFor(sbn.key),
+                    journeyKind = live.journeyKind,
+                    title = parsed.title,
+                    subtitle = parsed.text.ifBlank { appLabel },
+                    etaLabel = live.etaLabel,
+                    progress = live.progress,
+                    isIndeterminate = live.isIndeterminate,
+                    appName = appLabel,
+                    packageName = sbn.packageName,
+                    appIcon = iconBitmap,
+                    contentIntent = notification.contentIntent,
+                    priority = ActivityPriority.HIGH,
+                    updatedAtMs = System.currentTimeMillis()
+                ),
+                autoDismissAfterMs = if (parsed.isOngoing) null else 18_000L
+            )
+            return
+        }
+
+        // Skip low-priority silent ongoing system services without live progress
         if (parsed.isOngoing && sbn.packageName != packageName) {
             return
         }
 
-        val iconBitmap = resolveAppIconBitmap(this, sbn.packageName)
         val activity = IslandActivity.NotificationAlert(
             id = activityIdFor(sbn.key),
             notificationKey = sbn.key,
@@ -202,6 +325,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
             contentIntent = notification.contentIntent,
             actions = parsed.actions,
             isClearable = sbn.isClearable,
+            otpCode = if (prefs.enableOtpQuickCopy) parsed.otpCode else null,
             priority = ActivityPriority.HIGH
         )
 
@@ -242,6 +366,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
         private var activeInstance: WeakReference<IslandNotificationListenerService>? = null
 
         fun activityIdFor(key: String): String = "notif_$key"
+        fun progressActivityIdFor(key: String): String = "progress_$key"
 
         fun dismissNotificationIfAllowed(alert: IslandActivity.NotificationAlert) {
             if (!alert.isClearable) return

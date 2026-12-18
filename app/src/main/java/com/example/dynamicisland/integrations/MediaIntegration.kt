@@ -14,6 +14,7 @@ import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.usecase.IslandActivityManager
+import com.example.dynamicisland.utils.ColorExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -182,6 +183,7 @@ class MediaIntegration(
         val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
         val artwork = extractArtwork(metadata)
+        val accentArgb = ColorExtractor.extractVibrantAccentArgb(artwork)
         val isPlaying = stateCode == PlaybackState.STATE_PLAYING
         val pkg = controller.packageName
         val appName = resolveAppLabel(pkg)
@@ -199,6 +201,7 @@ class MediaIntegration(
                 durationMs = duration,
                 positionMs = position,
                 artwork = artwork,
+                accentColorArgb = accentArgb,
                 priority = if (isPlaying) ActivityPriority.MEDIUM_HIGH else ActivityPriority.MEDIUM
             )
         )

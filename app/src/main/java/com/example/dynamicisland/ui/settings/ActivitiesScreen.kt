@@ -21,8 +21,11 @@ import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.MoveToInbox
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -124,6 +127,47 @@ fun ActivitiesScreen(
                     onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableMedia = checked) } },
                     testTag = "switch_activity_media",
                     accentColor = OriginViolet
+                )
+            }
+        }
+
+        item {
+            GlassDashboardCard {
+                SectionHeader(
+                    title = "OriginOS Smart Features",
+                    subtitle = "On-device intent detection, journey tracking, and instant verification code copy"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_smart_drop),
+                    subtitle = stringResource(R.string.activity_smart_drop_desc),
+                    icon = Icons.Rounded.MoveToInbox,
+                    checked = prefs.enableSmartDrop,
+                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableSmartDrop = checked) } },
+                    testTag = "switch_activity_smart_drop",
+                    accentColor = OriginViolet
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_live_progress),
+                    subtitle = stringResource(R.string.activity_live_progress_desc),
+                    icon = Icons.Rounded.Route,
+                    checked = prefs.enableLiveProgress,
+                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableLiveProgress = checked) } },
+                    testTag = "switch_activity_live_progress",
+                    accentColor = AmberAlert
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_otp_copy),
+                    subtitle = stringResource(R.string.activity_otp_copy_desc),
+                    icon = Icons.Rounded.Pin,
+                    checked = prefs.enableOtpQuickCopy,
+                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableOtpQuickCopy = checked) } },
+                    testTag = "switch_activity_otp_copy",
+                    accentColor = EmeraldCharge
+                )
+                Text(
+                    text = stringResource(R.string.origin_drop_privacy_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

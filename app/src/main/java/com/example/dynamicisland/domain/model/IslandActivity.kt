@@ -2,9 +2,13 @@ package com.example.dynamicisland.domain.model
 
 import android.app.PendingIntent
 import android.graphics.Bitmap
+import com.example.dynamicisland.engine.SmartActionOption
+import com.example.dynamicisland.engine.SmartIntentKind
 
 enum class ActivityType {
     CALL,
+    SMART_DROP,
+    LIVE_PROGRESS,
     TIMER,
     STOPWATCH,
     MEDIA,
@@ -39,10 +43,28 @@ enum class BluetoothCategory {
     GENERIC
 }
 
+enum class JourneyKind(val label: String) {
+    DELIVERY("Delivery"),
+    RIDE("Ride"),
+    FLIGHT("Flight"),
+    NAVIGATION("Navigation"),
+    DOWNLOAD("Progress"),
+    GENERIC("Live Update")
+}
+
 data class NotificationActionItem(
     val title: String,
     val actionIndex: Int,
     val pendingIntent: PendingIntent? = null
+)
+
+data class PinnedDropItem(
+    val id: String,
+    val kind: SmartIntentKind,
+    val label: String,
+    val payload: String,
+    val imageUri: String? = null,
+    val pinnedAtMs: Long = System.currentTimeMillis()
 )
 
 sealed class IslandActivity {
@@ -65,6 +87,48 @@ sealed class IslandActivity {
         override val autoCollapseEligible: Boolean = false
     ) : IslandActivity() {
         override val type: ActivityType = ActivityType.CALL
+    }
+
+    /**
+     * OriginOS Atomic / Origin Island smart drop, share, or clipboard intent card.
+     */
+    data class SmartDropActivity(
+        override val id: String = "smart_drop_active",
+        val kind: SmartIntentKind,
+        val displayTitle: String,
+        val primaryValue: String,
+        val rawContent: String,
+        val actions: List<SmartActionOption>,
+        val imageUri: String? = null,
+        val previewBitmap: Bitmap? = null,
+        val sourceLabel: String = "Origin Drop",
+        override val priority: ActivityPriority = ActivityPriority.HIGH,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = false
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.SMART_DROP
+    }
+
+    /**
+     * OriginOS / iOS Live Activity journey & progress tracker (delivery, ride, flight, navigation, downloads).
+     */
+    data class LiveProgressActivity(
+        override val id: String,
+        val journeyKind: JourneyKind,
+        val title: String,
+        val subtitle: String,
+        val etaLabel: String,
+        val progress: Float,
+        val isIndeterminate: Boolean = false,
+        val appName: String,
+        val packageName: String,
+        val appIcon: Bitmap? = null,
+        val contentIntent: PendingIntent? = null,
+        override val priority: ActivityPriority = ActivityPriority.HIGH,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = false
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.LIVE_PROGRESS
     }
 
     data class TimerActivity(
@@ -108,6 +172,7 @@ sealed class IslandActivity {
         val durationMs: Long,
         val positionMs: Long,
         val artwork: Bitmap? = null,
+        val accentColorArgb: Int? = null,
         override val priority: ActivityPriority = ActivityPriority.MEDIUM,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = false
@@ -127,6 +192,7 @@ sealed class IslandActivity {
         val contentIntent: PendingIntent? = null,
         val actions: List<NotificationActionItem> = emptyList(),
         val isClearable: Boolean = true,
+        val otpCode: String? = null,
         override val priority: ActivityPriority = ActivityPriority.HIGH,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = true
@@ -179,7 +245,10 @@ data class IslandUiState(
     val displayState: IslandDisplayState = IslandDisplayState.IDLE,
     val activities: List<IslandActivity> = emptyList(),
     val selectedActivityId: String? = null,
-    val showContextMenu: Boolean = false
+    val showContextMenu: Boolean = false,
+    val isDragTargetActive: Boolean = false,
+    val isDragHovered: Boolean = false,
+    val pinnedDrops: List<PinnedDropItem> = emptyList()
 ) {
     val primaryActivity: IslandActivity?
         get() = activities.firstOrNull { it.id == selectedActivityId } ?: activities.firstOrNull()

@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -30,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.dynamicisland.domain.model.IslandPreferences
@@ -60,6 +64,9 @@ fun HomeScreen(
     onSendTestNotification: () -> Unit,
     onStartDemoTimer: () -> Unit,
     onTogglePreviewMedia: () -> Unit,
+    onTogglePreviewDelivery: () -> Unit,
+    onTriggerPreviewSmartDrop: () -> Unit,
+    onPasteClipboard: () -> Unit,
     onTapToggleExpand: () -> Unit,
     onLongPressContextMenu: () -> Unit,
     onSwipeSwitchActivity: (Int) -> Unit,
@@ -77,10 +84,10 @@ fun HomeScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.home_headline),
                         style = MaterialTheme.typography.displaySmall,
@@ -218,7 +225,7 @@ fun HomeScreen(
             GlassDashboardCard {
                 SectionHeader(
                     title = "Interactive Sandbox",
-                    subtitle = "Trigger real alerts or demo activities to test morphing and multi-activity swipe"
+                    subtitle = "Test iOS 27 Liquid Glass morphing, twin-pill stacking, live journeys, and Origin Smart Drop"
                 )
 
                 Button(
@@ -249,7 +256,7 @@ fun HomeScreen(
                     ) {
                         Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("45s Timer", maxLines = 1)
+                        Text("45s Timer", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     FilledTonalButton(
@@ -265,7 +272,75 @@ fun HomeScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Media Card", maxLines = 1)
+                        Text("Media Card", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onTogglePreviewDelivery,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("preview_delivery_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeliveryDining,
+                            contentDescription = null,
+                            tint = AmberAlert,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.test_delivery_btn),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onTriggerPreviewSmartDrop,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("preview_smart_drop_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.test_origin_drop_btn),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onPasteClipboard,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .testTag("paste_clipboard_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.ContentPaste,
+                            contentDescription = null,
+                            tint = EmeraldCharge,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.test_paste_btn),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

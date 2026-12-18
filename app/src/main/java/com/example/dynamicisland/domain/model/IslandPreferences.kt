@@ -6,6 +6,25 @@ enum class IslandStylePreset {
     ADAPTIVE
 }
 
+/**
+ * iOS 27 Liquid Glass clarity preset: Clear (high translucency & refraction),
+ * Balanced (default frosted depth), or Tinted (higher opacity for maximum legibility).
+ */
+enum class GlassClarity(val label: String) {
+    CLEAR("Clear"),
+    BALANCED("Balanced"),
+    TINTED("Tinted")
+}
+
+/**
+ * iOS 27 adaptive glass tone reacting to Light vs. Dark system appearance.
+ */
+enum class GlassTone(val label: String) {
+    AUTO("Auto"),
+    DARK("Dark"),
+    LIGHT("Light")
+}
+
 enum class AccentPreset(val label: String, val colorHex: Long) {
     ADAPTIVE("Adaptive", 0xFF38BDF8),
     ELECTRIC_CYAN("Electric Cyan", 0xFF38BDF8),
@@ -30,16 +49,24 @@ enum class LongPressAction(val label: String) {
 data class IslandPreferences(
     val islandEnabled: Boolean = false,
     val stylePreset: IslandStylePreset = IslandStylePreset.ADAPTIVE,
+    val glassClarity: GlassClarity = GlassClarity.BALANCED,
+    val glassTone: GlassTone = GlassTone.DARK,
     val compactWidthDp: Float = 136f,
     val compactHeightDp: Float = 36f,
     val topMarginDp: Float = 10f,
     val horizontalOffsetDp: Float = 0f,
-    val cornerRadiusDp: Float = 26f,
-    val glassOpacity: Float = 0.86f,
-    val glowIntensity: Float = 0.55f,
+    val cornerRadiusDp: Float = 28f,
+    val glassOpacity: Float = 0.78f,
+    val glowIntensity: Float = 0.62f,
     val animationSpeed: Float = 1.0f,
     val accentPreset: AccentPreset = AccentPreset.ADAPTIVE,
     val reducedMotion: Boolean = false,
+
+    // iOS 27 visual enhancements
+    val enableSplitBubble: Boolean = true,
+    val enableLiveWaveform: Boolean = true,
+    val enableArtworkTint: Boolean = true,
+    val enableBackdropBlur: Boolean = true,
 
     // Activity toggles
     val enableNotifications: Boolean = true,
@@ -51,6 +78,11 @@ data class IslandPreferences(
     val enableTimer: Boolean = true,
     val enableStopwatch: Boolean = true,
     val enableCalls: Boolean = false,
+
+    // OriginOS Atomic / Origin Island features
+    val enableSmartDrop: Boolean = true,
+    val enableLiveProgress: Boolean = true,
+    val enableOtpQuickCopy: Boolean = true,
 
     // Notification app filter
     val filterAllApps: Boolean = true,

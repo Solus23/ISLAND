@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.GlassClarity
+import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.LongPressAction
@@ -30,6 +32,8 @@ class DataStorePreferencesRepository(
     private object Keys {
         val ISLAND_ENABLED = booleanPreferencesKey("island_enabled")
         val STYLE_PRESET = stringPreferencesKey("style_preset")
+        val GLASS_CLARITY = stringPreferencesKey("glass_clarity")
+        val GLASS_TONE = stringPreferencesKey("glass_tone")
         val COMPACT_WIDTH_DP = floatPreferencesKey("compact_width_dp")
         val COMPACT_HEIGHT_DP = floatPreferencesKey("compact_height_dp")
         val TOP_MARGIN_DP = floatPreferencesKey("top_margin_dp")
@@ -41,6 +45,11 @@ class DataStorePreferencesRepository(
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
 
+        val ENABLE_SPLIT_BUBBLE = booleanPreferencesKey("enable_split_bubble")
+        val ENABLE_LIVE_WAVEFORM = booleanPreferencesKey("enable_live_waveform")
+        val ENABLE_ARTWORK_TINT = booleanPreferencesKey("enable_artwork_tint")
+        val ENABLE_BACKDROP_BLUR = booleanPreferencesKey("enable_backdrop_blur")
+
         val ENABLE_NOTIFICATIONS = booleanPreferencesKey("enable_notifications")
         val ENABLE_MEDIA = booleanPreferencesKey("enable_media")
         val ENABLE_CHARGING = booleanPreferencesKey("enable_charging")
@@ -50,6 +59,10 @@ class DataStorePreferencesRepository(
         val ENABLE_TIMER = booleanPreferencesKey("enable_timer")
         val ENABLE_STOPWATCH = booleanPreferencesKey("enable_stopwatch")
         val ENABLE_CALLS = booleanPreferencesKey("enable_calls")
+
+        val ENABLE_SMART_DROP = booleanPreferencesKey("enable_smart_drop")
+        val ENABLE_LIVE_PROGRESS = booleanPreferencesKey("enable_live_progress")
+        val ENABLE_OTP_QUICK_COPY = booleanPreferencesKey("enable_otp_quick_copy")
 
         val FILTER_ALL_APPS = booleanPreferencesKey("filter_all_apps")
         val ALLOWED_PACKAGES = stringSetPreferencesKey("allowed_notification_packages")
@@ -64,88 +77,16 @@ class DataStorePreferencesRepository(
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
     }
 
-    override val preferences: Flow<IslandPreferences> = context.islandDataStore.data.map { prefs ->
-        IslandPreferences(
-            islandEnabled = prefs[Keys.ISLAND_ENABLED] ?: false,
-            stylePreset = prefs[Keys.STYLE_PRESET]?.let { runCatching { IslandStylePreset.valueOf(it) }.getOrNull() }
-                ?: IslandStylePreset.ADAPTIVE,
-            compactWidthDp = prefs[Keys.COMPACT_WIDTH_DP] ?: 136f,
-            compactHeightDp = prefs[Keys.COMPACT_HEIGHT_DP] ?: 36f,
-            topMarginDp = prefs[Keys.TOP_MARGIN_DP] ?: 10f,
-            horizontalOffsetDp = prefs[Keys.HORIZONTAL_OFFSET_DP] ?: 0f,
-            cornerRadiusDp = prefs[Keys.CORNER_RADIUS_DP] ?: 26f,
-            glassOpacity = prefs[Keys.GLASS_OPACITY] ?: 0.86f,
-            glowIntensity = prefs[Keys.GLOW_INTENSITY] ?: 0.55f,
-            animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
-            accentPreset = prefs[Keys.ACCENT_PRESET]?.let { runCatching { AccentPreset.valueOf(it) }.getOrNull() }
-                ?: AccentPreset.ADAPTIVE,
-            reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
-            enableNotifications = prefs[Keys.ENABLE_NOTIFICATIONS] ?: true,
-            enableMedia = prefs[Keys.ENABLE_MEDIA] ?: true,
-            enableCharging = prefs[Keys.ENABLE_CHARGING] ?: true,
-            enableBatteryAlerts = prefs[Keys.ENABLE_BATTERY_ALERTS] ?: true,
-            enableBluetooth = prefs[Keys.ENABLE_BLUETOOTH] ?: true,
-            enableVolume = prefs[Keys.ENABLE_VOLUME] ?: true,
-            enableTimer = prefs[Keys.ENABLE_TIMER] ?: true,
-            enableStopwatch = prefs[Keys.ENABLE_STOPWATCH] ?: true,
-            enableCalls = prefs[Keys.ENABLE_CALLS] ?: false,
-            filterAllApps = prefs[Keys.FILTER_ALL_APPS] ?: true,
-            allowedNotificationPackages = prefs[Keys.ALLOWED_PACKAGES] ?: emptySet(),
-            tapAction = prefs[Keys.TAP_ACTION]?.let { runCatching { TapAction.valueOf(it) }.getOrNull() }
-                ?: TapAction.EXPAND_COLLAPSE,
-            longPressAction = prefs[Keys.LONG_PRESS_ACTION]?.let { runCatching { LongPressAction.valueOf(it) }.getOrNull() }
-                ?: LongPressAction.CONTEXT_MENU,
-            swipeHorizontalEnabled = prefs[Keys.SWIPE_HORIZONTAL] ?: true,
-            swipeUpToDismissEnabled = prefs[Keys.SWIPE_UP_DISMISS] ?: true,
-            gestureSensitivity = prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f,
-            autoHideDurationSec = prefs[Keys.AUTO_HIDE_DURATION_SEC] ?: 5,
-            hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
-            autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false
-        )
-    }
+    override val preferences: Flow<IslandPreferences> = context.islandDataStore.data.map(::mapPreferences)
 
     override suspend fun updatePreferences(transform: (IslandPreferences) -> IslandPreferences) {
         context.islandDataStore.edit { mutablePrefs ->
-            val current = IslandPreferences(
-                islandEnabled = mutablePrefs[Keys.ISLAND_ENABLED] ?: false,
-                stylePreset = mutablePrefs[Keys.STYLE_PRESET]?.let { runCatching { IslandStylePreset.valueOf(it) }.getOrNull() }
-                    ?: IslandStylePreset.ADAPTIVE,
-                compactWidthDp = mutablePrefs[Keys.COMPACT_WIDTH_DP] ?: 136f,
-                compactHeightDp = mutablePrefs[Keys.COMPACT_HEIGHT_DP] ?: 36f,
-                topMarginDp = mutablePrefs[Keys.TOP_MARGIN_DP] ?: 10f,
-                horizontalOffsetDp = mutablePrefs[Keys.HORIZONTAL_OFFSET_DP] ?: 0f,
-                cornerRadiusDp = mutablePrefs[Keys.CORNER_RADIUS_DP] ?: 26f,
-                glassOpacity = mutablePrefs[Keys.GLASS_OPACITY] ?: 0.86f,
-                glowIntensity = mutablePrefs[Keys.GLOW_INTENSITY] ?: 0.55f,
-                animationSpeed = mutablePrefs[Keys.ANIMATION_SPEED] ?: 1.0f,
-                accentPreset = mutablePrefs[Keys.ACCENT_PRESET]?.let { runCatching { AccentPreset.valueOf(it) }.getOrNull() }
-                    ?: AccentPreset.ADAPTIVE,
-                reducedMotion = mutablePrefs[Keys.REDUCED_MOTION] ?: false,
-                enableNotifications = mutablePrefs[Keys.ENABLE_NOTIFICATIONS] ?: true,
-                enableMedia = mutablePrefs[Keys.ENABLE_MEDIA] ?: true,
-                enableCharging = mutablePrefs[Keys.ENABLE_CHARGING] ?: true,
-                enableBatteryAlerts = mutablePrefs[Keys.ENABLE_BATTERY_ALERTS] ?: true,
-                enableBluetooth = mutablePrefs[Keys.ENABLE_BLUETOOTH] ?: true,
-                enableVolume = mutablePrefs[Keys.ENABLE_VOLUME] ?: true,
-                enableTimer = mutablePrefs[Keys.ENABLE_TIMER] ?: true,
-                enableStopwatch = mutablePrefs[Keys.ENABLE_STOPWATCH] ?: true,
-                enableCalls = mutablePrefs[Keys.ENABLE_CALLS] ?: false,
-                filterAllApps = mutablePrefs[Keys.FILTER_ALL_APPS] ?: true,
-                allowedNotificationPackages = mutablePrefs[Keys.ALLOWED_PACKAGES] ?: emptySet(),
-                tapAction = mutablePrefs[Keys.TAP_ACTION]?.let { runCatching { TapAction.valueOf(it) }.getOrNull() }
-                    ?: TapAction.EXPAND_COLLAPSE,
-                longPressAction = mutablePrefs[Keys.LONG_PRESS_ACTION]?.let { runCatching { LongPressAction.valueOf(it) }.getOrNull() }
-                    ?: LongPressAction.CONTEXT_MENU,
-                swipeHorizontalEnabled = mutablePrefs[Keys.SWIPE_HORIZONTAL] ?: true,
-                swipeUpToDismissEnabled = mutablePrefs[Keys.SWIPE_UP_DISMISS] ?: true,
-                gestureSensitivity = mutablePrefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f,
-                autoHideDurationSec = mutablePrefs[Keys.AUTO_HIDE_DURATION_SEC] ?: 5,
-                hapticFeedback = mutablePrefs[Keys.HAPTIC_FEEDBACK] ?: true,
-                autoStartOnBoot = mutablePrefs[Keys.AUTO_START_ON_BOOT] ?: false
-            )
+            val current = mapPreferences(mutablePrefs)
             val updated = transform(current)
             mutablePrefs[Keys.ISLAND_ENABLED] = updated.islandEnabled
             mutablePrefs[Keys.STYLE_PRESET] = updated.stylePreset.name
+            mutablePrefs[Keys.GLASS_CLARITY] = updated.glassClarity.name
+            mutablePrefs[Keys.GLASS_TONE] = updated.glassTone.name
             mutablePrefs[Keys.COMPACT_WIDTH_DP] = updated.compactWidthDp
             mutablePrefs[Keys.COMPACT_HEIGHT_DP] = updated.compactHeightDp
             mutablePrefs[Keys.TOP_MARGIN_DP] = updated.topMarginDp
@@ -156,6 +97,10 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.ANIMATION_SPEED] = updated.animationSpeed
             mutablePrefs[Keys.ACCENT_PRESET] = updated.accentPreset.name
             mutablePrefs[Keys.REDUCED_MOTION] = updated.reducedMotion
+            mutablePrefs[Keys.ENABLE_SPLIT_BUBBLE] = updated.enableSplitBubble
+            mutablePrefs[Keys.ENABLE_LIVE_WAVEFORM] = updated.enableLiveWaveform
+            mutablePrefs[Keys.ENABLE_ARTWORK_TINT] = updated.enableArtworkTint
+            mutablePrefs[Keys.ENABLE_BACKDROP_BLUR] = updated.enableBackdropBlur
             mutablePrefs[Keys.ENABLE_NOTIFICATIONS] = updated.enableNotifications
             mutablePrefs[Keys.ENABLE_MEDIA] = updated.enableMedia
             mutablePrefs[Keys.ENABLE_CHARGING] = updated.enableCharging
@@ -165,6 +110,9 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.ENABLE_TIMER] = updated.enableTimer
             mutablePrefs[Keys.ENABLE_STOPWATCH] = updated.enableStopwatch
             mutablePrefs[Keys.ENABLE_CALLS] = updated.enableCalls
+            mutablePrefs[Keys.ENABLE_SMART_DROP] = updated.enableSmartDrop
+            mutablePrefs[Keys.ENABLE_LIVE_PROGRESS] = updated.enableLiveProgress
+            mutablePrefs[Keys.ENABLE_OTP_QUICK_COPY] = updated.enableOtpQuickCopy
             mutablePrefs[Keys.FILTER_ALL_APPS] = updated.filterAllApps
             mutablePrefs[Keys.ALLOWED_PACKAGES] = updated.allowedNotificationPackages
             mutablePrefs[Keys.TAP_ACTION] = updated.tapAction.name
@@ -180,5 +128,56 @@ class DataStorePreferencesRepository(
 
     override suspend fun resetPreferences() {
         context.islandDataStore.edit { it.clear() }
+    }
+
+    private fun mapPreferences(prefs: Preferences): IslandPreferences {
+        return IslandPreferences(
+            islandEnabled = prefs[Keys.ISLAND_ENABLED] ?: false,
+            stylePreset = prefs[Keys.STYLE_PRESET]?.let { runCatching { IslandStylePreset.valueOf(it) }.getOrNull() }
+                ?: IslandStylePreset.ADAPTIVE,
+            glassClarity = prefs[Keys.GLASS_CLARITY]?.let { runCatching { GlassClarity.valueOf(it) }.getOrNull() }
+                ?: GlassClarity.BALANCED,
+            glassTone = prefs[Keys.GLASS_TONE]?.let { runCatching { GlassTone.valueOf(it) }.getOrNull() }
+                ?: GlassTone.DARK,
+            compactWidthDp = prefs[Keys.COMPACT_WIDTH_DP] ?: 136f,
+            compactHeightDp = prefs[Keys.COMPACT_HEIGHT_DP] ?: 36f,
+            topMarginDp = prefs[Keys.TOP_MARGIN_DP] ?: 10f,
+            horizontalOffsetDp = prefs[Keys.HORIZONTAL_OFFSET_DP] ?: 0f,
+            cornerRadiusDp = prefs[Keys.CORNER_RADIUS_DP] ?: 28f,
+            glassOpacity = prefs[Keys.GLASS_OPACITY] ?: 0.78f,
+            glowIntensity = prefs[Keys.GLOW_INTENSITY] ?: 0.62f,
+            animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
+            accentPreset = prefs[Keys.ACCENT_PRESET]?.let { runCatching { AccentPreset.valueOf(it) }.getOrNull() }
+                ?: AccentPreset.ADAPTIVE,
+            reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
+            enableSplitBubble = prefs[Keys.ENABLE_SPLIT_BUBBLE] ?: true,
+            enableLiveWaveform = prefs[Keys.ENABLE_LIVE_WAVEFORM] ?: true,
+            enableArtworkTint = prefs[Keys.ENABLE_ARTWORK_TINT] ?: true,
+            enableBackdropBlur = prefs[Keys.ENABLE_BACKDROP_BLUR] ?: true,
+            enableNotifications = prefs[Keys.ENABLE_NOTIFICATIONS] ?: true,
+            enableMedia = prefs[Keys.ENABLE_MEDIA] ?: true,
+            enableCharging = prefs[Keys.ENABLE_CHARGING] ?: true,
+            enableBatteryAlerts = prefs[Keys.ENABLE_BATTERY_ALERTS] ?: true,
+            enableBluetooth = prefs[Keys.ENABLE_BLUETOOTH] ?: true,
+            enableVolume = prefs[Keys.ENABLE_VOLUME] ?: true,
+            enableTimer = prefs[Keys.ENABLE_TIMER] ?: true,
+            enableStopwatch = prefs[Keys.ENABLE_STOPWATCH] ?: true,
+            enableCalls = prefs[Keys.ENABLE_CALLS] ?: false,
+            enableSmartDrop = prefs[Keys.ENABLE_SMART_DROP] ?: true,
+            enableLiveProgress = prefs[Keys.ENABLE_LIVE_PROGRESS] ?: true,
+            enableOtpQuickCopy = prefs[Keys.ENABLE_OTP_QUICK_COPY] ?: true,
+            filterAllApps = prefs[Keys.FILTER_ALL_APPS] ?: true,
+            allowedNotificationPackages = prefs[Keys.ALLOWED_PACKAGES] ?: emptySet(),
+            tapAction = prefs[Keys.TAP_ACTION]?.let { runCatching { TapAction.valueOf(it) }.getOrNull() }
+                ?: TapAction.EXPAND_COLLAPSE,
+            longPressAction = prefs[Keys.LONG_PRESS_ACTION]?.let { runCatching { LongPressAction.valueOf(it) }.getOrNull() }
+                ?: LongPressAction.CONTEXT_MENU,
+            swipeHorizontalEnabled = prefs[Keys.SWIPE_HORIZONTAL] ?: true,
+            swipeUpToDismissEnabled = prefs[Keys.SWIPE_UP_DISMISS] ?: true,
+            gestureSensitivity = prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f,
+            autoHideDurationSec = prefs[Keys.AUTO_HIDE_DURATION_SEC] ?: 5,
+            hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
+            autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false
+        )
     }
 }

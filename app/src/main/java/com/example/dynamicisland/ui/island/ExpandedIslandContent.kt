@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +18,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -29,16 +32,22 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,15 +58,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
+import com.example.dynamicisland.domain.model.PinnedDropItem
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.LiquidGlassEngine
+import com.example.dynamicisland.engine.LiquidGlassTokens
+import com.example.dynamicisland.engine.SmartActionOption
 import com.example.dynamicisland.ui.glass.ActivityGlassCard
 import com.example.dynamicisland.utils.TimeFormatter
-import com.example.ui.theme.CrystalWhite
-import com.example.ui.theme.FrostMuted
 
 interface IslandInteractionCallbacks {
     fun onCollapse()
@@ -69,21 +78,27 @@ interface IslandInteractionCallbacks {
     fun onMediaTogglePlayPause()
     fun onMediaNext()
     fun onMediaPrevious()
+    fun onMediaSeekTo(positionMs: Long) {}
     fun onTimerToggle()
     fun onTimerReset()
     fun onStopwatchToggle()
     fun onStopwatchLap()
     fun onStopwatchReset()
     fun onCloseContextMenu()
+    fun onCopyText(label: String, text: String) {}
+    fun onSmartDropAction(action: SmartActionOption, activity: IslandActivity.SmartDropActivity) {}
+    fun onReopenPinnedDrop(item: PinnedDropItem) {}
+    fun onRemovePinnedDrop(id: String) {}
 }
 
 @Composable
 fun ExpandedIslandContent(
     primaryActivity: IslandActivity,
     allActivities: List<IslandActivity>,
+    pinnedDrops: List<PinnedDropItem>,
     showContextMenu: Boolean,
     prefs: IslandPreferences,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks,
     modifier: Modifier = Modifier
 ) {
@@ -98,6 +113,7 @@ fun ExpandedIslandContent(
             MultiActivitySwitcherRow(
                 activities = allActivities,
                 selectedId = primaryActivity.id,
+                tokens = tokens,
                 onSelect = callbacks::onSelectActivity
             )
         }
@@ -106,53 +122,65 @@ fun ExpandedIslandContent(
             IslandContextMenu(
                 primaryActivity = primaryActivity,
                 hasMultiple = allActivities.size > 1,
-                accentColor = accentColor,
+                tokens = tokens,
                 callbacks = callbacks
             )
         } else {
             when (primaryActivity) {
+                is IslandActivity.SmartDropActivity -> ExpandedSmartDropCard(
+                    drop = primaryActivity,
+                    pinnedDrops = pinnedDrops,
+                    tokens = tokens,
+                    callbacks = callbacks
+                )
+                is IslandActivity.LiveProgressActivity -> ExpandedLiveProgressCard(
+                    live = primaryActivity,
+                    prefs = prefs,
+                    tokens = tokens,
+                    callbacks = callbacks
+                )
                 is IslandActivity.MediaPlayback -> ExpandedMediaCard(
                     media = primaryActivity,
                     prefs = prefs,
-                    accentColor = accentColor,
+                    tokens = tokens,
                     callbacks = callbacks
                 )
                 is IslandActivity.NotificationAlert -> ExpandedNotificationCard(
                     alert = primaryActivity,
-                    accentColor = accentColor,
+                    tokens = tokens,
                     callbacks = callbacks
                 )
                 is IslandActivity.TimerActivity -> ExpandedTimerCard(
                     timer = primaryActivity,
                     prefs = prefs,
-                    accentColor = accentColor,
+                    tokens = tokens,
                     callbacks = callbacks
                 )
                 is IslandActivity.StopwatchActivity -> ExpandedStopwatchCard(
                     stopwatch = primaryActivity,
-                    accentColor = accentColor,
+                    tokens = tokens,
                     callbacks = callbacks
                 )
                 is IslandActivity.CallStatus -> ExpandedCallCard(
                     call = primaryActivity,
-                    accentColor = accentColor,
+                    tokens = tokens,
                     callbacks = callbacks
                 )
                 is IslandActivity.BatteryStatus -> ExpandedBatteryCard(
                     battery = primaryActivity,
                     prefs = prefs,
-                    accentColor = accentColor,
+                    tokens = tokens,
                     callbacks = callbacks
                 )
                 is IslandActivity.BluetoothDeviceActivity -> ExpandedBluetoothCard(
                     device = primaryActivity,
-                    accentColor = accentColor,
+                    tokens = tokens,
                     callbacks = callbacks
                 )
                 is IslandActivity.VolumeStatus -> ExpandedVolumeCard(
                     volume = primaryActivity,
                     prefs = prefs,
-                    accentColor = accentColor
+                    tokens = tokens
                 )
             }
         }
@@ -163,27 +191,32 @@ fun ExpandedIslandContent(
 private fun MultiActivitySwitcherRow(
     activities: List<IslandActivity>,
     selectedId: String,
+    tokens: LiquidGlassTokens,
     onSelect: (String) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .testTag("multi_activity_switcher"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        activities.take(4).forEach { item ->
+        activities.take(5).forEach { item ->
             val selected = item.id == selectedId
             val tint = LiquidGlassEngine.activityTint(item.type)
+            val label = item.type.name.replace('_', ' ').lowercase()
+                .replaceFirstChar { it.uppercase() }
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(50))
                     .background(
                         if (selected) tint.copy(alpha = 0.28f)
-                        else Color.White.copy(alpha = 0.08f)
+                        else tokens.chipContainerColor
                     )
                     .clickable { onSelect(item.id) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -191,14 +224,15 @@ private fun MultiActivitySwitcherRow(
                 ) {
                     Icon(
                         imageVector = iconForActivity(item),
-                        contentDescription = item.type.name,
-                        tint = if (selected) tint else FrostMuted,
+                        contentDescription = label,
+                        tint = if (selected) tint else tokens.secondaryTextColor,
                         modifier = Modifier.size(12.dp)
                     )
                     Text(
-                        text = item.type.name.lowercase().replaceFirstChar { it.uppercase() },
-                        color = if (selected) CrystalWhite else FrostMuted,
-                        style = MaterialTheme.typography.labelSmall
+                        text = label,
+                        color = if (selected) tokens.primaryTextColor else tokens.secondaryTextColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
                     )
                 }
             }
@@ -210,10 +244,11 @@ private fun MultiActivitySwitcherRow(
 private fun ExpandedMediaCard(
     media: IslandActivity.MediaPlayback,
     prefs: IslandPreferences,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val accentColor = tokens.accentColor
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -231,13 +266,13 @@ private fun ExpandedMediaCard(
                         contentDescription = media.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(56.dp)
                             .clip(RoundedCornerShape(14.dp))
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(56.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(accentColor.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center
@@ -246,7 +281,7 @@ private fun ExpandedMediaCard(
                             imageVector = iconForActivity(media),
                             contentDescription = media.appName,
                             tint = accentColor,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                 }
@@ -255,15 +290,16 @@ private fun ExpandedMediaCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = media.title,
-                    color = CrystalWhite,
+                    color = tokens.primaryTextColor,
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (media.artist.isNotBlank()) {
                     Text(
                         text = media.artist,
-                        color = FrostMuted,
+                        color = tokens.secondaryTextColor,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -271,7 +307,7 @@ private fun ExpandedMediaCard(
                 }
                 Text(
                     text = media.appName,
-                    color = accentColor.copy(alpha = 0.9f),
+                    color = accentColor,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -283,41 +319,51 @@ private fun ExpandedMediaCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = "Open media app",
-                    tint = FrostMuted,
+                    tint = tokens.secondaryTextColor,
                     modifier = Modifier.size(20.dp)
                 )
             }
         }
 
         if (media.durationMs > 0L) {
-            val targetProgress = (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
-            val animatedProgress by animateFloatAsState(
-                targetValue = targetProgress,
-                animationSpec = AnimationEngine.floatProgressSpec(prefs.reducedMotion, prefs.animationSpeed),
-                label = "media_progress"
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
+            var isScrubbing by remember(media.id) { mutableStateOf(false) }
+            var scrubFraction by remember(media.id) { mutableFloatStateOf(0f) }
+            val liveFraction = (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
+            val displayedFraction = if (isScrubbing) scrubFraction else liveFraction
+            val displayedPosMs = (displayedFraction * media.durationMs).toLong()
+
+            Column {
+                Slider(
+                    value = displayedFraction,
+                    onValueChange = {
+                        isScrubbing = true
+                        scrubFraction = it
+                    },
+                    onValueChangeFinished = {
+                        callbacks.onMediaSeekTo((scrubFraction * media.durationMs).toLong())
+                        isScrubbing = false
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = tokens.primaryTextColor.copy(alpha = 0.16f)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50)),
-                    color = accentColor,
-                    trackColor = Color.White.copy(alpha = 0.14f)
+                        .testTag("media_scrubber_slider")
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = TimeFormatter.formatDurationMs(media.positionMs),
-                        color = FrostMuted,
+                        text = TimeFormatter.formatDurationMs(displayedPosMs),
+                        color = tokens.secondaryTextColor,
                         style = MaterialTheme.typography.labelSmall
                     )
                     Text(
-                        text = TimeFormatter.formatDurationMs(media.durationMs),
-                        color = FrostMuted,
+                        text = "-${TimeFormatter.formatDurationMs((media.durationMs - displayedPosMs).coerceAtLeast(0L))}",
+                        color = tokens.secondaryTextColor,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -336,7 +382,7 @@ private fun ExpandedMediaCard(
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Previous track",
-                    tint = CrystalWhite,
+                    tint = tokens.primaryTextColor,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -345,7 +391,7 @@ private fun ExpandedMediaCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.26f))
+                    .background(accentColor.copy(alpha = 0.28f))
                     .clickable(onClick = callbacks::onMediaTogglePlayPause)
                     .testTag("media_play_pause_btn"),
                 contentAlignment = Alignment.Center
@@ -353,7 +399,7 @@ private fun ExpandedMediaCard(
                 Icon(
                     imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (media.isPlaying) "Pause" else "Play",
-                    tint = CrystalWhite,
+                    tint = tokens.primaryTextColor,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -365,7 +411,7 @@ private fun ExpandedMediaCard(
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Next track",
-                    tint = CrystalWhite,
+                    tint = tokens.primaryTextColor,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -376,9 +422,10 @@ private fun ExpandedMediaCard(
 @Composable
 private fun ExpandedNotificationCard(
     alert: IslandActivity.NotificationAlert,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
+    val accentColor = tokens.accentColor
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -390,7 +437,8 @@ private fun ExpandedNotificationCard(
                 fallbackIcon = iconForActivity(alert),
                 tint = accentColor,
                 contentDescription = alert.appName,
-                sizeDp = 42
+                sizeDp = 42,
+                roundedSquare = true
             )
 
             Column(modifier = Modifier.weight(1f)) {
@@ -401,7 +449,7 @@ private fun ExpandedNotificationCard(
                 )
                 Text(
                     text = alert.title,
-                    color = CrystalWhite,
+                    color = tokens.primaryTextColor,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -409,7 +457,7 @@ private fun ExpandedNotificationCard(
                 if (alert.text.isNotBlank()) {
                     Text(
                         text = alert.text,
-                        color = FrostMuted,
+                        color = tokens.secondaryTextColor,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -425,7 +473,7 @@ private fun ExpandedNotificationCard(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Dismiss notification",
-                        tint = FrostMuted,
+                        tint = tokens.secondaryTextColor,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -433,18 +481,33 @@ private fun ExpandedNotificationCard(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            alert.otpCode?.let { code ->
+                FilledTonalButton(
+                    onClick = { callbacks.onCopyText("OTP Code", code) },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = accentColor.copy(alpha = 0.28f),
+                        contentColor = if (tokens.isLightGlass) tokens.primaryTextColor else Color.White
+                    ),
+                    modifier = Modifier.testTag("notif_copy_otp_btn")
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy $code", maxLines = 1)
+                }
+            }
+
             FilledTonalButton(
                 onClick = { callbacks.onOpenSource(alert) },
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = accentColor.copy(alpha = 0.22f),
-                    contentColor = CrystalWhite
+                    containerColor = if (alert.otpCode == null) accentColor.copy(alpha = 0.24f) else tokens.chipContainerColor,
+                    contentColor = tokens.primaryTextColor
                 ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("notif_open_btn")
+                modifier = Modifier.testTag("notif_open_btn")
             ) {
                 Text("Open", maxLines = 1)
             }
@@ -453,10 +516,9 @@ private fun ExpandedNotificationCard(
                 FilledTonalButton(
                     onClick = { callbacks.onTriggerNotificationAction(action.pendingIntent) },
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Color.White.copy(alpha = 0.12f),
-                        contentColor = CrystalWhite
-                    ),
-                    modifier = Modifier.weight(1f)
+                        containerColor = tokens.chipContainerColor,
+                        contentColor = tokens.primaryTextColor
+                    )
                 ) {
                     Text(action.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -469,9 +531,10 @@ private fun ExpandedNotificationCard(
 private fun ExpandedTimerCard(
     timer: IslandActivity.TimerActivity,
     prefs: IslandPreferences,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
+    val accentColor = tokens.accentColor
     val progress = if (timer.totalDurationMs > 0L) {
         (timer.remainingMs.toFloat() / timer.totalDurationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -508,12 +571,12 @@ private fun ExpandedTimerCard(
                 Column {
                     Text(
                         text = timer.label,
-                        color = FrostMuted,
+                        color = tokens.secondaryTextColor,
                         style = MaterialTheme.typography.labelLarge
                     )
                     Text(
                         text = TimeFormatter.formatDurationMs(timer.remainingMs),
-                        color = CrystalWhite,
+                        color = tokens.primaryTextColor,
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -539,7 +602,7 @@ private fun ExpandedTimerCard(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Reset timer",
-                        tint = FrostMuted,
+                        tint = tokens.secondaryTextColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -553,7 +616,7 @@ private fun ExpandedTimerCard(
                 .height(5.dp)
                 .clip(RoundedCornerShape(50)),
             color = accentColor,
-            trackColor = Color.White.copy(alpha = 0.14f)
+            trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
         )
     }
 }
@@ -561,9 +624,10 @@ private fun ExpandedTimerCard(
 @Composable
 private fun ExpandedStopwatchCard(
     stopwatch: IslandActivity.StopwatchActivity,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
+    val accentColor = tokens.accentColor
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -576,12 +640,12 @@ private fun ExpandedStopwatchCard(
                 } else {
                     "Stopwatch"
                 },
-                color = FrostMuted,
+                color = tokens.secondaryTextColor,
                 style = MaterialTheme.typography.labelLarge
             )
             Text(
                 text = TimeFormatter.formatStopwatchMs(stopwatch.elapsedMs),
-                color = CrystalWhite,
+                color = tokens.primaryTextColor,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -595,7 +659,7 @@ private fun ExpandedStopwatchCard(
                 Icon(
                     imageVector = Icons.Rounded.Flag,
                     contentDescription = "Lap",
-                    tint = CrystalWhite,
+                    tint = tokens.primaryTextColor,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -617,7 +681,7 @@ private fun ExpandedStopwatchCard(
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Reset stopwatch",
-                    tint = FrostMuted,
+                    tint = tokens.secondaryTextColor,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -628,9 +692,10 @@ private fun ExpandedStopwatchCard(
 @Composable
 private fun ExpandedCallCard(
     call: IslandActivity.CallStatus,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
+    val accentColor = tokens.accentColor
     val elapsed = (SystemClock.elapsedRealtime() - call.startedAtElapsedMs).coerceAtLeast(0L)
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -658,7 +723,7 @@ private fun ExpandedCallCard(
             Column {
                 Text(
                     text = call.callerName,
-                    color = CrystalWhite,
+                    color = tokens.primaryTextColor,
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
@@ -677,7 +742,7 @@ private fun ExpandedCallCard(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                 contentDescription = "Open call app",
-                tint = FrostMuted
+                tint = tokens.secondaryTextColor
             )
         }
     }
@@ -687,9 +752,10 @@ private fun ExpandedCallCard(
 private fun ExpandedBatteryCard(
     battery: IslandActivity.BatteryStatus,
     prefs: IslandPreferences,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
+    val accentColor = tokens.accentColor
     val progress by animateFloatAsState(
         targetValue = (battery.percentage / 100f).coerceIn(0f, 1f),
         animationSpec = AnimationEngine.floatProgressSpec(prefs.reducedMotion, prefs.animationSpeed),
@@ -722,12 +788,12 @@ private fun ExpandedBatteryCard(
                 Column {
                     Text(
                         text = battery.sourceLabel,
-                        color = CrystalWhite,
+                        color = tokens.primaryTextColor,
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
                         text = if (battery.isFull) "Battery full" else if (battery.isCharging) "Power connected" else "Below 20% threshold",
-                        color = FrostMuted,
+                        color = tokens.secondaryTextColor,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -744,7 +810,7 @@ private fun ExpandedBatteryCard(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Dismiss battery alert",
-                        tint = FrostMuted,
+                        tint = tokens.secondaryTextColor,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -758,7 +824,7 @@ private fun ExpandedBatteryCard(
                 .height(6.dp)
                 .clip(RoundedCornerShape(50)),
             color = accentColor,
-            trackColor = Color.White.copy(alpha = 0.14f)
+            trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
         )
     }
 }
@@ -766,9 +832,10 @@ private fun ExpandedBatteryCard(
 @Composable
 private fun ExpandedBluetoothCard(
     device: IslandActivity.BluetoothDeviceActivity,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
+    val accentColor = tokens.accentColor
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -795,7 +862,7 @@ private fun ExpandedBluetoothCard(
             Column {
                 Text(
                     text = device.deviceName,
-                    color = CrystalWhite,
+                    color = tokens.primaryTextColor,
                     style = MaterialTheme.typography.titleMedium
                 )
                 val statusText = buildString {
@@ -816,7 +883,7 @@ private fun ExpandedBluetoothCard(
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = "Dismiss Bluetooth card",
-                tint = FrostMuted,
+                tint = tokens.secondaryTextColor,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -827,8 +894,9 @@ private fun ExpandedBluetoothCard(
 private fun ExpandedVolumeCard(
     volume: IslandActivity.VolumeStatus,
     prefs: IslandPreferences,
-    accentColor: Color
+    tokens: LiquidGlassTokens
 ) {
+    val accentColor = tokens.accentColor
     val progress by animateFloatAsState(
         targetValue = (volume.currentVolume.toFloat() / volume.maxVolume.coerceAtLeast(1)).coerceIn(0f, 1f),
         animationSpec = AnimationEngine.floatProgressSpec(prefs.reducedMotion, prefs.animationSpeed),
@@ -853,7 +921,7 @@ private fun ExpandedVolumeCard(
                 )
                 Text(
                     text = "${volume.streamLabel} Volume",
-                    color = CrystalWhite,
+                    color = tokens.primaryTextColor,
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -871,7 +939,7 @@ private fun ExpandedVolumeCard(
                 .height(6.dp)
                 .clip(RoundedCornerShape(50)),
             color = accentColor,
-            trackColor = Color.White.copy(alpha = 0.16f)
+            trackColor = tokens.primaryTextColor.copy(alpha = 0.16f)
         )
     }
 }
@@ -880,46 +948,36 @@ private fun ExpandedVolumeCard(
 private fun IslandContextMenu(
     primaryActivity: IslandActivity,
     hasMultiple: Boolean,
-    accentColor: Color,
+    tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
-    ActivityGlassCard(accentColor = accentColor) {
+    ActivityGlassCard(accentColor = tokens.accentColor, isLightGlass = tokens.isLightGlass) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Quick Island Actions",
-                color = CrystalWhite,
+                color = tokens.primaryTextColor,
                 style = MaterialTheme.typography.titleSmall
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (hasMultiple) {
-                    FilledTonalButton(
-                        onClick = callbacks::onSwitchNext,
-                        modifier = Modifier.weight(1f)
-                    ) {
+                    FilledTonalButton(onClick = callbacks::onSwitchNext) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Switch", maxLines = 1)
                     }
                 }
-                FilledTonalButton(
-                    onClick = { callbacks.onOpenSource(primaryActivity) },
-                    modifier = Modifier.weight(1f)
-                ) {
+                FilledTonalButton(onClick = { callbacks.onOpenSource(primaryActivity) }) {
                     Text("Open", maxLines = 1)
                 }
-                FilledTonalButton(
-                    onClick = { callbacks.onDismiss(primaryActivity) },
-                    modifier = Modifier.weight(1f)
-                ) {
+                FilledTonalButton(onClick = { callbacks.onDismiss(primaryActivity) }) {
                     Text("Dismiss", maxLines = 1)
                 }
-                FilledTonalButton(
-                    onClick = callbacks::onCollapse,
-                    modifier = Modifier.weight(1f)
-                ) {
+                FilledTonalButton(onClick = callbacks::onCollapse) {
                     Text("Done", maxLines = 1)
                 }
             }

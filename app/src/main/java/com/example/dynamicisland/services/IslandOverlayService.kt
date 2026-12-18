@@ -13,13 +13,16 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.view.DragEvent
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -45,6 +48,10 @@ import com.example.dynamicisland.core.DynamicIslandApplication
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
+import com.example.dynamicisland.domain.model.IslandStylePreset
+import com.example.dynamicisland.domain.model.PinnedDropItem
+import com.example.dynamicisland.engine.LiquidGlassEngine
+import com.example.dynamicisland.engine.SmartActionOption
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.ui.island.DynamicIslandView
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
@@ -56,6 +63,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import java.util.function.Consumer
 
 class IslandOverlayService : Service() {
 
@@ -67,11 +75,28 @@ class IslandOverlayService : Service() {
     private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var stateObserverJob: Job? = null
+    private var crossWindowBlurEnabled: Boolean = false
+    private var blurEnabledListener: Consumer<Boolean>? = null
 
     override fun onCreate() {
         super.onCreate()
         container = (applicationContext as DynamicIslandApplication).container
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            crossWindowBlurEnabled = runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+            val listener = Consumer<Boolean> { enabled ->
+                crossWindowBlurEnabled = enabled
+                val state = container.activityManager.uiState.value
+                val prefs = container.currentPreferences
+                updateWindowLayoutParams(
+                    prefs = prefs,
+                    isExpanded = state.displayState == IslandDisplayState.EXPANDED,
+                    isDragTargetActive = state.isDragTargetActive && prefs.enableSmartDrop
+                )
+            }
+            blurEnabledListener = listener
+            runCatching { windowManager.addCrossWindowBlurEnabledListener(mainExecutor, listener) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -89,13 +114,22 @@ class IslandOverlayService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val state = container.activityManager.uiState.value
+        val prefs = container.currentPreferences
         updateWindowLayoutParams(
-            prefs = container.currentPreferences,
-            isExpanded = container.activityManager.uiState.value.displayState == IslandDisplayState.EXPANDED
+            prefs = prefs,
+            isExpanded = state.displayState == IslandDisplayState.EXPANDED,
+            isDragTargetActive = state.isDragTargetActive && prefs.enableSmartDrop
         )
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            blurEnabledListener?.let { listener ->
+                runCatching { windowManager.removeCrossWindowBlurEnabledListener(listener) }
+            }
+            blurEnabledListener = null
+        }
         stateObserverJob?.cancel()
         detachOverlaySafely()
         container.setOverlayServiceStatus(false)
@@ -183,12 +217,50 @@ class IslandOverlayService : Service() {
                 }
             }
 
+            setOnDragListener { _, event ->
+                when (event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> {
+                        val enabled = container.currentPreferences.enableSmartDrop
+                        if (enabled) {
+                            container.activityManager.setDragTargetState(active = true, hovered = false)
+                        }
+                        enabled
+                    }
+                    DragEvent.ACTION_DRAG_ENTERED -> {
+                        if (container.currentPreferences.enableSmartDrop) {
+                            container.activityManager.setDragTargetState(active = true, hovered = true)
+                        }
+                        true
+                    }
+                    DragEvent.ACTION_DRAG_EXITED -> {
+                        if (container.currentPreferences.enableSmartDrop) {
+                            container.activityManager.setDragTargetState(active = true, hovered = false)
+                        }
+                        true
+                    }
+                    DragEvent.ACTION_DROP -> {
+                        container.activityManager.setDragTargetState(active = false, hovered = false)
+                        if (container.currentPreferences.enableSmartDrop) {
+                            container.clipboardAndDropIntegration.handleClipData(event.clipData, "Super Drop")
+                        } else {
+                            false
+                        }
+                    }
+                    DragEvent.ACTION_DRAG_ENDED -> {
+                        container.activityManager.setDragTargetState(active = false, hovered = false)
+                        true
+                    }
+                    else -> false
+                }
+            }
+
             setContent {
                 val uiState by container.activityManager.uiState.collectAsStateWithLifecycle()
                 val currentPrefs by container.preferencesState.collectAsStateWithLifecycle()
-                val callbacks = createInteractionCallbacks()
+                val callbacks = remember { createInteractionCallbacks() }
+                val isSystemDark = isSystemInDarkTheme()
 
-                DynamicIslandTheme(darkTheme = true) {
+                DynamicIslandTheme {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -199,6 +271,7 @@ class IslandOverlayService : Service() {
                             uiState = uiState,
                             prefs = currentPrefs,
                             callbacks = callbacks,
+                            systemDarkTheme = isSystemDark,
                             onTapToggleExpand = {
                                 container.activityManager.toggleExpanded(currentPrefs.autoHideDurationSec)
                             },
@@ -239,16 +312,21 @@ class IslandOverlayService : Service() {
                 container.preferencesState,
                 container.activityManager.uiState
             ) { prefs, state ->
-                prefs to (state.displayState == IslandDisplayState.EXPANDED)
-            }.collect { (prefs, isExpanded) ->
-                updateWindowLayoutParams(prefs, isExpanded)
+                Triple(
+                    prefs,
+                    state.displayState == IslandDisplayState.EXPANDED,
+                    state.isDragTargetActive && prefs.enableSmartDrop
+                )
+            }.collect { (prefs, isExpanded, isDragTargetActive) ->
+                updateWindowLayoutParams(prefs, isExpanded, isDragTargetActive)
             }
         }
     }
 
     private fun createLayoutParams(
         prefs: IslandPreferences,
-        isExpanded: Boolean
+        isExpanded: Boolean,
+        isDragTargetActive: Boolean = false
     ): WindowManager.LayoutParams {
         val density = resources.displayMetrics.density
         val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -257,7 +335,11 @@ class IslandOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
 
         return WindowManager.LayoutParams(
-            if (isExpanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
+            if (isExpanded || isDragTargetActive) {
+                WindowManager.LayoutParams.MATCH_PARENT
+            } else {
+                WindowManager.LayoutParams.WRAP_CONTENT
+            },
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             baseFlags,
@@ -270,22 +352,61 @@ class IslandOverlayService : Service() {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+            applyBackdropBlur(this, prefs, isExpanded || isDragTargetActive)
         }
     }
 
-    private fun updateWindowLayoutParams(prefs: IslandPreferences, isExpanded: Boolean) {
+    private fun updateWindowLayoutParams(
+        prefs: IslandPreferences,
+        isExpanded: Boolean,
+        isDragTargetActive: Boolean = false
+    ) {
         val view = overlayView ?: return
         val params = layoutParams ?: return
         val density = resources.displayMetrics.density
-        params.width = if (isExpanded) {
+        val useWide = isExpanded || isDragTargetActive
+        params.width = if (useWide) {
             WindowManager.LayoutParams.MATCH_PARENT
         } else {
             WindowManager.LayoutParams.WRAP_CONTENT
         }
         params.x = (prefs.horizontalOffsetDp * density).toInt()
         params.y = (prefs.topMarginDp * density).toInt()
+        applyBackdropBlur(params, prefs, useWide)
         runCatching {
             windowManager.updateViewLayout(view, params)
+        }
+    }
+
+    private fun applyBackdropBlur(
+        params: WindowManager.LayoutParams,
+        prefs: IslandPreferences,
+        isExpanded: Boolean
+    ) {
+        val shouldBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            isExpanded &&
+            prefs.enableBackdropBlur &&
+            prefs.stylePreset != IslandStylePreset.AMOLED &&
+            crossWindowBlurEnabled
+
+        if (shouldBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val tokens = LiquidGlassEngine.resolveTokens(
+                displayState = IslandDisplayState.EXPANDED,
+                activity = container.activityManager.uiState.value.primaryActivity,
+                prefs = prefs,
+                systemDarkTheme = isSystemDark
+            )
+            @Suppress("DEPRECATION")
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            params.blurBehindRadius = tokens.blurRadiusPx.coerceIn(0, 36)
+        } else {
+            @Suppress("DEPRECATION")
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.blurBehindRadius = 0
+            }
         }
     }
 
@@ -325,12 +446,23 @@ class IslandOverlayService : Service() {
         override fun onMediaTogglePlayPause() = container.mediaIntegration.togglePlayPause()
         override fun onMediaNext() = container.mediaIntegration.skipToNext()
         override fun onMediaPrevious() = container.mediaIntegration.skipToPrevious()
+        override fun onMediaSeekTo(positionMs: Long) = container.seekMediaTo(positionMs)
         override fun onTimerToggle() = container.timerIntegration.toggleTimer()
         override fun onTimerReset() = container.timerIntegration.resetTimer()
         override fun onStopwatchToggle() = container.timerIntegration.toggleStopwatch()
         override fun onStopwatchLap() = container.timerIntegration.lapStopwatch()
         override fun onStopwatchReset() = container.timerIntegration.resetStopwatch()
         override fun onCloseContextMenu() = container.activityManager.setContextMenuVisible(false)
+        override fun onCopyText(label: String, text: String) = container.copyText(label, text)
+        override fun onSmartDropAction(action: SmartActionOption, activity: IslandActivity.SmartDropActivity) {
+            container.clipboardAndDropIntegration.executeAction(action, activity)
+        }
+        override fun onReopenPinnedDrop(item: PinnedDropItem) {
+            container.clipboardAndDropIntegration.reopenPinnedItem(item)
+        }
+        override fun onRemovePinnedDrop(id: String) {
+            container.clipboardAndDropIntegration.removePinnedDrop(id)
+        }
     }
 
     private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {

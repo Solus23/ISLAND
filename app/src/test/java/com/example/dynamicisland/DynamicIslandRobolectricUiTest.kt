@@ -104,6 +104,55 @@ class DynamicIslandRobolectricUiTest {
     }
 
     @Test
+    fun `twin-pill bubble and stacked glass peek render with multiple activities`() {
+        val manager = IslandActivityManager()
+        manager.upsertActivity(
+            IslandActivity.MediaPlayback(
+                id = "media_1",
+                title = "Night Drive",
+                artist = "Synth",
+                appName = "Music",
+                packageName = "com.example.music",
+                isPlaying = false,
+                durationMs = 180_000L,
+                positionMs = 45_000L
+            )
+        )
+        manager.upsertActivity(
+            IslandActivity.TimerActivity(
+                id = "timer_1",
+                label = "Tea",
+                totalDurationMs = 60_000L,
+                remainingMs = 30_000L,
+                isRunning = false,
+                endElapsedMs = 0L
+            )
+        )
+
+        composeRule.setContent {
+            val state by manager.uiState.collectAsState()
+            DynamicIslandTheme(darkTheme = true) {
+                DynamicIslandView(
+                    uiState = state,
+                    prefs = IslandPreferences(enableSplitBubble = true, enableLiveWaveform = false),
+                    callbacks = noopCallbacks,
+                    onTapToggleExpand = { manager.toggleExpanded() },
+                    onLongPressContextMenu = {},
+                    onSwipeSwitchActivity = {},
+                    onSwipeDismiss = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("detached_secondary_bubble").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("dynamic_island_surface").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("stacked_glass_peek").assertIsDisplayed()
+    }
+
+    @Test
     fun `liquid glass engine selects amoled for compact and translucent for expanded adaptive mode`() {
         val adaptivePrefs = IslandPreferences(stylePreset = IslandStylePreset.ADAPTIVE)
         assertTrue(LiquidGlassEngine.shouldUseTrueAmoledSurface(IslandDisplayState.COMPACT, adaptivePrefs))

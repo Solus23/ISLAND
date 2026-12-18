@@ -16,10 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BubbleChart
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MotionPhotosOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.GlassClarity
+import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.ui.components.GlassDashboardCard
@@ -37,6 +44,8 @@ import com.example.dynamicisland.ui.components.SectionHeader
 import com.example.dynamicisland.ui.components.SliderSettingRow
 import com.example.dynamicisland.ui.components.ToggleSettingRow
 import com.example.dynamicisland.ui.components.roundToIntStep
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.OriginViolet
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -87,6 +96,46 @@ fun AppearanceScreen(
                 }
 
                 Text(
+                    text = stringResource(R.string.glass_clarity_label),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassClarity.entries.forEach { clarity ->
+                        FilterChip(
+                            selected = prefs.glassClarity == clarity,
+                            onClick = { onUpdatePrefs { it.copy(glassClarity = clarity) } },
+                            label = { Text(clarity.label, maxLines = 1) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("clarity_chip_${clarity.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.glass_tone_label),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassTone.entries.forEach { tone ->
+                        FilterChip(
+                            selected = prefs.glassTone == tone,
+                            onClick = { onUpdatePrefs { it.copy(glassTone = tone) } },
+                            label = { Text(tone.label, maxLines = 1) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("tone_chip_${tone.name.lowercase()}")
+                        )
+                    }
+                }
+
+                Text(
                     text = stringResource(R.string.accent_color_label),
                     style = MaterialTheme.typography.titleMedium
                 )
@@ -102,6 +151,7 @@ fun AppearanceScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .background(
                                     if (selected) swatchColor.copy(alpha = 0.22f)
@@ -129,6 +179,51 @@ fun AppearanceScreen(
                         }
                     }
                 }
+            }
+        }
+
+        item {
+            GlassDashboardCard {
+                SectionHeader(
+                    title = "iOS 27 Visuals",
+                    subtitle = "Detached twin-pill stacking, live equalizer bars, artwork tinting, and native blur"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.split_bubble_label),
+                    subtitle = stringResource(R.string.split_bubble_desc),
+                    icon = Icons.Rounded.BubbleChart,
+                    checked = prefs.enableSplitBubble,
+                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableSplitBubble = checked) } },
+                    testTag = "switch_split_bubble",
+                    accentColor = ElectricCyan
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.live_waveform_label),
+                    subtitle = stringResource(R.string.live_waveform_desc),
+                    icon = Icons.Rounded.GraphicEq,
+                    checked = prefs.enableLiveWaveform,
+                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableLiveWaveform = checked) } },
+                    testTag = "switch_live_waveform",
+                    accentColor = OriginViolet
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.artwork_tint_label),
+                    subtitle = stringResource(R.string.artwork_tint_desc),
+                    icon = Icons.Rounded.ColorLens,
+                    checked = prefs.enableArtworkTint,
+                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableArtworkTint = checked) } },
+                    testTag = "switch_artwork_tint",
+                    accentColor = OriginViolet
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.backdrop_blur_label),
+                    subtitle = stringResource(R.string.backdrop_blur_desc),
+                    icon = Icons.Rounded.BlurOn,
+                    checked = prefs.enableBackdropBlur,
+                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableBackdropBlur = checked) } },
+                    testTag = "switch_backdrop_blur",
+                    accentColor = ElectricCyan
+                )
             }
         }
 
@@ -184,7 +279,7 @@ fun AppearanceScreen(
                 SliderSettingRow(
                     label = stringResource(R.string.glass_alpha_label),
                     value = prefs.glassOpacity,
-                    valueRange = 0.68f..0.98f,
+                    valueRange = 0.32f..0.98f,
                     valueFormatter = { "${(it * 100).roundToIntStep()}%" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(glassOpacity = v) } },
                     testTag = "slider_glass_opacity"
