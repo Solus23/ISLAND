@@ -2,6 +2,7 @@ package com.example.dynamicisland.core
 
 import android.content.Context
 import android.content.Intent
+import android.view.DisplayCutout
 import com.example.dynamicisland.data.DataStorePreferencesRepository
 import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
@@ -16,11 +17,16 @@ import com.example.dynamicisland.integrations.CallIntegration
 import com.example.dynamicisland.integrations.ClipboardAndDropIntegration
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.integrations.MediaIntegration
+import com.example.dynamicisland.integrations.RingerAndFlashlightIntegration
 import com.example.dynamicisland.integrations.TimerIntegration
 import com.example.dynamicisland.integrations.VolumeIntegration
 import com.example.dynamicisland.permissions.PermissionManager
+import com.example.dynamicisland.services.IslandAccessibilityService
 import com.example.dynamicisland.services.IslandOverlayService
 import com.example.dynamicisland.services.TestNotificationHelper
+import com.example.dynamicisland.utils.CutoutCalibration
+import com.example.dynamicisland.utils.CutoutHelper
+import com.example.dynamicisland.utils.SecureSettingsHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,23 +36,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-class AppContainer(private val context: Context) {
+class AppContainer(val appContext: Context) {
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val preferencesRepository: PreferencesRepository = DataStorePreferencesRepository(context)
-    val permissionManager = PermissionManager(context)
+    val preferencesRepository: PreferencesRepository = DataStorePreferencesRepository(appContext)
+    val permissionManager = PermissionManager(appContext)
     val stateEngine = ActivityStateEngine()
     val activityManager = IslandActivityManager(stateEngine = stateEngine, scope = applicationScope)
 
-    val batteryIntegration = BatteryIntegration(context, activityManager)
-    val bluetoothIntegration = BluetoothIntegration(context, activityManager)
-    val volumeIntegration = VolumeIntegration(context, activityManager)
+    val batteryIntegration = BatteryIntegration(appContext, activityManager)
+    val bluetoothIntegration = BluetoothIntegration(appContext, activityManager)
+    val volumeIntegration = VolumeIntegration(appContext, activityManager)
     val timerIntegration = TimerIntegration(activityManager, applicationScope)
-    val mediaIntegration = MediaIntegration(context, activityManager, applicationScope)
-    val callIntegration = CallIntegration(context, activityManager, applicationScope)
-    val clipboardAndDropIntegration = ClipboardAndDropIntegration(context, activityManager)
-    val testNotificationHelper = TestNotificationHelper(context)
+    val mediaIntegration = MediaIntegration(appContext, activityManager, applicationScope)
+    val callIntegration = CallIntegration(appContext, activityManager, applicationScope)
+    val clipboardAndDropIntegration = ClipboardAndDropIntegration(appContext, activityManager)
+    val ringerAndFlashlightIntegration = RingerAndFlashlightIntegration(appContext, activityManager)
+    val testNotificationHelper = TestNotificationHelper(appContext)
 
     private val _preferencesState = MutableStateFlow(IslandPreferences())
     val preferencesState: StateFlow<IslandPreferences> = _preferencesState.asStateFlow()
@@ -57,8 +64,16 @@ class AppContainer(private val context: Context) {
     private val _overlayRunning = MutableStateFlow(false)
     val overlayRunning: StateFlow<Boolean> = _overlayRunning.asStateFlow()
 
+    private val _overlayLayerLabel = MutableStateFlow("Stopped")
+    val overlayLayerLabel: StateFlow<String> = _overlayLayerLabel.asStateFlow()
+
     private val _lastOverlayError = MutableStateFlow<String?>(null)
     val lastOverlayError: StateFlow<String?> = _lastOverlayError.asStateFlow()
+
+    private val _cutoutSummary = MutableStateFlow("Not calibrated")
+    val cutoutSummary: StateFlow<String> = _cutoutSummary.asStateFlow()
+
+    private var headsUpSuppressedByUs = false
 
     init {
         applicationScope.launch {
@@ -76,6 +91,7 @@ class AppContainer(private val context: Context) {
         batteryIntegration.start()
         bluetoothIntegration.start()
         volumeIntegration.start()
+        ringerAndFlashlightIntegration.start()
         if (permissionManager.readSnapshot().notificationListenerGranted) {
             mediaIntegration.start()
         }
@@ -92,29 +108,103 @@ class AppContainer(private val context: Context) {
         mediaIntegration.stop()
         callIntegration.stop()
         clipboardAndDropIntegration.stop()
+        ringerAndFlashlightIntegration.stop()
         timerIntegration.stopAll()
     }
 
-    fun setOverlayServiceStatus(running: Boolean, error: String? = null) {
+    fun setOverlayServiceStatus(
+        running: Boolean,
+        layerLabel: String = if (running) "Standard Overlay" else "Stopped",
+        error: String? = null
+    ) {
         _overlayRunning.value = running
+        _overlayLayerLabel.value = if (running) layerLabel else "Stopped"
         if (error != null || running) {
             _lastOverlayError.value = error
         }
     }
 
     fun syncOverlayServiceState(prefs: IslandPreferences = _preferencesState.value) {
-        val canDraw = permissionManager.readSnapshot().overlayGranted
-        if (prefs.islandEnabled && canDraw) {
-            startCoreIntegrations()
-            val intent = Intent(context, IslandOverlayService::class.java)
-            runCatching {
-                context.startForegroundService(intent)
-            }.onFailure { err ->
-                _lastOverlayError.value = err.message ?: "Failed to start overlay service"
+        val perms = permissionManager.readSnapshot()
+        val accessibilityLive = IslandAccessibilityService.isRunning.value
+
+        if (prefs.islandEnabled) {
+            if (prefs.preferAccessibilityOverlay && accessibilityLive) {
+                val attached = IslandAccessibilityService.attachIfActive()
+                if (attached) {
+                    appContext.stopService(Intent(appContext, IslandOverlayService::class.java))
+                    applyHeadsUpPreference(prefs)
+                    return
+                }
+            } else if (IslandAccessibilityService.isOverlayAttached.value) {
+                IslandAccessibilityService.detachIfActive()
             }
-        } else if (!prefs.islandEnabled && _overlayRunning.value) {
-            context.stopService(Intent(context, IslandOverlayService::class.java))
+
+            if (perms.overlayGranted) {
+                startCoreIntegrations()
+                val intent = Intent(appContext, IslandOverlayService::class.java)
+                runCatching {
+                    appContext.startForegroundService(intent)
+                }.onFailure { err ->
+                    _lastOverlayError.value = err.message ?: "Failed to start overlay service"
+                }
+                applyHeadsUpPreference(prefs)
+            }
+        } else {
+            if (IslandAccessibilityService.isOverlayAttached.value) {
+                IslandAccessibilityService.detachIfActive()
+            }
+            if (_overlayRunning.value || perms.overlayGranted) {
+                runCatching { appContext.stopService(Intent(appContext, IslandOverlayService::class.java)) }
+            }
+            restoreSystemHeadsUpIfModified()
         }
+    }
+
+    fun applyHeadsUpPreference(prefs: IslandPreferences = _preferencesState.value): Boolean {
+        if (!SecureSettingsHelper.hasWriteSecureSettings(appContext)) return false
+        return if (prefs.islandEnabled && prefs.suppressSystemHeadsUp && prefs.enableNotifications) {
+            val ok = SecureSettingsHelper.setSystemHeadsUpEnabled(appContext, false)
+            if (ok) headsUpSuppressedByUs = true
+            ok
+        } else if (headsUpSuppressedByUs) {
+            restoreSystemHeadsUpIfModified()
+        } else {
+            true
+        }
+    }
+
+    fun restoreSystemHeadsUpIfModified(): Boolean {
+        if (!SecureSettingsHelper.hasWriteSecureSettings(appContext)) return false
+        headsUpSuppressedByUs = false
+        return SecureSettingsHelper.setSystemHeadsUpEnabled(appContext, true)
+    }
+
+    fun attemptSelfHealIfGranted(): Boolean {
+        if (!SecureSettingsHelper.hasWriteSecureSettings(appContext)) return false
+        val listenerOk = SecureSettingsHelper.ensureNotificationListenerEnabled(
+            appContext,
+            permissionManager.notificationListenerComponent
+        )
+        val accessibilityOk = if (currentPreferences.preferAccessibilityOverlay) {
+            SecureSettingsHelper.ensureAccessibilityServiceEnabled(
+                appContext,
+                permissionManager.accessibilityServiceComponent
+            )
+        } else true
+        requestNotificationListenerRebind()
+        permissionManager.refresh()
+        return listenerOk || accessibilityOk
+    }
+
+    fun requestNotificationListenerRebind() {
+        IslandNotificationListenerService.requestRebindSafely(appContext)
+    }
+
+    fun detectCutoutCalibration(fallbackCutout: DisplayCutout? = null): CutoutCalibration {
+        val result = CutoutHelper.detectCalibration(appContext, fallbackCutout)
+        _cutoutSummary.value = result.summary
+        return result
     }
 
     fun handleDismissActivity(activity: IslandActivity) {
@@ -123,12 +213,9 @@ class AppContainer(private val context: Context) {
                 IslandNotificationListenerService.dismissNotificationIfAllowed(activity)
                 activityManager.dismissCurrentActivity()
             }
-            is IslandActivity.TimerActivity -> {
-                timerIntegration.resetTimer()
-            }
-            is IslandActivity.StopwatchActivity -> {
-                timerIntegration.resetStopwatch()
-            }
+            is IslandActivity.TimerActivity -> timerIntegration.resetTimer()
+            is IslandActivity.StopwatchActivity -> timerIntegration.resetStopwatch()
+            is IslandActivity.FlashlightStatus -> ringerAndFlashlightIntegration.turnOffFlashlight()
             else -> activityManager.dismissCurrentActivity()
         }
     }
@@ -142,9 +229,7 @@ class AppContainer(private val context: Context) {
                     launchPackage(activity.packageName)
                 }
             }
-            is IslandActivity.MediaPlayback -> {
-                launchPackage(activity.packageName)
-            }
+            is IslandActivity.MediaPlayback -> launchPackage(activity.packageName)
             is IslandActivity.CallStatus -> {
                 if (activity.contentIntent != null) {
                     IslandNotificationListenerService.triggerPendingIntent(activity.contentIntent)
@@ -180,15 +265,15 @@ class AppContainer(private val context: Context) {
     }
 
     private fun launchSelf() {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val launch = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
         launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (launch != null) runCatching { context.startActivity(launch) }
+        if (launch != null) runCatching { appContext.startActivity(launch) }
     }
 
     private fun launchPackage(packageName: String) {
-        val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
+        val intent = appContext.packageManager.getLaunchIntentForPackage(packageName) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
+        runCatching { appContext.startActivity(intent) }
     }
 
     private fun applyPreferencesToIntegrations(prefs: IslandPreferences) {
@@ -198,6 +283,10 @@ class AppContainer(private val context: Context) {
         )
         bluetoothIntegration.setEnabled(prefs.enableBluetooth)
         volumeIntegration.setEnabled(prefs.enableVolume)
+        ringerAndFlashlightIntegration.updatePreferences(
+            showRinger = prefs.enableRingerMode,
+            showFlashlight = prefs.enableFlashlight
+        )
         timerIntegration.updatePreferences(
             timerEnabled = prefs.enableTimer,
             stopwatchEnabled = prefs.enableStopwatch

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.GlassClarity
 import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IslandPreferences
@@ -59,10 +60,20 @@ class DataStorePreferencesRepository(
         val ENABLE_TIMER = booleanPreferencesKey("enable_timer")
         val ENABLE_STOPWATCH = booleanPreferencesKey("enable_stopwatch")
         val ENABLE_CALLS = booleanPreferencesKey("enable_calls")
+        val ENABLE_RINGER_MODE = booleanPreferencesKey("enable_ringer_mode")
+        val ENABLE_FLASHLIGHT = booleanPreferencesKey("enable_flashlight")
 
         val ENABLE_SMART_DROP = booleanPreferencesKey("enable_smart_drop")
         val ENABLE_LIVE_PROGRESS = booleanPreferencesKey("enable_live_progress")
         val ENABLE_OTP_QUICK_COPY = booleanPreferencesKey("enable_otp_quick_copy")
+
+        val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val HIDE_WHEN_IDLE = booleanPreferencesKey("hide_when_idle")
+        val HIDE_IN_LANDSCAPE = booleanPreferencesKey("hide_in_landscape")
+        val SHOW_ON_LOCK_SCREEN = booleanPreferencesKey("show_on_lock_screen")
+        val HIDE_SENSITIVE_LOCK_SCREEN = booleanPreferencesKey("hide_sensitive_lock_screen")
+        val PREFER_ACCESSIBILITY_OVERLAY = booleanPreferencesKey("prefer_accessibility_overlay")
+        val SUPPRESS_SYSTEM_HEADS_UP = booleanPreferencesKey("suppress_system_heads_up")
 
         val FILTER_ALL_APPS = booleanPreferencesKey("filter_all_apps")
         val ALLOWED_PACKAGES = stringSetPreferencesKey("allowed_notification_packages")
@@ -110,9 +121,18 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.ENABLE_TIMER] = updated.enableTimer
             mutablePrefs[Keys.ENABLE_STOPWATCH] = updated.enableStopwatch
             mutablePrefs[Keys.ENABLE_CALLS] = updated.enableCalls
+            mutablePrefs[Keys.ENABLE_RINGER_MODE] = updated.enableRingerMode
+            mutablePrefs[Keys.ENABLE_FLASHLIGHT] = updated.enableFlashlight
             mutablePrefs[Keys.ENABLE_SMART_DROP] = updated.enableSmartDrop
             mutablePrefs[Keys.ENABLE_LIVE_PROGRESS] = updated.enableLiveProgress
             mutablePrefs[Keys.ENABLE_OTP_QUICK_COPY] = updated.enableOtpQuickCopy
+            mutablePrefs[Keys.APP_THEME_MODE] = updated.appThemeMode.name
+            mutablePrefs[Keys.HIDE_WHEN_IDLE] = updated.hideWhenIdle
+            mutablePrefs[Keys.HIDE_IN_LANDSCAPE] = updated.hideInLandscape
+            mutablePrefs[Keys.SHOW_ON_LOCK_SCREEN] = updated.showOnLockScreen
+            mutablePrefs[Keys.HIDE_SENSITIVE_LOCK_SCREEN] = updated.hideSensitiveOnLockScreen
+            mutablePrefs[Keys.PREFER_ACCESSIBILITY_OVERLAY] = updated.preferAccessibilityOverlay
+            mutablePrefs[Keys.SUPPRESS_SYSTEM_HEADS_UP] = updated.suppressSystemHeadsUp
             mutablePrefs[Keys.FILTER_ALL_APPS] = updated.filterAllApps
             mutablePrefs[Keys.ALLOWED_PACKAGES] = updated.allowedNotificationPackages
             mutablePrefs[Keys.TAP_ACTION] = updated.tapAction.name
@@ -163,9 +183,19 @@ class DataStorePreferencesRepository(
             enableTimer = prefs[Keys.ENABLE_TIMER] ?: true,
             enableStopwatch = prefs[Keys.ENABLE_STOPWATCH] ?: true,
             enableCalls = prefs[Keys.ENABLE_CALLS] ?: false,
+            enableRingerMode = prefs[Keys.ENABLE_RINGER_MODE] ?: true,
+            enableFlashlight = prefs[Keys.ENABLE_FLASHLIGHT] ?: true,
             enableSmartDrop = prefs[Keys.ENABLE_SMART_DROP] ?: true,
             enableLiveProgress = prefs[Keys.ENABLE_LIVE_PROGRESS] ?: true,
             enableOtpQuickCopy = prefs[Keys.ENABLE_OTP_QUICK_COPY] ?: true,
+            appThemeMode = prefs[Keys.APP_THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
+                ?: AppThemeMode.LIGHT,
+            hideWhenIdle = prefs[Keys.HIDE_WHEN_IDLE] ?: false,
+            hideInLandscape = prefs[Keys.HIDE_IN_LANDSCAPE] ?: true,
+            showOnLockScreen = prefs[Keys.SHOW_ON_LOCK_SCREEN] ?: true,
+            hideSensitiveOnLockScreen = prefs[Keys.HIDE_SENSITIVE_LOCK_SCREEN] ?: true,
+            preferAccessibilityOverlay = prefs[Keys.PREFER_ACCESSIBILITY_OVERLAY] ?: true,
+            suppressSystemHeadsUp = prefs[Keys.SUPPRESS_SYSTEM_HEADS_UP] ?: false,
             filterAllApps = prefs[Keys.FILTER_ALL_APPS] ?: true,
             allowedNotificationPackages = prefs[Keys.ALLOWED_PACKAGES] ?: emptySet(),
             tapAction = prefs[Keys.TAP_ACTION]?.let { runCatching { TapAction.valueOf(it) }.getOrNull() }

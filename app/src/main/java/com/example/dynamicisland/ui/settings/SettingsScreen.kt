@@ -4,23 +4,37 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeveloperMode
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.SettingsApplications
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,56 +42,171 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.dynamicisland.domain.model.DiagnosticsReport
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.PermissionSnapshot
 import com.example.dynamicisland.ui.components.GlassDashboardCard
+import com.example.dynamicisland.ui.components.NeumorphicInsetPanel
+import com.example.dynamicisland.ui.components.NeumorphicPillButton
+import com.example.dynamicisland.ui.components.NeumorphicScoreRing
 import com.example.dynamicisland.ui.components.PermissionRowCard
 import com.example.dynamicisland.ui.components.SectionHeader
+import com.example.dynamicisland.ui.components.StatusBadgePill
 import com.example.dynamicisland.ui.components.ToggleSettingRow
-import com.example.ui.theme.CoralCall
-import com.example.ui.theme.EmeraldCharge
+import com.example.dynamicisland.utils.AdbCommandHelper
+import com.example.ui.theme.neu
 
 @Composable
 fun SettingsScreen(
     prefs: IslandPreferences,
     permissions: PermissionSnapshot,
     diagnostics: DiagnosticsReport,
+    packageName: String,
     onUpdatePrefs: ((IslandPreferences) -> IslandPreferences) -> Unit,
+    onRequestAccessibility: () -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onRequestNotificationListener: () -> Unit,
+    onReconnectNotificationBridge: () -> Unit,
+    onRequestIgnoreBatteryOpt: () -> Unit,
     onRequestPostNotifications: () -> Unit,
     onRequestBluetooth: () -> Unit,
     onRequestPhoneState: () -> Unit,
+    onOpenOemAutoStart: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenAppInfo: () -> Unit,
+    onOpenDeveloperOptions: () -> Unit,
+    onToggleSuppressHeadsUp: (Boolean) -> Unit,
+    onRestoreSystemHeadsUp: () -> Unit,
+    onRunSelfHealBridges: () -> Unit,
+    onCopyCommand: (String, String) -> Unit,
     onResetPreferences: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val neu = MaterialTheme.neu
+    val primary = MaterialTheme.colorScheme.primary
+    val adbCommands = remember(packageName) { AdbCommandHelper.buildCommands(packageName) }
+    val combinedAdbCommand = remember(packageName) { AdbCommandHelper.buildCombinedShellCommand(packageName) }
+    var showIndividualAdb by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("settings_screen"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             SectionHeader(
-                title = "System & Permissions",
-                subtitle = "Manage system access, OEM battery guidance, diagnostics, and privacy"
+                title = "System & Power",
+                subtitle = "Elevated sideload access, OEM stability, and one-time ADB unlocks"
             )
         }
 
+        // Power Readiness Hero Card
         item {
             GlassDashboardCard {
-                SectionHeader(title = "Permission Manager")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    NeumorphicScoreRing(
+                        percent = permissions.powerScorePercent,
+                        size = 112.dp
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StatusBadgePill(
+                            label = "Third-Party Power Mode",
+                            isActive = permissions.powerScorePercent >= 60,
+                            activeColor = primary,
+                            inactiveColor = neu.warning
+                        )
+                        HeroStatusLine(
+                            label = "Layer",
+                            value = diagnostics.overlayLayerLabel
+                        )
+                        HeroStatusLine(
+                            label = "Battery",
+                            value = if (permissions.ignoringBatteryOptimizations) "Unrestricted" else "Optimized"
+                        )
+                        HeroStatusLine(
+                            label = "ADB Unlock",
+                            value = if (permissions.writeSecureSettingsGranted) "Unlocked" else "Locked"
+                        )
+                    }
+                }
+            }
+        }
+
+        // Android 13+ Sideload Tip
+        item {
+            NeumorphicInsetPanel(contentPadding = 14.dp, verticalSpacing = 10.dp) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = stringResource(R.string.sideload_tip_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = neu.ink
+                        )
+                        Text(
+                            text = stringResource(R.string.sideload_tip_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = neu.mutedInk
+                        )
+                    }
+                }
+                NeumorphicPillButton(
+                    text = stringResource(R.string.open_app_info),
+                    icon = Icons.Rounded.SettingsApplications,
+                    onClick = onOpenAppInfo,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // Core & Elevated Access Card
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = "Core & Elevated Access",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+
+                PermissionRowCard(
+                    title = stringResource(R.string.perm_accessibility_title),
+                    description = stringResource(R.string.perm_accessibility_desc),
+                    icon = Icons.Rounded.AccessibilityNew,
+                    isGranted = permissions.accessibilityServiceEnabled,
+                    onGrantClick = onRequestAccessibility,
+                    actionLabel = "Open",
+                    testTag = "perm_accessibility_btn"
+                )
                 PermissionRowCard(
                     title = stringResource(R.string.perm_overlay_title),
                     description = stringResource(R.string.perm_overlay_desc),
@@ -94,11 +223,31 @@ fun SettingsScreen(
                     onGrantClick = onRequestNotificationListener,
                     testTag = "perm_listener_btn"
                 )
+                if (permissions.notificationListenerGranted) {
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.reconnect_bridge_btn),
+                        icon = Icons.Rounded.Refresh,
+                        onClick = onReconnectNotificationBridge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reconnect_bridge_btn")
+                    )
+                }
+                PermissionRowCard(
+                    title = stringResource(R.string.perm_battery_opt_title),
+                    description = stringResource(R.string.perm_battery_opt_desc),
+                    icon = Icons.Rounded.BatterySaver,
+                    isGranted = permissions.ignoringBatteryOptimizations,
+                    onGrantClick = onRequestIgnoreBatteryOpt,
+                    actionLabel = "Allow",
+                    testTag = "perm_battery_opt_btn"
+                )
                 PermissionRowCard(
                     title = stringResource(R.string.perm_post_notif_title),
                     description = stringResource(R.string.perm_post_notif_desc),
                     icon = Icons.Rounded.Notifications,
                     isGranted = permissions.postNotificationsGranted,
+                    isOptional = true,
                     onGrantClick = onRequestPostNotifications,
                     testTag = "perm_post_notif_btn"
                 )
@@ -107,6 +256,7 @@ fun SettingsScreen(
                     description = stringResource(R.string.perm_bluetooth_desc),
                     icon = Icons.Rounded.Bluetooth,
                     isGranted = permissions.bluetoothConnectGranted,
+                    isOptional = true,
                     onGrantClick = onRequestBluetooth,
                     testTag = "perm_bluetooth_btn"
                 )
@@ -122,118 +272,269 @@ fun SettingsScreen(
             }
         }
 
+        // Stability & OEM Controls Card
         item {
             GlassDashboardCard {
+                Text(
+                    text = stringResource(R.string.battery_guidance_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+
                 ToggleSettingRow(
-                    title = "Restore Overlay After Reboot",
-                    subtitle = "Automatically resume the floating island when device restarts",
+                    title = stringResource(R.string.prefer_accessibility_label),
+                    subtitle = stringResource(R.string.prefer_accessibility_desc),
+                    icon = Icons.Rounded.Layers,
+                    checked = prefs.preferAccessibilityOverlay,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(preferAccessibilityOverlay = v) } },
+                    testTag = "toggle_prefer_accessibility"
+                )
+                ToggleSettingRow(
+                    title = "Restore After Reboot",
+                    subtitle = "Automatically restart the pill and rebind listeners after device boot or update",
                     icon = Icons.Rounded.PowerSettingsNew,
                     checked = prefs.autoStartOnBoot,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(autoStartOnBoot = checked) } },
-                    testTag = "switch_auto_boot"
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(autoStartOnBoot = v) } },
+                    testTag = "toggle_auto_start_boot"
                 )
-            }
-        }
 
-        item {
-            GlassDashboardCard {
-                SectionHeader(
-                    title = stringResource(R.string.battery_guidance_title),
-                    subtitle = stringResource(R.string.battery_guidance_body)
-                )
-                Text(
-                    text = diagnostics.oemGuidance,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
+                NeumorphicInsetPanel(contentPadding = 12.dp, verticalSpacing = 4.dp) {
+                    Text(
+                        text = "${diagnostics.manufacturer} • ${diagnostics.model}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = neu.ink
+                    )
+                    Text(
+                        text = diagnostics.oemGuidance.ifBlank { stringResource(R.string.battery_guidance_body) },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
+                    )
+                }
+
+                NeumorphicPillButton(
+                    text = stringResource(R.string.oem_autostart_btn),
+                    icon = Icons.Rounded.RocketLaunch,
+                    onClick = onOpenOemAutoStart,
+                    emphasized = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("oem_autostart_btn")
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilledTonalButton(
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.open_battery_settings),
                         onClick = onOpenBatterySettings,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("open_battery_settings_btn")
-                    ) {
-                        Text(stringResource(R.string.open_battery_settings), maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onOpenAppInfo,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("open_app_info_btn")
-                    ) {
-                        Text(stringResource(R.string.open_app_info), maxLines = 1)
-                    }
-                }
-            }
-        }
-
-        item {
-            GlassDashboardCard {
-                SectionHeader(title = stringResource(R.string.diagnostics_title))
-                DiagnosticLine("Device", "${diagnostics.manufacturer} ${diagnostics.model}")
-                DiagnosticLine("Android OS", "Android ${diagnostics.androidVersion} (API ${diagnostics.apiLevel})")
-                DiagnosticLine(
-                    "RenderEffect Blur",
-                    if (diagnostics.supportsRenderEffectBlur) "Native Hardware Blur (API 31+)" else "Layered Glass Fallback"
-                )
-                DiagnosticLine("Overlay Service", if (diagnostics.overlayServiceRunning) "Running" else "Stopped")
-                DiagnosticLine(
-                    "Notification Bridge",
-                    if (diagnostics.notificationListenerConnected) "Connected" else "Disconnected"
-                )
-                DiagnosticLine(
-                    "Engine State",
-                    "${diagnostics.displayState} • ${diagnostics.activeActivityCount} active (${diagnostics.activePrimaryType})"
-                )
-                diagnostics.lastError?.let { err ->
-                    DiagnosticLine("Last Error", err)
-                }
-            }
-        }
-
-        item {
-            GlassDashboardCard {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    androidx.compose.material3.Icon(
-                        imageVector = Icons.Rounded.PrivacyTip,
-                        contentDescription = null,
-                        tint = EmeraldCharge
+                        modifier = Modifier.weight(1f)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(R.string.privacy_title),
-                            style = MaterialTheme.typography.titleMedium
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.open_app_info),
+                        onClick = onOpenAppInfo,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // One-Time ADB Power Unlock Card
+        item {
+            GlassDashboardCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Terminal,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = stringResource(R.string.privacy_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "One-Time ADB Unlock",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = neu.ink
                         )
-                        Text(
-                            text = stringResource(R.string.app_version_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    }
+                    StatusBadgePill(
+                        label = if (permissions.writeSecureSettingsGranted) "Unlocked" else "Locked",
+                        isActive = permissions.writeSecureSettingsGranted,
+                        activeColor = neu.success,
+                        inactiveColor = neu.mutedInk
+                    )
+                }
+
+                Text(
+                    text = "Run once from a PC over USB or Wireless Debugging (no root, no extra app). Persists across reboots until you uninstall.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.suppress_heads_up_label),
+                    subtitle = stringResource(R.string.suppress_heads_up_desc),
+                    icon = Icons.Rounded.NotificationsPaused,
+                    checked = prefs.suppressSystemHeadsUp,
+                    enabled = permissions.writeSecureSettingsGranted,
+                    onCheckedChange = onToggleSuppressHeadsUp,
+                    testTag = "toggle_suppress_heads_up"
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.restore_heads_up_btn),
+                        onClick = onRestoreSystemHeadsUp,
+                        enabled = permissions.writeSecureSettingsGranted,
+                        modifier = Modifier.weight(1f).testTag("restore_heads_up_btn")
+                    )
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.self_heal_bridges_btn),
+                        icon = Icons.Rounded.Build,
+                        onClick = onRunSelfHealBridges,
+                        enabled = permissions.writeSecureSettingsGranted,
+                        modifier = Modifier.weight(1f).testTag("self_heal_bridges_btn")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.copy_all_adb_btn),
+                        icon = Icons.Rounded.ContentCopy,
+                        onClick = { onCopyCommand("All ADB Commands", combinedAdbCommand) },
+                        emphasized = true,
+                        modifier = Modifier.weight(1.15f).testTag("copy_all_adb_btn")
+                    )
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.developer_options_btn),
+                        icon = Icons.Rounded.DeveloperMode,
+                        onClick = onOpenDeveloperOptions,
+                        modifier = Modifier.weight(1f).testTag("open_dev_options_btn")
+                    )
+                }
+
+                NeumorphicPillButton(
+                    text = if (showIndividualAdb) "Hide Individual Commands" else "Show Individual Commands (${adbCommands.size})",
+                    icon = if (showIndividualAdb) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    onClick = { showIndividualAdb = !showIndividualAdb },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("toggle_individual_adb_btn")
+                )
+
+                if (showIndividualAdb) {
+                    adbCommands.forEach { item ->
+                        NeumorphicInsetPanel(contentPadding = 12.dp, verticalSpacing = 6.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = neu.ink
+                                    )
+                                    Text(
+                                        text = item.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = neu.mutedInk
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onCopyCommand(item.title, item.command) },
+                                    modifier = Modifier.testTag("copy_adb_${item.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy ${item.title}",
+                                        tint = primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = item.command,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                ),
+                                color = primary
+                            )
+                        }
                     }
                 }
             }
         }
 
+        // Diagnostics & Privacy Card
         item {
-            FilledTonalButton(
-                onClick = { showResetDialog = true },
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = CoralCall.copy(alpha = 0.18f),
-                    contentColor = CoralCall
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("reset_preferences_btn")
-            ) {
-                Text(stringResource(R.string.reset_preferences))
+            GlassDashboardCard {
+                Text(
+                    text = stringResource(R.string.diagnostics_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                NeumorphicInsetPanel(contentPadding = 12.dp, verticalSpacing = 5.dp) {
+                    DiagnosticRow("Android", "${diagnostics.androidVersion} (API ${diagnostics.apiLevel})")
+                    DiagnosticRow("Overlay Layer", diagnostics.overlayLayerLabel)
+                    DiagnosticRow("Camera Cutout", diagnostics.cutoutSummary)
+                    DiagnosticRow("Notif Bridge", if (diagnostics.notificationListenerConnected) "Connected" else "Disconnected")
+                    DiagnosticRow("Accessibility", if (diagnostics.accessibilityEnabled) "Enabled" else "Off")
+                    DiagnosticRow("Battery", if (diagnostics.ignoringBatteryOptimizations) "Unrestricted" else "Optimized")
+                    DiagnosticRow("Secure Settings", if (diagnostics.writeSecureSettingsGranted) "Granted" else "Locked")
+                    DiagnosticRow("Backdrop Blur", if (diagnostics.supportsRenderEffectBlur) "Supported" else "Fallback")
+                    DiagnosticRow("Active Pills", "${diagnostics.activeActivityCount} (${diagnostics.activePrimaryType})")
+                    if (!diagnostics.lastError.isNullOrBlank()) {
+                        DiagnosticRow("Last Error", diagnostics.lastError)
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.privacy_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = stringResource(R.string.privacy_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+                Text(
+                    text = stringResource(R.string.app_version_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = neu.mutedInk
+                )
+
+                NeumorphicPillButton(
+                    text = stringResource(R.string.reset_preferences),
+                    icon = Icons.Rounded.RestartAlt,
+                    tint = neu.danger,
+                    onClick = { showResetDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reset_preferences_btn")
+                )
             }
         }
     }
@@ -241,17 +542,16 @@ fun SettingsScreen(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            title = { Text(stringResource(R.string.reset_preferences)) },
-            text = { Text("Restore all appearance, activity, and gesture preferences back to default?") },
+            title = { Text("Reset all preferences?") },
+            text = { Text("This restores style, geometry, gesture, and activity toggles to defaults. Permissions stay unchanged.") },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onResetPreferences()
                         showResetDialog = false
-                    },
-                    modifier = Modifier.testTag("confirm_reset_btn")
+                        onResetPreferences()
+                    }
                 ) {
-                    Text("Reset")
+                    Text("Reset", color = neu.danger)
                 }
             },
             dismissButton = {
@@ -264,20 +564,47 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun DiagnosticLine(label: String, value: String) {
+private fun HeroStatusLine(label: String, value: String) {
+    val neu = MaterialTheme.neu
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.bodySmall,
+            color = neu.mutedInk
         )
         Text(
             text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = neu.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticRow(label: String, value: String) {
+    val neu = MaterialTheme.neu
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface
+            color = neu.mutedInk
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = neu.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -1,12 +1,11 @@
 package com.example.dynamicisland.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,240 +16,301 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.BubbleChart
-import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MotionPhotosOff
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.ScreenLockPortrait
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.SlowMotionVideo
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Workspaces
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.GlassClarity
 import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
+import com.example.dynamicisland.domain.model.IslandUiState
 import com.example.dynamicisland.ui.components.GlassDashboardCard
+import com.example.dynamicisland.ui.components.NeumorphicInsetPanel
+import com.example.dynamicisland.ui.components.NeumorphicPillButton
+import com.example.dynamicisland.ui.components.NeumorphicSegmentBar
 import com.example.dynamicisland.ui.components.SectionHeader
 import com.example.dynamicisland.ui.components.SliderSettingRow
 import com.example.dynamicisland.ui.components.ToggleSettingRow
-import com.example.dynamicisland.ui.components.roundToIntStep
+import com.example.dynamicisland.ui.components.neuInset
+import com.example.dynamicisland.ui.components.neuRaised
+import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
+import com.example.dynamicisland.ui.preview.IslandPreviewStage
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.OriginViolet
-import java.util.Locale
+import com.example.ui.theme.neu
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceScreen(
     prefs: IslandPreferences,
+    uiState: IslandUiState,
+    cutoutSummary: String,
+    callbacks: IslandInteractionCallbacks,
     onUpdatePrefs: ((IslandPreferences) -> IslandPreferences) -> Unit,
+    onAutoAlignCutout: () -> Unit,
+    onTapToggleExpand: () -> Unit,
+    onLongPressContextMenu: () -> Unit,
+    onSwipeSwitchActivity: (Int) -> Unit,
+    onSwipeDismiss: () -> Unit,
+    onCollapseOutside: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val neu = MaterialTheme.neu
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("appearance_screen"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             SectionHeader(
-                title = "Appearance & Liquid Glass",
-                subtitle = "Fine-tune AMOLED contrast, translucency, dimensions, and spring motion"
+                title = "Style Studio",
+                subtitle = "Craft your Liquid Glass pill, app surface theme, and cutout fit"
             )
         }
 
+        // Compact live preview updating immediately as sliders and presets change
+        item {
+            IslandPreviewStage(
+                uiState = uiState,
+                prefs = prefs,
+                callbacks = callbacks,
+                onTapToggleExpand = onTapToggleExpand,
+                onLongPressContextMenu = onLongPressContextMenu,
+                onSwipeSwitchActivity = onSwipeSwitchActivity,
+                onSwipeDismiss = onSwipeDismiss,
+                onCollapseOutside = onCollapseOutside,
+                compactHeight = true
+            )
+        }
+
+        // App Surface Theme Card
+        item {
+            GlassDashboardCard {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_theme_label),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = neu.ink
+                    )
+                    Text(
+                        text = stringResource(R.string.app_theme_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
+                    )
+                }
+                NeumorphicSegmentBar(
+                    options = AppThemeMode.entries,
+                    selected = prefs.appThemeMode,
+                    labelProvider = { it.label },
+                    onSelect = { mode -> onUpdatePrefs { it.copy(appThemeMode = mode) } },
+                    testTagPrefix = "app_theme"
+                )
+            }
+        }
+
+        // Liquid Glass Studio Card
         item {
             GlassDashboardCard {
                 Text(
-                    text = stringResource(R.string.style_preset_title),
-                    style = MaterialTheme.typography.titleMedium
+                    text = "Liquid Glass Studio",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        IslandStylePreset.AMOLED to stringResource(R.string.style_amoled),
-                        IslandStylePreset.LIQUID_GLASS to stringResource(R.string.style_liquid_glass),
-                        IslandStylePreset.ADAPTIVE to stringResource(R.string.style_adaptive)
-                    ).forEach { (preset, label) ->
-                        FilterChip(
-                            selected = prefs.stylePreset == preset,
-                            onClick = { onUpdatePrefs { it.copy(stylePreset = preset) } },
-                            label = { Text(label, maxLines = 1) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("style_chip_${preset.name.lowercase()}")
-                        )
-                    }
-                }
+
+                Text(
+                    text = stringResource(R.string.style_preset_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
+                )
+                NeumorphicSegmentBar(
+                    options = IslandStylePreset.entries,
+                    selected = prefs.stylePreset,
+                    labelProvider = { preset ->
+                        when (preset) {
+                            IslandStylePreset.AMOLED -> "AMOLED"
+                            IslandStylePreset.LIQUID_GLASS -> "Liquid Glass"
+                            IslandStylePreset.ADAPTIVE -> "Adaptive"
+                        }
+                    },
+                    onSelect = { preset -> onUpdatePrefs { it.copy(stylePreset = preset) } },
+                    testTagPrefix = "style_preset"
+                )
 
                 Text(
                     text = stringResource(R.string.glass_clarity_label),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    GlassClarity.entries.forEach { clarity ->
-                        FilterChip(
-                            selected = prefs.glassClarity == clarity,
-                            onClick = { onUpdatePrefs { it.copy(glassClarity = clarity) } },
-                            label = { Text(clarity.label, maxLines = 1) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("clarity_chip_${clarity.name.lowercase()}")
-                        )
-                    }
-                }
+                NeumorphicSegmentBar(
+                    options = GlassClarity.entries,
+                    selected = prefs.glassClarity,
+                    labelProvider = { it.label },
+                    onSelect = { clarity -> onUpdatePrefs { it.copy(glassClarity = clarity) } },
+                    testTagPrefix = "glass_clarity"
+                )
 
                 Text(
                     text = stringResource(R.string.glass_tone_label),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    GlassTone.entries.forEach { tone ->
-                        FilterChip(
-                            selected = prefs.glassTone == tone,
-                            onClick = { onUpdatePrefs { it.copy(glassTone = tone) } },
-                            label = { Text(tone.label, maxLines = 1) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("tone_chip_${tone.name.lowercase()}")
-                        )
-                    }
-                }
+                NeumorphicSegmentBar(
+                    options = GlassTone.entries,
+                    selected = prefs.glassTone,
+                    labelProvider = { it.label },
+                    onSelect = { tone -> onUpdatePrefs { it.copy(glassTone = tone) } },
+                    testTagPrefix = "glass_tone"
+                )
 
                 Text(
                     text = stringResource(R.string.accent_color_label),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
                 )
-                FlowRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     AccentPreset.entries.forEach { preset ->
                         val selected = prefs.accentPreset == preset
                         val swatchColor = Color(preset.colorHex)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
+                                .size(42.dp)
+                                .then(
+                                    if (selected) {
+                                        Modifier.neuInset(cornerRadius = 21.dp, depth = 4.dp)
+                                    } else {
+                                        Modifier.neuRaised(cornerRadius = 21.dp, elevation = 6.dp, offset = 3.dp)
+                                    }
+                                )
                                 .clip(CircleShape)
-                                .background(
-                                    if (selected) swatchColor.copy(alpha = 0.22f)
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                )
-                                .border(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) swatchColor else MaterialTheme.colorScheme.outline,
-                                    shape = CircleShape
-                                )
-                                .clickable { onUpdatePrefs { it.copy(accentPreset = preset) } }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("accent_chip_${preset.name.lowercase()}")
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.RadioButton
+                                ) { onUpdatePrefs { it.copy(accentPreset = preset) } }
+                                .semantics { contentDescription = "${preset.label} accent color" }
+                                .testTag("accent_${preset.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(12.dp)
+                                    .size(if (selected) 24.dp else 22.dp)
                                     .clip(CircleShape)
-                                    .background(swatchColor)
-                            )
-                            Text(
-                                text = preset.label,
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                                    .then(
+                                        if (preset == AccentPreset.ADAPTIVE) {
+                                            Modifier.background(
+                                                Brush.sweepGradient(
+                                                    listOf(ElectricCyan, OriginViolet, Color(0xFFFB7185), ElectricCyan)
+                                                )
+                                            )
+                                        } else {
+                                            Modifier.background(swatchColor)
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
+        // Camera Cutout & Geometry Card
         item {
             GlassDashboardCard {
-                SectionHeader(
-                    title = "iOS 27 Visuals",
-                    subtitle = "Detached twin-pill stacking, live equalizer bars, artwork tinting, and native blur"
+                Text(
+                    text = "Camera Cutout & Geometry",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
                 )
-                ToggleSettingRow(
-                    title = stringResource(R.string.split_bubble_label),
-                    subtitle = stringResource(R.string.split_bubble_desc),
-                    icon = Icons.Rounded.BubbleChart,
-                    checked = prefs.enableSplitBubble,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableSplitBubble = checked) } },
-                    testTag = "switch_split_bubble",
-                    accentColor = ElectricCyan
-                )
-                ToggleSettingRow(
-                    title = stringResource(R.string.live_waveform_label),
-                    subtitle = stringResource(R.string.live_waveform_desc),
-                    icon = Icons.Rounded.GraphicEq,
-                    checked = prefs.enableLiveWaveform,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableLiveWaveform = checked) } },
-                    testTag = "switch_live_waveform",
-                    accentColor = OriginViolet
-                )
-                ToggleSettingRow(
-                    title = stringResource(R.string.artwork_tint_label),
-                    subtitle = stringResource(R.string.artwork_tint_desc),
-                    icon = Icons.Rounded.ColorLens,
-                    checked = prefs.enableArtworkTint,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableArtworkTint = checked) } },
-                    testTag = "switch_artwork_tint",
-                    accentColor = OriginViolet
-                )
-                ToggleSettingRow(
-                    title = stringResource(R.string.backdrop_blur_label),
-                    subtitle = stringResource(R.string.backdrop_blur_desc),
-                    icon = Icons.Rounded.BlurOn,
-                    checked = prefs.enableBackdropBlur,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableBackdropBlur = checked) } },
-                    testTag = "switch_backdrop_blur",
-                    accentColor = ElectricCyan
-                )
-            }
-        }
 
-        item {
-            GlassDashboardCard {
-                SectionHeader(title = "Dimensions & Placement")
+                NeumorphicPillButton(
+                    text = stringResource(R.string.auto_align_cutout_btn),
+                    icon = Icons.Rounded.CenterFocusStrong,
+                    onClick = onAutoAlignCutout,
+                    emphasized = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auto_align_cutout_btn")
+                )
+
+                NeumorphicInsetPanel(contentPadding = 10.dp) {
+                    Text(
+                        text = cutoutSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
                 SliderSettingRow(
                     label = stringResource(R.string.pill_width_label),
                     value = prefs.compactWidthDp,
-                    valueRange = 108f..220f,
-                    valueFormatter = { "${it.roundToIntStep()} dp" },
+                    valueRange = 104f..220f,
+                    valueFormatter = { "${it.roundToInt()} dp" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(compactWidthDp = v) } },
-                    testTag = "slider_compact_width"
+                    testTag = "slider_pill_width"
                 )
                 SliderSettingRow(
                     label = stringResource(R.string.pill_height_label),
                     value = prefs.compactHeightDp,
-                    valueRange = 30f..48f,
-                    valueFormatter = { "${it.roundToIntStep()} dp" },
+                    valueRange = 28f..48f,
+                    valueFormatter = { "${it.roundToInt()} dp" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(compactHeightDp = v) } },
-                    testTag = "slider_compact_height"
+                    testTag = "slider_pill_height"
                 )
                 SliderSettingRow(
                     label = stringResource(R.string.pill_offset_y_label),
                     value = prefs.topMarginDp,
                     valueRange = 0f..48f,
-                    valueFormatter = { "${it.roundToIntStep()} dp" },
+                    valueFormatter = { "${it.roundToInt()} dp" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(topMarginDp = v) } },
                     testTag = "slider_top_margin"
                 )
@@ -258,29 +318,77 @@ fun AppearanceScreen(
                     label = stringResource(R.string.pill_offset_x_label),
                     value = prefs.horizontalOffsetDp,
                     valueRange = -80f..80f,
-                    valueFormatter = { "${it.roundToIntStep()} dp" },
+                    valueFormatter = { "${it.roundToInt()} dp" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(horizontalOffsetDp = v) } },
                     testTag = "slider_horizontal_offset"
                 )
                 SliderSettingRow(
                     label = stringResource(R.string.corner_radius_label),
                     value = prefs.cornerRadiusDp,
-                    valueRange = 16f..36f,
-                    valueFormatter = { "${it.roundToIntStep()} dp" },
+                    valueRange = 16f..38f,
+                    valueFormatter = { "${it.roundToInt()} dp" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(cornerRadiusDp = v) } },
                     testTag = "slider_corner_radius"
                 )
             }
         }
 
+        // iOS 27 Effects & Motion Card
         item {
             GlassDashboardCard {
-                SectionHeader(title = "Glass & Motion")
+                Text(
+                    text = "Effects & Motion",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.split_bubble_label),
+                    subtitle = stringResource(R.string.split_bubble_desc),
+                    icon = Icons.Rounded.Workspaces,
+                    checked = prefs.enableSplitBubble,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableSplitBubble = v) } },
+                    testTag = "toggle_split_bubble"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.live_waveform_label),
+                    subtitle = stringResource(R.string.live_waveform_desc),
+                    icon = Icons.Rounded.GraphicEq,
+                    checked = prefs.enableLiveWaveform,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableLiveWaveform = v) } },
+                    testTag = "toggle_live_waveform"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.artwork_tint_label),
+                    subtitle = stringResource(R.string.artwork_tint_desc),
+                    icon = Icons.Rounded.Palette,
+                    checked = prefs.enableArtworkTint,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableArtworkTint = v) } },
+                    testTag = "toggle_artwork_tint"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.backdrop_blur_label),
+                    subtitle = stringResource(R.string.backdrop_blur_desc),
+                    icon = Icons.Rounded.BlurOn,
+                    checked = prefs.enableBackdropBlur,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableBackdropBlur = v) } },
+                    testTag = "toggle_backdrop_blur"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.reduced_motion_label),
+                    subtitle = stringResource(R.string.reduced_motion_desc),
+                    icon = Icons.Rounded.SlowMotionVideo,
+                    checked = prefs.reducedMotion,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(reducedMotion = v) } },
+                    testTag = "toggle_reduced_motion"
+                )
+
                 SliderSettingRow(
                     label = stringResource(R.string.glass_alpha_label),
                     value = prefs.glassOpacity,
                     valueRange = 0.32f..0.98f,
-                    valueFormatter = { "${(it * 100).roundToIntStep()}%" },
+                    valueFormatter = { "${(it * 100).roundToInt()}%" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(glassOpacity = v) } },
                     testTag = "slider_glass_opacity"
                 )
@@ -288,7 +396,7 @@ fun AppearanceScreen(
                     label = stringResource(R.string.glow_intensity_label),
                     value = prefs.glowIntensity,
                     valueRange = 0f..1f,
-                    valueFormatter = { "${(it * 100).roundToIntStep()}%" },
+                    valueFormatter = { "${(it * 100).roundToInt()}%" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(glowIntensity = v) } },
                     testTag = "slider_glow_intensity"
                 )
@@ -296,17 +404,55 @@ fun AppearanceScreen(
                     label = stringResource(R.string.anim_speed_label),
                     value = prefs.animationSpeed,
                     valueRange = 0.6f..1.6f,
-                    valueFormatter = { String.format(Locale.US, "%.1fx", it) },
+                    valueFormatter = { String.format("%.1fx", it) },
                     onValueChange = { v -> onUpdatePrefs { it.copy(animationSpeed = v) } },
-                    testTag = "slider_animation_speed"
+                    testTag = "slider_anim_speed"
+                )
+            }
+        }
+
+        // Visibility & Context Card
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = stringResource(R.string.visibility_section_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.hide_when_idle_label),
+                    subtitle = stringResource(R.string.hide_when_idle_desc),
+                    icon = Icons.Rounded.VisibilityOff,
+                    checked = prefs.hideWhenIdle,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(hideWhenIdle = v) } },
+                    testTag = "toggle_hide_when_idle"
                 )
                 ToggleSettingRow(
-                    title = stringResource(R.string.reduced_motion_label),
-                    subtitle = stringResource(R.string.reduced_motion_desc),
-                    icon = Icons.Rounded.MotionPhotosOff,
-                    checked = prefs.reducedMotion,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(reducedMotion = checked) } },
-                    testTag = "switch_reduced_motion"
+                    title = stringResource(R.string.hide_in_landscape_label),
+                    subtitle = stringResource(R.string.hide_in_landscape_desc),
+                    icon = Icons.Rounded.ScreenRotation,
+                    checked = prefs.hideInLandscape,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(hideInLandscape = v) } },
+                    testTag = "toggle_hide_in_landscape"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_on_lock_screen_label),
+                    subtitle = stringResource(R.string.show_on_lock_screen_desc),
+                    icon = Icons.Rounded.ScreenLockPortrait,
+                    checked = prefs.showOnLockScreen,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showOnLockScreen = v) } },
+                    testTag = "toggle_show_on_lock_screen"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.hide_sensitive_lock_label),
+                    subtitle = stringResource(R.string.hide_sensitive_lock_desc),
+                    icon = Icons.Rounded.Lock,
+                    checked = prefs.hideSensitiveOnLockScreen,
+                    enabled = prefs.showOnLockScreen,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(hideSensitiveOnLockScreen = v) } },
+                    testTag = "toggle_hide_sensitive_lock"
                 )
             }
         }

@@ -4,7 +4,6 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,7 +25,6 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,6 +49,8 @@ import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.IslandUiState
 import com.example.dynamicisland.engine.AnimationEngine
+import com.example.dynamicisland.ui.components.neuInset
+import com.example.dynamicisland.ui.components.neuRaised
 import com.example.dynamicisland.ui.island.DynamicIslandView
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
 import com.example.ui.theme.CrystalWhite
@@ -68,6 +68,8 @@ fun IslandPreviewStage(
     onSwipeSwitchActivity: (Int) -> Unit,
     onSwipeDismiss: () -> Unit,
     onCollapseOutside: () -> Unit,
+    compactHeight: Boolean = false,
+    accessibilityActionsAvailable: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var brightWallpaper by remember { mutableStateOf(false) }
@@ -92,144 +94,179 @@ fun IslandPreviewStage(
 
     val statusColor = if (brightWallpaper) SlateInk else CrystalWhite
     val hintColor = if (brightWallpaper) SlateMuted else FrostMuted
+    val stageHeight = if (compactHeight) {
+        if (isExpanded) 232.dp else 156.dp
+    } else {
+        276.dp
+    }
 
-    Surface(
+    // Raised outer tactile phone bezel framing a recessed viewport
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("island_preview_stage"),
-        shape = RoundedCornerShape(28.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        color = if (brightWallpaper) Color(0xFFDCE8FA) else Color(0xFF06080F)
+            .neuRaised(cornerRadius = 32.dp, elevation = 13.dp, offset = 6.dp)
+            .padding(8.dp)
+            .testTag("island_preview_stage")
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(290.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {
-                        if (uiState.displayState == IslandDisplayState.EXPANDED) {
-                            onCollapseOutside()
-                        }
-                    }
-                )
+                .neuInset(cornerRadius = 25.dp, depth = 5.dp)
+                .padding(3.dp)
         ) {
-            // Backdrop wallpaper that smoothly blurs on expansion to showcase iOS 27 Liquid Glass
-            Box(modifier = Modifier.fillMaxSize().then(blurModifier)) {
-                if (brightWallpaper) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        Color(0xFFC9E4FF),
-                                        Color(0xFFE6DBFF),
-                                        Color(0xFFFFDFEB),
-                                        Color(0xFFD6F4F0)
-                                    )
-                                )
-                            )
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_hero_liquid_glass),
-                        contentDescription = stringResource(R.string.live_preview_title),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        alpha = 0.80f
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0x88040508),
-                                        Color(0x22040508),
-                                        Color(0xCC040508)
-                                    )
-                                )
-                            )
-                    )
-                }
-            }
-
-            // Simulated status bar indicators flanking the island
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "9:41",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = statusColor.copy(alpha = 0.82f)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(statusColor.copy(alpha = 0.22f))
-                )
-            }
-
-            // Live Dynamic Island anchored at top center
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = prefs.topMarginDp.coerceIn(4f, 24f).dp, start = 12.dp, end = 12.dp),
-                contentAlignment = Alignment.TopCenter
+                    .height(stageHeight)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (brightWallpaper) Color(0xFFDCE8FA) else Color(0xFF06080F))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            if (uiState.displayState == IslandDisplayState.EXPANDED) {
+                                onCollapseOutside()
+                            }
+                        }
+                    )
             ) {
-                DynamicIslandView(
-                    uiState = uiState,
-                    prefs = prefs,
-                    callbacks = callbacks,
-                    onTapToggleExpand = onTapToggleExpand,
-                    onLongPressContextMenu = onLongPressContextMenu,
-                    onSwipeSwitchActivity = onSwipeSwitchActivity,
-                    onSwipeDismiss = onSwipeDismiss,
-                    systemDarkTheme = !brightWallpaper
-                )
-            }
+                Box(modifier = Modifier.fillMaxSize().then(blurModifier)) {
+                    if (brightWallpaper) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFFC9E4FF),
+                                            Color(0xFFE6DBFF),
+                                            Color(0xFFFFDFEB),
+                                            Color(0xFFD6F4F0)
+                                        )
+                                    )
+                                )
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_hero_liquid_glass),
+                            contentDescription = stringResource(R.string.live_preview_title),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            alpha = 0.80f
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0x88040508),
+                                            Color(0x22040508),
+                                            Color(0xCC040508)
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                // Minimal status bar markers flanking the live pill
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = stringResource(R.string.live_preview_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = statusColor
+                        text = "9:41",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor.copy(alpha = 0.84f)
                     )
-                    Text(
-                        text = stringResource(R.string.live_preview_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = hintColor
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(statusColor.copy(alpha = 0.24f))
                     )
                 }
 
-                IconButton(
-                    onClick = { brightWallpaper = !brightWallpaper },
-                    modifier = Modifier.testTag("toggle_stage_wallpaper_btn")
+                // Live Dynamic Island anchored near the top edge
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            top = prefs.topMarginDp.coerceIn(4f, 24f).dp,
+                            start = 10.dp,
+                            end = 10.dp
+                        ),
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    Icon(
-                        imageVector = if (brightWallpaper) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                        contentDescription = if (brightWallpaper) "Switch preview to dark wallpaper" else "Switch preview to bright wallpaper",
-                        tint = statusColor,
-                        modifier = Modifier.size(20.dp)
+                    DynamicIslandView(
+                        uiState = uiState,
+                        prefs = prefs,
+                        callbacks = callbacks,
+                        onTapToggleExpand = onTapToggleExpand,
+                        onLongPressContextMenu = onLongPressContextMenu,
+                        onSwipeSwitchActivity = onSwipeSwitchActivity,
+                        onSwipeDismiss = onSwipeDismiss,
+                        systemDarkTheme = !brightWallpaper,
+                        accessibilityActionsAvailable = accessibilityActionsAvailable
                     )
+                }
+
+                if (compactHeight) {
+                    IconButton(
+                        onClick = { brightWallpaper = !brightWallpaper },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .testTag("toggle_stage_wallpaper_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (brightWallpaper) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            contentDescription = if (brightWallpaper) "Switch preview to dark wallpaper" else "Switch preview to bright wallpaper",
+                            tint = statusColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 6.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.live_preview_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = statusColor
+                            )
+                            Text(
+                                text = stringResource(R.string.live_preview_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = hintColor
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { brightWallpaper = !brightWallpaper },
+                            modifier = Modifier.testTag("toggle_stage_wallpaper_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (brightWallpaper) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                contentDescription = if (brightWallpaper) "Switch preview to dark wallpaper" else "Switch preview to bright wallpaper",
+                                tint = statusColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

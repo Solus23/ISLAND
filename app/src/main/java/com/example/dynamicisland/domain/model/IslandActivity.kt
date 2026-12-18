@@ -1,6 +1,7 @@
 package com.example.dynamicisland.domain.model
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.graphics.Bitmap
 import com.example.dynamicisland.engine.SmartActionOption
 import com.example.dynamicisland.engine.SmartIntentKind
@@ -11,8 +12,10 @@ enum class ActivityType {
     LIVE_PROGRESS,
     TIMER,
     STOPWATCH,
+    FLASHLIGHT,
     MEDIA,
     NOTIFICATION,
+    RINGER,
     BLUETOOTH,
     BATTERY,
     VOLUME
@@ -52,10 +55,17 @@ enum class JourneyKind(val label: String) {
     GENERIC("Live Update")
 }
 
+enum class RingerModeState(val label: String) {
+    SILENT("Silent"),
+    VIBRATE("Vibrate"),
+    RING("Ring")
+}
+
 data class NotificationActionItem(
     val title: String,
     val actionIndex: Int,
-    val pendingIntent: PendingIntent? = null
+    val pendingIntent: PendingIntent? = null,
+    val remoteInput: RemoteInput? = null
 )
 
 data class PinnedDropItem(
@@ -238,6 +248,27 @@ sealed class IslandActivity {
         override val autoCollapseEligible: Boolean = true
     ) : IslandActivity() {
         override val type: ActivityType = ActivityType.VOLUME
+    }
+
+    data class RingerStatus(
+        override val id: String = "ringer_status",
+        val mode: RingerModeState,
+        override val priority: ActivityPriority = ActivityPriority.HIGH,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = true
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.RINGER
+    }
+
+    data class FlashlightStatus(
+        override val id: String = "flashlight_status",
+        val cameraId: String,
+        val isOn: Boolean = true,
+        override val priority: ActivityPriority = ActivityPriority.MEDIUM_HIGH,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = false
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.FLASHLIGHT
     }
 }
 

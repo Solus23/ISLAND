@@ -23,12 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -38,6 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -60,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
+import com.example.dynamicisland.domain.model.NotificationActionItem
 import com.example.dynamicisland.domain.model.PinnedDropItem
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.LiquidGlassEngine
@@ -75,6 +82,12 @@ interface IslandInteractionCallbacks {
     fun onSwitchNext()
     fun onOpenSource(activity: IslandActivity)
     fun onTriggerNotificationAction(intent: PendingIntent?)
+    fun onSendNotificationReply(
+        alert: IslandActivity.NotificationAlert,
+        action: NotificationActionItem,
+        replyText: String
+    ) {}
+    fun onReplyFocusChanged(focused: Boolean) {}
     fun onMediaTogglePlayPause()
     fun onMediaNext()
     fun onMediaPrevious()
@@ -84,6 +97,8 @@ interface IslandInteractionCallbacks {
     fun onStopwatchToggle()
     fun onStopwatchLap()
     fun onStopwatchReset()
+    fun onTurnOffFlashlight() {}
+    fun onPerformSystemAction(action: String) {}
     fun onCloseContextMenu()
     fun onCopyText(label: String, text: String) {}
     fun onSmartDropAction(action: SmartActionOption, activity: IslandActivity.SmartDropActivity) {}
@@ -100,6 +115,8 @@ fun ExpandedIslandContent(
     prefs: IslandPreferences,
     tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks,
+    redactSensitiveContent: Boolean = false,
+    accessibilityActionsAvailable: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -122,6 +139,7 @@ fun ExpandedIslandContent(
             IslandContextMenu(
                 primaryActivity = primaryActivity,
                 hasMultiple = allActivities.size > 1,
+                accessibilityActionsAvailable = accessibilityActionsAvailable,
                 tokens = tokens,
                 callbacks = callbacks
             )
@@ -148,6 +166,7 @@ fun ExpandedIslandContent(
                 is IslandActivity.NotificationAlert -> ExpandedNotificationCard(
                     alert = primaryActivity,
                     tokens = tokens,
+                    redactSensitiveContent = redactSensitiveContent,
                     callbacks = callbacks
                 )
                 is IslandActivity.TimerActivity -> ExpandedTimerCard(
@@ -181,6 +200,15 @@ fun ExpandedIslandContent(
                     volume = primaryActivity,
                     prefs = prefs,
                     tokens = tokens
+                )
+                is IslandActivity.RingerStatus -> ExpandedRingerCard(
+                    ringer = primaryActivity,
+                    tokens = tokens
+                )
+                is IslandActivity.FlashlightStatus -> ExpandedFlashlightCard(
+                    flashlight = primaryActivity,
+                    tokens = tokens,
+                    callbacks = callbacks
                 )
             }
         }
@@ -423,9 +451,13 @@ private fun ExpandedMediaCard(
 private fun ExpandedNotificationCard(
     alert: IslandActivity.NotificationAlert,
     tokens: LiquidGlassTokens,
+    redactSensitiveContent: Boolean,
     callbacks: IslandInteractionCallbacks
 ) {
     val accentColor = tokens.accentColor
+    var activeReplyAction by remember(alert.id) { mutableStateOf<NotificationActionItem?>(null) }
+    var replyText by remember(alert.id) { mutableStateOf("") }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -448,13 +480,20 @@ private fun ExpandedNotificationCard(
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text(
-                    text = alert.title,
+                    text = if (redactSensitiveContent) "New notification" else alert.title,
                     color = tokens.primaryTextColor,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (alert.text.isNotBlank()) {
+                if (redactSensitiveContent) {
+                    Text(
+                        text = "Unlock device to view content",
+                        color = tokens.secondaryTextColor,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1
+                    )
+                } else if (alert.text.isNotBlank()) {
                     Text(
                         text = alert.text,
                         color = tokens.secondaryTextColor,
@@ -480,47 +519,126 @@ private fun ExpandedNotificationCard(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            alert.otpCode?.let { code ->
-                FilledTonalButton(
-                    onClick = { callbacks.onCopyText("OTP Code", code) },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = accentColor.copy(alpha = 0.28f),
-                        contentColor = if (tokens.isLightGlass) tokens.primaryTextColor else Color.White
-                    ),
-                    modifier = Modifier.testTag("notif_copy_otp_btn")
+        if (!redactSensitiveContent) {
+            val replyAction = activeReplyAction
+            if (replyAction != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy $code", maxLines = 1)
-                }
-            }
-
-            FilledTonalButton(
-                onClick = { callbacks.onOpenSource(alert) },
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (alert.otpCode == null) accentColor.copy(alpha = 0.24f) else tokens.chipContainerColor,
-                    contentColor = tokens.primaryTextColor
-                ),
-                modifier = Modifier.testTag("notif_open_btn")
-            ) {
-                Text("Open", maxLines = 1)
-            }
-
-            alert.actions.take(2).forEach { action ->
-                FilledTonalButton(
-                    onClick = { callbacks.onTriggerNotificationAction(action.pendingIntent) },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = tokens.chipContainerColor,
-                        contentColor = tokens.primaryTextColor
+                    OutlinedTextField(
+                        value = replyText,
+                        onValueChange = { replyText = it },
+                        placeholder = {
+                            Text(
+                                text = replyAction.remoteInput?.label?.toString() ?: "Reply...",
+                                color = tokens.secondaryTextColor,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = tokens.primaryTextColor,
+                            unfocusedTextColor = tokens.primaryTextColor,
+                            focusedBorderColor = accentColor,
+                            unfocusedBorderColor = tokens.secondaryTextColor.copy(alpha = 0.4f),
+                            cursorColor = accentColor
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("notif_inline_reply_input")
                     )
+                    IconButton(
+                        onClick = {
+                            val trimmed = replyText.trim()
+                            if (trimmed.isNotEmpty()) {
+                                callbacks.onSendNotificationReply(alert, replyAction, trimmed)
+                                replyText = ""
+                                activeReplyAction = null
+                            }
+                        },
+                        modifier = Modifier.testTag("notif_inline_reply_send_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Send reply",
+                            tint = accentColor
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            activeReplyAction = null
+                            replyText = ""
+                            callbacks.onReplyFocusChanged(false)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancel reply",
+                            tint = tokens.secondaryTextColor
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(action.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    alert.otpCode?.let { code ->
+                        FilledTonalButton(
+                            onClick = { callbacks.onCopyText("OTP Code", code) },
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = accentColor.copy(alpha = 0.28f),
+                                contentColor = if (tokens.isLightGlass) tokens.primaryTextColor else Color.White
+                            ),
+                            modifier = Modifier.testTag("notif_copy_otp_btn")
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy $code", maxLines = 1)
+                        }
+                    }
+
+                    FilledTonalButton(
+                        onClick = { callbacks.onOpenSource(alert) },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (alert.otpCode == null) accentColor.copy(alpha = 0.24f) else tokens.chipContainerColor,
+                            contentColor = tokens.primaryTextColor
+                        ),
+                        modifier = Modifier.testTag("notif_open_btn")
+                    ) {
+                        Text("Open", maxLines = 1)
+                    }
+
+                    alert.actions.take(2).forEach { action ->
+                        FilledTonalButton(
+                            onClick = {
+                                if (action.remoteInput != null) {
+                                    activeReplyAction = action
+                                    callbacks.onReplyFocusChanged(true)
+                                } else {
+                                    callbacks.onTriggerNotificationAction(action.pendingIntent)
+                                }
+                            },
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = tokens.chipContainerColor,
+                                contentColor = tokens.primaryTextColor
+                            )
+                        ) {
+                            if (action.remoteInput != null) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(action.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
@@ -948,6 +1066,7 @@ private fun ExpandedVolumeCard(
 private fun IslandContextMenu(
     primaryActivity: IslandActivity,
     hasMultiple: Boolean,
+    accessibilityActionsAvailable: Boolean,
     tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
@@ -973,6 +1092,18 @@ private fun IslandContextMenu(
                 }
                 FilledTonalButton(onClick = { callbacks.onOpenSource(primaryActivity) }) {
                     Text("Open", maxLines = 1)
+                }
+                if (accessibilityActionsAvailable) {
+                    FilledTonalButton(onClick = { callbacks.onPerformSystemAction("screenshot") }) {
+                        Icon(Icons.Rounded.Screenshot, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Shot", maxLines = 1)
+                    }
+                    FilledTonalButton(onClick = { callbacks.onPerformSystemAction("lock") }) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Lock", maxLines = 1)
+                    }
                 }
                 FilledTonalButton(onClick = { callbacks.onDismiss(primaryActivity) }) {
                     Text("Dismiss", maxLines = 1)

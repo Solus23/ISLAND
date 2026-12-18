@@ -8,34 +8,34 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AvTimer
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.MoveToInbox
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Pin
-import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,21 +43,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.R
 import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.PermissionSnapshot
 import com.example.dynamicisland.ui.components.GlassDashboardCard
+import com.example.dynamicisland.ui.components.NeumorphicCard
+import com.example.dynamicisland.ui.components.NeumorphicInsetPanel
+import com.example.dynamicisland.ui.components.NeumorphicPillButton
+import com.example.dynamicisland.ui.components.NeumorphicSwitch
 import com.example.dynamicisland.ui.components.SectionHeader
 import com.example.dynamicisland.ui.components.ToggleSettingRow
-import com.example.ui.theme.AmberAlert
-import com.example.ui.theme.CoralCall
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldCharge
-import com.example.ui.theme.OriginViolet
+import com.example.dynamicisland.ui.components.neuInset
+import com.example.ui.theme.neu
 
 @Composable
 fun ActivitiesScreen(
@@ -73,215 +79,253 @@ fun ActivitiesScreen(
     onStartStopwatch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val neu = MaterialTheme.neu
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
     var showAppFilterDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("activities_screen"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             SectionHeader(
                 title = "Live Activities",
-                subtitle = "Choose which system events and tools appear in your Dynamic Island"
+                subtitle = "Choose which system events, Origin smart triggers, and tools appear"
             )
         }
 
+        // Quick-launch utility bar at top
+        item {
+            NeumorphicCard(verticalSpacing = 10.dp) {
+                Text(
+                    text = "Quick Launch",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NeumorphicPillButton(
+                        text = "30s",
+                        onClick = { onStartTimerSeconds(30) },
+                        modifier = Modifier.weight(1f).testTag("quick_timer_30s")
+                    )
+                    NeumorphicPillButton(
+                        text = "1m",
+                        onClick = { onStartTimerSeconds(60) },
+                        modifier = Modifier.weight(1f).testTag("quick_timer_1m")
+                    )
+                    NeumorphicPillButton(
+                        text = "5m",
+                        onClick = { onStartTimerSeconds(300) },
+                        modifier = Modifier.weight(1f).testTag("quick_timer_5m")
+                    )
+                    NeumorphicPillButton(
+                        text = "Watch",
+                        onClick = onStartStopwatch,
+                        emphasized = true,
+                        modifier = Modifier.weight(1.25f).testTag("quick_stopwatch_btn")
+                    )
+                }
+            }
+        }
+
+        // OriginOS Smart Engine
         item {
             GlassDashboardCard {
+                Text(
+                    text = "OriginOS Smart Engine",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_smart_drop),
+                    subtitle = stringResource(R.string.activity_smart_drop_desc),
+                    icon = Icons.Rounded.AutoAwesome,
+                    checked = prefs.enableSmartDrop,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableSmartDrop = v) } },
+                    accentColor = primary,
+                    testTag = "toggle_smart_drop"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_live_progress),
+                    subtitle = stringResource(R.string.activity_live_progress_desc),
+                    icon = Icons.Rounded.LocalShipping,
+                    checked = prefs.enableLiveProgress,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableLiveProgress = v) } },
+                    accentColor = neu.success,
+                    testTag = "toggle_live_progress"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_otp_copy),
+                    subtitle = stringResource(R.string.activity_otp_copy_desc),
+                    icon = Icons.Rounded.Password,
+                    checked = prefs.enableOtpQuickCopy,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableOtpQuickCopy = v) } },
+                    accentColor = secondary,
+                    testTag = "toggle_otp_copy"
+                )
+                NeumorphicInsetPanel(contentPadding = 12.dp) {
+                    Text(
+                        text = stringResource(R.string.origin_drop_privacy_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
+                    )
+                }
+            }
+        }
+
+        // Alerts & Media
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = "Alerts & Media",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_notifications),
                     subtitle = stringResource(R.string.activity_notifications_desc),
-                    icon = Icons.Rounded.NotificationsActive,
+                    icon = Icons.Rounded.Notifications,
                     checked = prefs.enableNotifications,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableNotifications = checked) } },
-                    testTag = "switch_activity_notifications",
-                    accentColor = ElectricCyan
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableNotifications = v) } },
+                    testTag = "toggle_notifications"
                 )
-                FilledTonalButton(
+                val filterLabel = if (prefs.filterAllApps) {
+                    "${stringResource(R.string.filter_apps_button)} • All"
+                } else {
+                    "${stringResource(R.string.filter_apps_button)} • ${prefs.allowedNotificationPackages.size}"
+                }
+                NeumorphicPillButton(
+                    text = filterLabel,
+                    icon = Icons.Rounded.FilterList,
                     onClick = {
                         onOpenAppFilter()
                         showAppFilterDialog = true
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("btn_filter_apps")
-                ) {
-                    Icon(Icons.Rounded.Apps, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    val countLabel = if (prefs.filterAllApps) {
-                        "All Apps Allowed"
-                    } else {
-                        "${prefs.allowedNotificationPackages.size} Selected Apps"
-                    }
-                    Text("${stringResource(R.string.filter_apps_button)} ($countLabel)")
-                }
-
+                        .testTag("open_app_filter_btn")
+                )
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_media),
                     subtitle = stringResource(R.string.activity_media_desc),
                     icon = Icons.Rounded.MusicNote,
                     checked = prefs.enableMedia,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableMedia = checked) } },
-                    testTag = "switch_activity_media",
-                    accentColor = OriginViolet
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableMedia = v) } },
+                    accentColor = secondary,
+                    testTag = "toggle_media"
                 )
             }
         }
 
+        // System Indicators
         item {
             GlassDashboardCard {
-                SectionHeader(
-                    title = "OriginOS Smart Features",
-                    subtitle = "On-device intent detection, journey tracking, and instant verification code copy"
-                )
-                ToggleSettingRow(
-                    title = stringResource(R.string.activity_smart_drop),
-                    subtitle = stringResource(R.string.activity_smart_drop_desc),
-                    icon = Icons.Rounded.MoveToInbox,
-                    checked = prefs.enableSmartDrop,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableSmartDrop = checked) } },
-                    testTag = "switch_activity_smart_drop",
-                    accentColor = OriginViolet
-                )
-                ToggleSettingRow(
-                    title = stringResource(R.string.activity_live_progress),
-                    subtitle = stringResource(R.string.activity_live_progress_desc),
-                    icon = Icons.Rounded.Route,
-                    checked = prefs.enableLiveProgress,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableLiveProgress = checked) } },
-                    testTag = "switch_activity_live_progress",
-                    accentColor = AmberAlert
-                )
-                ToggleSettingRow(
-                    title = stringResource(R.string.activity_otp_copy),
-                    subtitle = stringResource(R.string.activity_otp_copy_desc),
-                    icon = Icons.Rounded.Pin,
-                    checked = prefs.enableOtpQuickCopy,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableOtpQuickCopy = checked) } },
-                    testTag = "switch_activity_otp_copy",
-                    accentColor = EmeraldCharge
-                )
                 Text(
-                    text = stringResource(R.string.origin_drop_privacy_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "System Indicators",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
                 )
-            }
-        }
-
-        item {
-            GlassDashboardCard {
-                SectionHeader(title = "Power & Hardware")
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_ringer),
+                    subtitle = stringResource(R.string.activity_ringer_desc),
+                    icon = Icons.Rounded.NotificationsOff,
+                    checked = prefs.enableRingerMode,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableRingerMode = v) } },
+                    accentColor = neu.danger,
+                    testTag = "toggle_ringer_mode"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_flashlight),
+                    subtitle = stringResource(R.string.activity_flashlight_desc),
+                    icon = Icons.Rounded.FlashlightOn,
+                    checked = prefs.enableFlashlight,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableFlashlight = v) } },
+                    accentColor = neu.warning,
+                    testTag = "toggle_flashlight"
+                )
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_charging),
                     subtitle = stringResource(R.string.activity_charging_desc),
                     icon = Icons.Rounded.BatteryChargingFull,
                     checked = prefs.enableCharging,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableCharging = checked) } },
-                    testTag = "switch_activity_charging",
-                    accentColor = EmeraldCharge
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableCharging = v) } },
+                    accentColor = neu.success,
+                    testTag = "toggle_charging"
                 )
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_battery),
                     subtitle = stringResource(R.string.activity_battery_desc),
                     icon = Icons.Rounded.BatteryAlert,
                     checked = prefs.enableBatteryAlerts,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableBatteryAlerts = checked) } },
-                    testTag = "switch_activity_battery",
-                    accentColor = CoralCall
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableBatteryAlerts = v) } },
+                    accentColor = neu.warning,
+                    testTag = "toggle_battery_alerts"
                 )
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_bluetooth),
                     subtitle = stringResource(R.string.activity_bluetooth_desc),
-                    icon = Icons.Rounded.BluetoothAudio,
+                    icon = Icons.Rounded.Bluetooth,
                     checked = prefs.enableBluetooth,
-                    onCheckedChange = { checked ->
-                        if (checked && !permissions.bluetoothConnectGranted) {
+                    onCheckedChange = { v ->
+                        if (v && !permissions.bluetoothConnectGranted) {
                             onRequestBluetoothPermission()
                         }
-                        onUpdatePrefs { it.copy(enableBluetooth = checked) }
+                        onUpdatePrefs { it.copy(enableBluetooth = v) }
                     },
-                    testTag = "switch_activity_bluetooth",
-                    accentColor = ElectricCyan
+                    accentColor = primary,
+                    testTag = "toggle_bluetooth"
                 )
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_volume),
                     subtitle = stringResource(R.string.activity_volume_desc),
-                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    icon = Icons.Rounded.VolumeUp,
                     checked = prefs.enableVolume,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableVolume = checked) } },
-                    testTag = "switch_activity_volume",
-                    accentColor = ElectricCyan
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableVolume = v) } },
+                    accentColor = primary,
+                    testTag = "toggle_volume"
                 )
-            }
-        }
-
-        item {
-            GlassDashboardCard {
-                SectionHeader(title = "Productivity & Calls")
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_timer),
                     subtitle = stringResource(R.string.activity_timer_desc),
                     icon = Icons.Rounded.Timer,
                     checked = prefs.enableTimer,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableTimer = checked) } },
-                    testTag = "switch_activity_timer",
-                    accentColor = AmberAlert
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableTimer = v) } },
+                    accentColor = neu.warning,
+                    testTag = "toggle_timer"
                 )
-                if (prefs.enableTimer) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(30 to "30s", 60 to "1m", 300 to "5m").forEach { (sec, label) ->
-                            FilledTonalButton(
-                                onClick = { onStartTimerSeconds(sec) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("quick_timer_${sec}s")
-                            ) {
-                                Text("Start $label", maxLines = 1)
-                            }
-                        }
-                    }
-                }
-
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_stopwatch),
                     subtitle = stringResource(R.string.activity_stopwatch_desc),
-                    icon = Icons.Rounded.AvTimer,
+                    icon = Icons.Rounded.Timer,
                     checked = prefs.enableStopwatch,
-                    onCheckedChange = { checked -> onUpdatePrefs { it.copy(enableStopwatch = checked) } },
-                    testTag = "switch_activity_stopwatch",
-                    accentColor = ElectricCyan
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableStopwatch = v) } },
+                    accentColor = secondary,
+                    testTag = "toggle_stopwatch"
                 )
-                if (prefs.enableStopwatch) {
-                    FilledTonalButton(
-                        onClick = onStartStopwatch,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("quick_start_stopwatch")
-                    ) {
-                        Text("Launch Stopwatch in Island")
-                    }
-                }
-
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_calls),
                     subtitle = stringResource(R.string.activity_calls_desc),
                     icon = Icons.Rounded.Call,
                     checked = prefs.enableCalls,
-                    onCheckedChange = { checked ->
-                        if (checked && !permissions.readPhoneStateGranted) {
+                    onCheckedChange = { v ->
+                        if (v && !permissions.readPhoneStateGranted) {
                             onRequestPhonePermission()
                         }
-                        onUpdatePrefs { it.copy(enableCalls = checked) }
+                        onUpdatePrefs { it.copy(enableCalls = v) }
                     },
-                    testTag = "switch_activity_calls",
-                    accentColor = EmeraldCharge
+                    accentColor = neu.success,
+                    testTag = "toggle_calls"
                 )
             }
         }
@@ -292,7 +336,9 @@ fun ActivitiesScreen(
             filterAllApps = prefs.filterAllApps,
             allowedPackages = prefs.allowedNotificationPackages,
             installedApps = installedApps,
-            onToggleFilterAll = { all -> onUpdatePrefs { it.copy(filterAllApps = all) } },
+            onToggleFilterAll = { allowAll ->
+                onUpdatePrefs { it.copy(filterAllApps = allowAll) }
+            },
             onTogglePackage = onToggleAllowedApp,
             onDismiss = { showAppFilterDialog = false }
         )
@@ -308,76 +354,144 @@ private fun AppFilterDialog(
     onTogglePackage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var search by remember { mutableStateOf("") }
-    val filtered = remember(installedApps, search) {
-        if (search.isBlank()) installedApps
-        else installedApps.filter {
-            it.appName.contains(search, ignoreCase = true) ||
-                it.packageName.contains(search, ignoreCase = true)
-        }
+    val neu = MaterialTheme.neu
+    var query by remember { mutableStateOf("") }
+
+    val filteredApps = remember(installedApps, query, allowedPackages) {
+        installedApps
+            .filter { app ->
+                query.isBlank() ||
+                    app.appName.contains(query, ignoreCase = true) ||
+                    app.packageName.contains(query, ignoreCase = true)
+            }
+            .sortedWith(
+                compareByDescending<InstalledAppInfo> { allowedPackages.contains(it.packageName) }
+                    .thenBy { it.appName.lowercase() }
+            )
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.filter_apps_button)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Allow all installed apps", style = MaterialTheme.typography.titleSmall)
-                    Switch(
-                        checked = filterAllApps,
-                        onCheckedChange = onToggleFilterAll
+    Dialog(onDismissRequest = onDismiss) {
+        NeumorphicCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp),
+            cornerRadius = 28.dp,
+            contentPadding = 18.dp,
+            verticalSpacing = 12.dp
+        ) {
+            Text(
+                text = "Allowed Notification Apps",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = neu.ink
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Allow all apps",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = neu.ink
+                    )
+                    Text(
+                        text = "Turn off to pick individual apps",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
                     )
                 }
+                NeumorphicSwitch(
+                    checked = filterAllApps,
+                    onCheckedChange = onToggleFilterAll,
+                    modifier = Modifier.testTag("filter_all_apps_switch")
+                )
+            }
 
-                if (!filterAllApps) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        label = { Text("Search apps") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search installed apps") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search apps",
+                        tint = neu.mutedInk
                     )
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 280.dp)
-                    ) {
-                        items(filtered, key = { it.packageName }) { app ->
-                            val checked = allowedPackages.contains(app.packageName)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onTogglePackage(app.packageName) }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = checked,
-                                    onCheckedChange = { onTogglePackage(app.packageName) }
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .neuInset(cornerRadius = 18.dp, depth = 4.dp)
+            )
+
+            if (filteredApps.isEmpty()) {
+                Text(
+                    text = "No matching apps found.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = neu.mutedInk,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(filteredApps, key = { it.packageName }) { app ->
+                        val checked = filterAllApps || allowedPackages.contains(app.packageName)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onTogglePackage(app.packageName) }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { onTogglePackage(app.packageName) }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = app.appName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = neu.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(app.appName, style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        app.packageName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = app.packageName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = neu.mutedInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done")
-            }
+
+            Spacer(Modifier.height(2.dp))
+            NeumorphicPillButton(
+                text = "Done",
+                onClick = onDismiss,
+                emphasized = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-    )
+    }
 }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
@@ -47,9 +48,11 @@ import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +79,7 @@ import com.example.dynamicisland.domain.model.BluetoothCategory
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.JourneyKind
+import com.example.dynamicisland.domain.model.RingerModeState
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.LiquidGlassEngine
 import com.example.dynamicisland.engine.LiquidGlassTokens
@@ -90,6 +94,7 @@ fun CompactIslandContent(
     prefs: IslandPreferences,
     tokens: LiquidGlassTokens,
     showInlineSecondaryBadge: Boolean,
+    redactSensitiveContent: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val accentColor = tokens.accentColor
@@ -130,6 +135,7 @@ fun CompactIslandContent(
         CompactCenterSummary(
             activity = primaryActivity,
             textColor = textColor,
+            redactSensitiveContent = redactSensitiveContent,
             modifier = Modifier.weight(1f, fill = false)
         )
 
@@ -138,7 +144,8 @@ fun CompactIslandContent(
             secondaryActivity = if (showInlineSecondaryBadge) secondaryActivity else null,
             accentColor = accentColor,
             textColor = textColor,
-            prefs = prefs
+            prefs = prefs,
+            redactSensitiveContent = redactSensitiveContent
         )
     }
 }
@@ -311,16 +318,19 @@ private fun CircularRingIconBadge(
 private fun CompactCenterSummary(
     activity: IslandActivity,
     textColor: Color,
+    redactSensitiveContent: Boolean,
     modifier: Modifier = Modifier
 ) {
     val labelText = when (activity) {
         is IslandActivity.CallStatus -> activity.callerName
-        is IslandActivity.SmartDropActivity -> activity.displayTitle
+        is IslandActivity.SmartDropActivity -> if (redactSensitiveContent) "Origin Drop" else activity.displayTitle
         is IslandActivity.LiveProgressActivity -> activity.title
         is IslandActivity.TimerActivity -> activity.label
         is IslandActivity.StopwatchActivity -> activity.label
+        is IslandActivity.FlashlightStatus -> "Flashlight"
         is IslandActivity.MediaPlayback -> activity.title
-        is IslandActivity.NotificationAlert -> activity.title
+        is IslandActivity.NotificationAlert -> if (redactSensitiveContent) activity.appName else activity.title
+        is IslandActivity.RingerStatus -> activity.mode.label
         is IslandActivity.BluetoothDeviceActivity -> activity.deviceName
         is IslandActivity.BatteryStatus -> activity.sourceLabel
         is IslandActivity.VolumeStatus -> activity.streamLabel
@@ -342,7 +352,8 @@ private fun CompactTrailingIndicator(
     secondaryActivity: IslandActivity?,
     accentColor: Color,
     textColor: Color,
-    prefs: IslandPreferences
+    prefs: IslandPreferences,
+    redactSensitiveContent: Boolean
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -437,8 +448,24 @@ private fun CompactTrailingIndicator(
                     accentColor = accentColor
                 )
             }
+            is IslandActivity.RingerStatus -> {
+                Text(
+                    text = if (activity.mode == RingerModeState.SILENT) "OFF" else "ON",
+                    color = accentColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            is IslandActivity.FlashlightStatus -> {
+                Text(
+                    text = "ON",
+                    color = accentColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             is IslandActivity.NotificationAlert -> {
-                if (activity.otpCode != null) {
+                if (activity.otpCode != null && !redactSensitiveContent) {
                     Text(
                         text = activity.otpCode,
                         color = accentColor,
@@ -613,8 +640,14 @@ fun iconForActivity(activity: IslandActivity): ImageVector {
         }
         is IslandActivity.TimerActivity -> Icons.Rounded.Timer
         is IslandActivity.StopwatchActivity -> Icons.Rounded.AvTimer
+        is IslandActivity.FlashlightStatus -> Icons.Rounded.FlashlightOn
         is IslandActivity.MediaPlayback -> Icons.Rounded.MusicNote
         is IslandActivity.NotificationAlert -> Icons.Rounded.NotificationsActive
+        is IslandActivity.RingerStatus -> when (activity.mode) {
+            RingerModeState.SILENT -> Icons.Rounded.NotificationsOff
+            RingerModeState.VIBRATE -> Icons.Rounded.Vibration
+            RingerModeState.RING -> Icons.Rounded.NotificationsActive
+        }
         is IslandActivity.BluetoothDeviceActivity -> when (activity.category) {
             BluetoothCategory.HEADPHONES -> Icons.Rounded.Headphones
             BluetoothCategory.SPEAKER -> Icons.Rounded.Speaker

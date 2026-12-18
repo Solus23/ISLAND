@@ -2,11 +2,15 @@ package com.example.dynamicisland.integrations
 
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.example.dynamicisland.core.DynamicIslandApplication
@@ -69,10 +73,12 @@ object NotificationParser {
                 val label = action.title?.toString()?.trim()
                 val intent = action.actionIntent
                 if (!label.isNullOrBlank() && intent != null) {
+                    val freeFormInput = action.remoteInputs?.firstOrNull { it.allowFreeFormInput }
                     NotificationActionItem(
                         title = label,
                         actionIndex = idx,
-                        pendingIntent = intent
+                        pendingIntent = intent,
+                        remoteInput = freeFormInput
                     )
                 } else {
                     null
@@ -377,6 +383,32 @@ class IslandNotificationListenerService : NotificationListenerService() {
         fun triggerPendingIntent(pendingIntent: PendingIntent?) {
             if (pendingIntent == null) return
             runCatching { pendingIntent.send() }
+        }
+
+        fun sendInlineReply(
+            context: Context,
+            action: NotificationActionItem,
+            replyText: String
+        ): Boolean {
+            val trimmed = replyText.trim()
+            val pending = action.pendingIntent ?: return false
+            val remoteInput = action.remoteInput ?: return false
+            if (trimmed.isEmpty()) return false
+            return runCatching {
+                val results = Bundle().apply {
+                    putCharSequence(remoteInput.resultKey, trimmed)
+                }
+                val fillInIntent = Intent()
+                RemoteInput.addResultsToIntent(arrayOf(remoteInput), fillInIntent, results)
+                pending.send(context, 0, fillInIntent)
+                true
+            }.getOrDefault(false)
+        }
+
+        fun requestRebindSafely(context: Context) {
+            runCatching {
+                requestRebind(ComponentName(context, IslandNotificationListenerService::class.java))
+            }
         }
     }
 }

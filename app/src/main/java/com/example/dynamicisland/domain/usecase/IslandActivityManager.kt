@@ -25,6 +25,8 @@ class IslandActivityManager(
     private val activeMap = linkedMapOf<String, IslandActivity>()
     private var transientJobs = mutableMapOf<String, Job>()
     private var autoCollapseJob: Job? = null
+    @Volatile
+    private var autoCollapsePaused: Boolean = false
 
     fun upsertActivity(
         activity: IslandActivity,
@@ -196,6 +198,13 @@ class IslandActivityManager(
         }
     }
 
+    fun setAutoCollapsePaused(paused: Boolean) {
+        autoCollapsePaused = paused
+        if (paused) {
+            autoCollapseJob?.cancel()
+        }
+    }
+
     fun setContextMenuVisible(visible: Boolean) {
         synchronized(lock) {
             if (activeMap.isEmpty()) return
@@ -287,6 +296,7 @@ class IslandActivityManager(
         val coroutineScope = scope ?: return
         autoCollapseJob = coroutineScope.launch {
             delay(seconds * 1000L)
+            if (autoCollapsePaused) return@launch
             val current = _uiState.value
             val primary = current.primaryActivity
             if (current.displayState == IslandDisplayState.EXPANDED &&

@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Dynamic Island</string>
     <string name="notification_listener_label">Dynamic Island Notification Bridge</string>
+    <string name="accessibility_service_label">Dynamic Island Elevated Overlay</string>
+    <string name="accessibility_service_description">Displays the Dynamic Island pill above the status bar, lock screen, and full-screen apps, and enables optional screenshot and screen-lock quick actions. Window content reading is disabled so screen text and passwords are never accessed.</string>
     <string name="fgs_channel_name">Dynamic Island Service</string>
     <string name="fgs_channel_desc">Keeps the interactive Dynamic Island overlay responsive</string>
     <string name="fgs_notification_title">Dynamic Island is active</string>
@@ -16,29 +18,34 @@
     <string name="nav_activities">Activities</string>
     <string name="nav_gestures">Gestures</string>
     <string name="nav_settings">Settings</string>
+    <string name="nav_system">System</string>
 
     <!-- Home -->
     <string name="home_headline">Dynamic Island</string>
-    <string name="home_subtitle">iOS 27 Liquid Glass &amp; Origin Island</string>
+    <string name="home_subtitle">Liquid Glass &amp; Origin Island</string>
     <string name="island_enabled_title">Enable Floating Island</string>
     <string name="island_enabled_subtitle">Display an adaptive pill near the camera cutout</string>
     <string name="service_status_active">Overlay Active</string>
     <string name="service_status_standby">Standby</string>
-    <string name="service_status_permission_needed">Overlay Permission Needed</string>
+    <string name="service_status_permission_needed">Setup Needed</string>
     <string name="live_preview_title">Interactive Live Stage</string>
-    <string name="live_preview_hint">Tap to expand, swipe horizontally to switch, swipe up to dismiss</string>
-    <string name="test_notification_btn">Send Test Notification</string>
-    <string name="test_timer_btn">Start 45s Demo Timer</string>
-    <string name="test_music_btn">Preview Media Card</string>
+    <string name="live_preview_hint">Tap to expand, hold for menu, swipe sideways or up</string>
+    <string name="test_notification_btn">Test Alert</string>
+    <string name="test_timer_btn">45s Timer</string>
+    <string name="test_music_btn">Media Card</string>
     <string name="test_delivery_btn">Delivery</string>
     <string name="test_origin_drop_btn">Origin Drop</string>
     <string name="test_paste_btn">Paste</string>
 
     <!-- Permissions -->
-    <string name="perm_overlay_title">Display Over Other Apps</string>
-    <string name="perm_overlay_desc">Required to render the floating AMOLED pill above system apps without blocking status bar touches.</string>
-    <string name="perm_notif_listener_title">Notification Access</string>
-    <string name="perm_notif_listener_desc">Reads active notification titles, icons, and actions locally on-device. Never uploaded.</string>
+    <string name="perm_accessibility_title">Elevated Overlay (Accessibility)</string>
+    <string name="perm_accessibility_desc">Renders above the status bar and full-screen apps, and unlocks Shot &amp; Lock quick actions. Screen reading is turned off.</string>
+    <string name="perm_overlay_title">Standard Overlay</string>
+    <string name="perm_overlay_desc">Fallback floating layer used when the elevated Accessibility overlay is disabled.</string>
+    <string name="perm_notif_listener_title">Notification Bridge</string>
+    <string name="perm_notif_listener_desc">Reads active notification titles, icons, and inline reply actions locally on-device. Never uploaded.</string>
+    <string name="perm_battery_opt_title">Unrestricted Battery</string>
+    <string name="perm_battery_opt_desc">Prevents Android Doze from pausing your pill, live timers, or notification bridge.</string>
     <string name="perm_post_notif_title">Post Notifications</string>
     <string name="perm_post_notif_desc">Allows the lightweight foreground service indicator and dashboard test alerts.</string>
     <string name="perm_bluetooth_title">Bluetooth Devices</string>
@@ -49,12 +56,17 @@
     <string name="permission_granted">Granted</string>
     <string name="permission_missing">Missing</string>
     <string name="permission_optional">Optional</string>
+    <string name="sideload_tip_title">Android 13+ Sideload Tip</string>
+    <string name="sideload_tip_body">If Accessibility or Notification Bridge is greyed out after sideloading the APK, open App Info, tap the top-right menu (\u22EE), and choose Allow restricted settings.</string>
 
     <!-- Appearance -->
+    <string name="app_theme_label">App Surface Theme</string>
+    <string name="app_theme_subtitle">Switch the companion app between Soft Light and Velvet Dark while keeping your floating pill adaptive</string>
     <string name="style_preset_title">Surface Preset</string>
-    <string name="style_amoled">True AMOLED</string>
+    <string name="style_amoled">AMOLED</string>
     <string name="style_liquid_glass">Liquid Glass</string>
-    <string name="style_adaptive">Adaptive Hybrid</string>
+    <string name="style_adaptive">Adaptive</string>
+    <string name="auto_align_cutout_btn">Auto-Align to Camera Cutout</string>
     <string name="pill_width_label">Compact Pill Width</string>
     <string name="pill_height_label">Compact Pill Height</string>
     <string name="pill_offset_y_label">Top Margin Offset</string>
@@ -66,12 +78,25 @@
     <string name="accent_color_label">Accent Lighting</string>
     <string name="reduced_motion_label">Reduced Motion</string>
     <string name="reduced_motion_desc">Use crisp fades instead of spring morphing</string>
+    <string name="visibility_section_title">Visibility &amp; Context</string>
+    <string name="hide_when_idle_label">Hide Pill When Idle</string>
+    <string name="hide_when_idle_desc">Keep the status bar clean until an activity starts (OriginOS style)</string>
+    <string name="hide_in_landscape_label">Hide in Fullscreen / Landscape</string>
+    <string name="hide_in_landscape_desc">Step out of the way while watching videos or gaming horizontally</string>
+    <string name="show_on_lock_screen_label">Show on Lock Screen</string>
+    <string name="show_on_lock_screen_desc">Keep active media, timers, and alerts visible above the lock screen</string>
+    <string name="hide_sensitive_lock_label">Hide Sensitive Text on Lock Screen</string>
+    <string name="hide_sensitive_lock_desc">Mask notification previews and verification codes until unlocked</string>
 
     <!-- Activities -->
     <string name="activity_notifications">Notifications</string>
-    <string name="activity_notifications_desc">Live alerts, app badges, and notification actions</string>
+    <string name="activity_notifications_desc">Live alerts, app badges, and inline quick replies</string>
     <string name="activity_media">Media Playback</string>
     <string name="activity_media_desc">Active MediaSession artwork, scrubber, and transport</string>
+    <string name="activity_ringer">Silent / Vibrate / Ring</string>
+    <string name="activity_ringer_desc">Instant tactile pill whenever you toggle the ringer switch</string>
+    <string name="activity_flashlight">Flashlight Pill</string>
+    <string name="activity_flashlight_desc">Stay-on indicator with one-tap Turn Off while the torch is lit</string>
     <string name="activity_charging">Charging Pulse</string>
     <string name="activity_charging_desc">Instant feedback when power is connected</string>
     <string name="activity_battery">Low &amp; Full Battery</string>
@@ -97,19 +122,29 @@
     <string name="auto_hide_label">Auto-Collapse Delay</string>
     <string name="haptic_feedback_label">Haptic Feedback</string>
 
-    <!-- Settings -->
-    <string name="battery_guidance_title">Manufacturer Battery Guidance</string>
-    <string name="battery_guidance_body">To prevent OEM task killers (Samsung One UI, Xiaomi HyperOS, Vivo OriginOS, Realme UI) from stopping the notification bridge, set Dynamic Island battery usage to Unrestricted in Android App Info.</string>
-    <string name="open_battery_settings">Open Battery Settings</string>
-    <string name="open_app_info">Open App Info</string>
+    <!-- Settings / System -->
+    <string name="prefer_accessibility_label">Prefer Elevated Accessibility Layer</string>
+    <string name="prefer_accessibility_desc">Automatically switch to the higher overlay layer whenever Accessibility is active</string>
+    <string name="suppress_heads_up_label">Hide Duplicate System Popups</string>
+    <string name="suppress_heads_up_desc">Mute standard Android heads-up banners while the island is active (restores automatically when off)</string>
+    <string name="restore_heads_up_btn">Restore Popups</string>
+    <string name="self_heal_bridges_btn">Auto-Repair Bridges</string>
+    <string name="reconnect_bridge_btn">Reconnect</string>
+    <string name="oem_autostart_btn">OEM Auto-Start</string>
+    <string name="developer_options_btn">Developer Options</string>
+    <string name="copy_all_adb_btn">Copy All Commands</string>
+    <string name="battery_guidance_title">Stability &amp; OEM Controls</string>
+    <string name="battery_guidance_body">To prevent OEM task killers from stopping the notification bridge, keep battery usage Unrestricted and enable Auto-Start for your brand below.</string>
+    <string name="open_battery_settings">Battery Settings</string>
+    <string name="open_app_info">App Info</string>
     <string name="diagnostics_title">System Diagnostics</string>
     <string name="privacy_title">Privacy &amp; On-Device Guarantee</string>
-    <string name="privacy_body">All notification titles, media metadata, and device telemetry remain strictly on your device. No analytics, cloud sync, or external servers are used.</string>
+    <string name="privacy_body">All notification titles, media metadata, and device telemetry remain strictly on your device. Accessibility window-content reading is disabled. No analytics, cloud sync, or external servers are used.</string>
     <string name="reset_preferences">Reset All Preferences</string>
-    <string name="app_version_label">Version 1.1 • API 26+</string>
+    <string name="app_version_label">Version 1.2 • Third-Party Power Build</string>
     <string name="share_to_island_label">Drop to Origin Island</string>
     <string name="glass_clarity_label">Liquid Glass Clarity</string>
-    <string name="glass_tone_label">Glass Tone (Light / Dark)</string>
+    <string name="glass_tone_label">Glass Tone</string>
     <string name="split_bubble_label">Twin-Pill Split Bubble</string>
     <string name="split_bubble_desc">Detach a secondary activity into its own floating mini-bubble beside the pill</string>
     <string name="live_waveform_label">Animated Audio Waveform</string>

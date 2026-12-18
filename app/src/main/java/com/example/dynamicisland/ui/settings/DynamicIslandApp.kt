@@ -1,16 +1,17 @@
 package com.example.dynamicisland.ui.settings
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -25,16 +26,11 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -59,7 +55,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.AppThemeMode
+import com.example.dynamicisland.ui.components.DockNavItem
+import com.example.dynamicisland.ui.components.NeumorphicDock
+import com.example.dynamicisland.ui.components.NeumorphicRail
 import com.example.ui.theme.DynamicIslandTheme
+import com.example.ui.theme.neu
 
 enum class DashboardDestination(
     val route: String,
@@ -71,7 +72,7 @@ enum class DashboardDestination(
     APPEARANCE("appearance", R.string.nav_appearance, Icons.Rounded.Palette, Icons.Outlined.Palette),
     ACTIVITIES("activities", R.string.nav_activities, Icons.Rounded.Widgets, Icons.Outlined.Widgets),
     GESTURES("gestures", R.string.nav_gestures, Icons.Rounded.TouchApp, Icons.Outlined.TouchApp),
-    SETTINGS("settings", R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings)
+    SETTINGS("settings", R.string.nav_system, Icons.Rounded.Settings, Icons.Outlined.Settings)
 }
 
 @Composable
@@ -79,6 +80,7 @@ fun DynamicIslandApp(
     viewModel: MainViewModel
 ) {
     val context = LocalContext.current
+    val rootView = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -115,16 +117,40 @@ fun DynamicIslandApp(
         viewModel.clearBannerMessage()
     }
 
+    val darkTheme = when (prefs.appThemeMode) {
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+
     val accentOverride = if (prefs.accentPreset != AccentPreset.ADAPTIVE) {
         Color(prefs.accentPreset.colorHex)
     } else null
 
-    DynamicIslandTheme(accentOverride = accentOverride) {
+    fun launchSettingsSafely(intent: Intent) {
+        runCatching {
+            context.startActivity(intent)
+        }.onFailure {
+            runCatching { context.startActivity(viewModel.getAppDetailsIntent()) }
+        }
+    }
+
+    DynamicIslandTheme(darkTheme = darkTheme, accentOverride = accentOverride) {
+        val neu = MaterialTheme.neu
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route ?: DashboardDestination.HOME.route
 
-        fun navigateTo(dest: DashboardDestination) {
-            navController.navigate(dest.route) {
+        val dockItems = DashboardDestination.entries.map { dest ->
+            DockNavItem(
+                routeKey = dest.route,
+                label = stringResource(dest.labelRes),
+                icon = dest.unselectedIcon,
+                selectedIcon = dest.selectedIcon
+            )
+        }
+
+        fun navigateTo(route: String) {
+            navController.navigate(route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true
                 }
@@ -147,35 +173,33 @@ fun DynamicIslandApp(
             phoneStateLauncher.launch(Manifest.permission.READ_PHONE_STATE)
         }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(neu.base)
+        ) {
             val useRail = maxWidth >= 600.dp
 
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
-                containerColor = MaterialTheme.colorScheme.background,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                containerColor = neu.base,
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = if (neu.isDark) Color(0xFF282E3B) else Color(0xFF1F2937),
+                            contentColor = Color.White,
+                            actionColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
                 bottomBar = {
                     if (!useRail) {
-                        NavigationBar(
-                            windowInsets = WindowInsets.navigationBars,
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ) {
-                            DashboardDestination.entries.forEach { dest ->
-                                val selected = currentRoute == dest.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTo(dest) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes)
-                                        )
-                                    },
-                                    label = { Text(stringResource(dest.labelRes), maxLines = 1) },
-                                    modifier = Modifier.testTag("nav_${dest.route}")
-                                )
-                            }
-                        }
+                        NeumorphicDock(
+                            items = dockItems,
+                            selectedRouteKey = currentRoute,
+                            onSelect = { navigateTo(it.routeKey) }
+                        )
                     }
                 }
             ) { innerPadding ->
@@ -185,26 +209,11 @@ fun DynamicIslandApp(
                         .padding(innerPadding)
                 ) {
                     if (useRail) {
-                        NavigationRail(
-                            modifier = Modifier.fillMaxHeight(),
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ) {
-                            DashboardDestination.entries.forEach { dest ->
-                                val selected = currentRoute == dest.route
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { navigateTo(dest) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes)
-                                        )
-                                    },
-                                    label = { Text(stringResource(dest.labelRes)) },
-                                    modifier = Modifier.testTag("rail_${dest.route}")
-                                )
-                            }
-                        }
+                        NeumorphicRail(
+                            items = dockItems,
+                            selectedRouteKey = currentRoute,
+                            onSelect = { navigateTo(it.routeKey) }
+                        )
                     }
 
                     Box(
@@ -221,21 +230,29 @@ fun DynamicIslandApp(
                                 val currentUiState by viewModel.islandUiState.collectAsStateWithLifecycle()
                                 val currentPerms by viewModel.permissions.collectAsStateWithLifecycle()
                                 val currentOverlayRunning by viewModel.overlayRunning.collectAsStateWithLifecycle()
+                                val currentLayerLabel by viewModel.overlayLayerLabel.collectAsStateWithLifecycle()
                                 val currentNotifConnected by viewModel.notificationListenerConnected.collectAsStateWithLifecycle()
+                                val currentAccessibilityRunning by viewModel.accessibilityRunning.collectAsStateWithLifecycle()
 
                                 HomeScreen(
                                     prefs = currentPrefs,
                                     uiState = currentUiState,
                                     permissions = currentPerms,
                                     overlayRunning = currentOverlayRunning,
+                                    overlayLayerLabel = currentLayerLabel,
                                     notifConnected = currentNotifConnected,
+                                    accessibilityRunning = currentAccessibilityRunning,
                                     callbacks = viewModel.islandCallbacks,
                                     onToggleIslandEnabled = viewModel::setIslandEnabled,
+                                    onOpenSystemTab = { navigateTo(DashboardDestination.SETTINGS.route) },
                                     onRequestOverlayPermission = {
-                                        context.startActivity(viewModel.getOverlayPermissionIntent())
+                                        launchSettingsSafely(viewModel.getOverlayPermissionIntent())
+                                    },
+                                    onRequestAccessibility = {
+                                        launchSettingsSafely(viewModel.getAccessibilitySettingsIntent())
                                     },
                                     onRequestNotificationAccess = {
-                                        context.startActivity(viewModel.getNotificationListenerIntent())
+                                        launchSettingsSafely(viewModel.getNotificationListenerIntent())
                                     },
                                     onSendTestNotification = {
                                         if (!currentPerms.postNotificationsGranted &&
@@ -261,9 +278,26 @@ fun DynamicIslandApp(
 
                             composable(DashboardDestination.APPEARANCE.route) {
                                 val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
+                                val currentUiState by viewModel.islandUiState.collectAsStateWithLifecycle()
+                                val currentCutout by viewModel.cutoutSummary.collectAsStateWithLifecycle()
+
                                 AppearanceScreen(
                                     prefs = currentPrefs,
-                                    onUpdatePrefs = viewModel::updatePreferences
+                                    uiState = currentUiState,
+                                    cutoutSummary = currentCutout,
+                                    callbacks = viewModel.islandCallbacks,
+                                    onUpdatePrefs = viewModel::updatePreferences,
+                                    onAutoAlignCutout = {
+                                        val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                            rootView.rootWindowInsets?.displayCutout
+                                        } else null
+                                        viewModel.autoAlignToCutout(cutout)
+                                    },
+                                    onTapToggleExpand = viewModel::toggleIslandExpanded,
+                                    onLongPressContextMenu = viewModel::toggleContextMenu,
+                                    onSwipeSwitchActivity = viewModel::switchActivity,
+                                    onSwipeDismiss = viewModel::dismissPrimaryActivity,
+                                    onCollapseOutside = viewModel::collapseIsland
                                 )
                             }
 
@@ -271,6 +305,7 @@ fun DynamicIslandApp(
                                 val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
                                 val currentPerms by viewModel.permissions.collectAsStateWithLifecycle()
                                 val currentInstalledApps by viewModel.installedApps.collectAsStateWithLifecycle()
+
                                 ActivitiesScreen(
                                     prefs = currentPrefs,
                                     permissions = currentPerms,
@@ -287,6 +322,7 @@ fun DynamicIslandApp(
 
                             composable(DashboardDestination.GESTURES.route) {
                                 val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
+
                                 GesturesScreen(
                                     prefs = currentPrefs,
                                     onUpdatePrefs = viewModel::updatePreferences
@@ -296,30 +332,56 @@ fun DynamicIslandApp(
                             composable(DashboardDestination.SETTINGS.route) {
                                 val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
                                 val currentPerms by viewModel.permissions.collectAsStateWithLifecycle()
+                                val currentLayer by viewModel.overlayLayerLabel.collectAsStateWithLifecycle()
+                                val currentCutout by viewModel.cutoutSummary.collectAsStateWithLifecycle()
+                                val currentNotifConnected by viewModel.notificationListenerConnected.collectAsStateWithLifecycle()
+                                val diagnostics = remember(
+                                    currentPerms,
+                                    currentLayer,
+                                    currentCutout,
+                                    currentNotifConnected
+                                ) {
+                                    viewModel.buildDiagnosticsReport()
+                                }
+
                                 SettingsScreen(
                                     prefs = currentPrefs,
                                     permissions = currentPerms,
-                                    diagnostics = viewModel.buildDiagnosticsReport(),
+                                    diagnostics = diagnostics,
+                                    packageName = viewModel.packageName,
                                     onUpdatePrefs = viewModel::updatePreferences,
+                                    onRequestAccessibility = {
+                                        launchSettingsSafely(viewModel.getAccessibilitySettingsIntent())
+                                    },
                                     onRequestOverlayPermission = {
-                                        context.startActivity(viewModel.getOverlayPermissionIntent())
+                                        launchSettingsSafely(viewModel.getOverlayPermissionIntent())
                                     },
                                     onRequestNotificationListener = {
-                                        context.startActivity(viewModel.getNotificationListenerIntent())
+                                        launchSettingsSafely(viewModel.getNotificationListenerIntent())
+                                    },
+                                    onReconnectNotificationBridge = viewModel::reconnectNotificationBridge,
+                                    onRequestIgnoreBatteryOpt = {
+                                        launchSettingsSafely(viewModel.getDirectIgnoreBatteryIntent())
                                     },
                                     onRequestPostNotifications = requestPostNotif,
                                     onRequestBluetooth = requestBluetooth,
                                     onRequestPhoneState = requestPhone,
+                                    onOpenOemAutoStart = {
+                                        launchSettingsSafely(viewModel.getOemAutoStartIntent())
+                                    },
                                     onOpenBatterySettings = {
-                                        runCatching {
-                                            context.startActivity(viewModel.getBatterySettingsIntent())
-                                        }.onFailure {
-                                            context.startActivity(viewModel.getAppDetailsIntent())
-                                        }
+                                        launchSettingsSafely(viewModel.getBatterySettingsIntent())
                                     },
                                     onOpenAppInfo = {
-                                        context.startActivity(viewModel.getAppDetailsIntent())
+                                        launchSettingsSafely(viewModel.getAppDetailsIntent())
                                     },
+                                    onOpenDeveloperOptions = {
+                                        launchSettingsSafely(viewModel.getDeveloperOptionsIntent())
+                                    },
+                                    onToggleSuppressHeadsUp = viewModel::toggleSuppressHeadsUp,
+                                    onRestoreSystemHeadsUp = viewModel::restoreSystemHeadsUp,
+                                    onRunSelfHealBridges = viewModel::runSelfHealBridges,
+                                    onCopyCommand = viewModel::copyCommandToClipboard,
                                     onResetPreferences = viewModel::resetPreferences
                                 )
                             }

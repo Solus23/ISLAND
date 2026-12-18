@@ -25,6 +25,12 @@ enum class GlassTone(val label: String) {
     LIGHT("Light")
 }
 
+enum class AppThemeMode(val label: String) {
+    LIGHT("Soft Light"),
+    DARK("Soft Dark"),
+    SYSTEM("System")
+}
+
 enum class AccentPreset(val label: String, val colorHex: Long) {
     ADAPTIVE("Adaptive", 0xFF38BDF8),
     ELECTRIC_CYAN("Electric Cyan", 0xFF38BDF8),
@@ -78,11 +84,24 @@ data class IslandPreferences(
     val enableTimer: Boolean = true,
     val enableStopwatch: Boolean = true,
     val enableCalls: Boolean = false,
+    val enableRingerMode: Boolean = true,
+    val enableFlashlight: Boolean = true,
 
     // OriginOS Atomic / Origin Island features
     val enableSmartDrop: Boolean = true,
     val enableLiveProgress: Boolean = true,
     val enableOtpQuickCopy: Boolean = true,
+
+    // Companion app theme & visibility rules
+    val appThemeMode: AppThemeMode = AppThemeMode.LIGHT,
+    val hideWhenIdle: Boolean = false,
+    val hideInLandscape: Boolean = true,
+    val showOnLockScreen: Boolean = true,
+    val hideSensitiveOnLockScreen: Boolean = true,
+
+    // Third-party power mode
+    val preferAccessibilityOverlay: Boolean = true,
+    val suppressSystemHeadsUp: Boolean = false,
 
     // Notification app filter
     val filterAllApps: Boolean = true,

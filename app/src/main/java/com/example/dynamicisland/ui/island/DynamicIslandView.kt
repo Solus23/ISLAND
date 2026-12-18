@@ -59,7 +59,9 @@ fun DynamicIslandView(
     onSwipeSwitchActivity: (Int) -> Unit,
     onSwipeDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    systemDarkTheme: Boolean = isSystemInDarkTheme()
+    systemDarkTheme: Boolean = isSystemInDarkTheme(),
+    redactSensitiveContent: Boolean = false,
+    accessibilityActionsAvailable: Boolean = false
 ) {
     if (uiState.displayState == IslandDisplayState.HIDDEN && !uiState.isDragTargetActive) return
 
@@ -270,7 +272,9 @@ fun DynamicIslandView(
                                         showContextMenu = contextMenu,
                                         prefs = prefs,
                                         tokens = tokens,
-                                        callbacks = callbacks
+                                        callbacks = callbacks,
+                                        redactSensitiveContent = redactSensitiveContent,
+                                        accessibilityActionsAvailable = accessibilityActionsAvailable
                                     )
                                 }
                                 else -> {
@@ -279,7 +283,8 @@ fun DynamicIslandView(
                                         secondaryActivity = secondary,
                                         prefs = prefs,
                                         tokens = tokens,
-                                        showInlineSecondaryBadge = !prefs.enableSplitBubble
+                                        showInlineSecondaryBadge = !prefs.enableSplitBubble,
+                                        redactSensitiveContent = redactSensitiveContent
                                     )
                                 }
                             }

@@ -1,8 +1,8 @@
 package com.example.dynamicisland.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,31 +11,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.EmeraldCharge
 import com.example.ui.theme.CoralCall
+import com.example.ui.theme.EmeraldCharge
+import com.example.ui.theme.neu
 import kotlin.math.roundToInt
 
 @Composable
@@ -43,19 +43,15 @@ fun GlassDashboardCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        tonalElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content
-        )
-    }
+    NeumorphicCard(
+        modifier = modifier,
+        cornerRadius = 26.dp,
+        elevation = 11.dp,
+        offset = 5.dp,
+        contentPadding = 18.dp,
+        verticalSpacing = 12.dp,
+        content = content
+    )
 }
 
 @Composable
@@ -64,6 +60,7 @@ fun SectionHeader(
     subtitle: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val neu = MaterialTheme.neu
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -71,13 +68,14 @@ fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground
+            fontWeight = FontWeight.Bold,
+            color = neu.ink
         )
         if (!subtitle.isNullOrBlank()) {
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = neu.mutedInk
             )
         }
     }
@@ -92,48 +90,53 @@ fun ToggleSettingRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
     accentColor: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val neu = MaterialTheme.neu
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .heightIn(min = 56.dp)
+            .alpha(if (enabled) 1f else 0.52f)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onCheckedChange(!checked) }
+            .padding(vertical = 6.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = accentColor,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        NeumorphicIconWell(
+            icon = icon,
+            contentDescription = title,
+            tint = if (checked && enabled) accentColor else neu.mutedInk,
+            size = 42.dp,
+            iconSize = 20.dp,
+            inset = true
+        )
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                fontWeight = FontWeight.SemiBold,
+                color = neu.ink
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = neu.mutedInk
             )
         }
 
-        Switch(
+        NeumorphicSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            accentColor = accentColor,
             modifier = Modifier.testTag(testTag)
         )
     }
@@ -150,9 +153,10 @@ fun SliderSettingRow(
     steps: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val neu = MaterialTheme.neu
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -162,14 +166,25 @@ fun SliderSettingRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
+                fontWeight = FontWeight.SemiBold,
+                color = neu.ink,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = valueFormatter(value),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
-            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .neuInset(cornerRadius = 12.dp, depth = 3.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = valueFormatter(value),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
@@ -178,7 +193,10 @@ fun SliderSettingRow(
             steps = steps,
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = neu.inset,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent
             ),
             modifier = Modifier.testTag(testTag)
         )
@@ -193,30 +211,38 @@ fun StatusBadgePill(
     inactiveColor: Color = CoralCall,
     modifier: Modifier = Modifier
 ) {
-    val color = if (isActive) activeColor else inactiveColor
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(50),
-        color = color.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.35f))
+    val neu = MaterialTheme.neu
+    val resolvedColor = if (isActive) {
+        if (activeColor == EmeraldCharge) neu.success else activeColor
+    } else {
+        if (inactiveColor == CoralCall) neu.warning else inactiveColor
+    }
+
+    Row(
+        modifier = modifier
+            .neuInset(
+                cornerRadius = 50.dp,
+                fillColor = neu.inset,
+                depth = 3.5.dp
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(color)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = color
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(resolvedColor)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = resolvedColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -229,74 +255,59 @@ fun PermissionRowCard(
     isOptional: Boolean = false,
     onGrantClick: () -> Unit,
     testTag: String,
+    actionLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(
-            1.dp,
-            if (isGranted) EmeraldCharge.copy(alpha = 0.35f)
-            else MaterialTheme.colorScheme.outline
-        )
+    val neu = MaterialTheme.neu
+    val tint = if (isGranted) neu.success else MaterialTheme.colorScheme.primary
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .neuInset(cornerRadius = 20.dp, depth = 4.5.dp)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isGranted) EmeraldCharge.copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = if (isGranted) EmeraldCharge else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+        NeumorphicIconWell(
+            icon = icon,
+            contentDescription = title,
+            tint = tint,
+            size = 42.dp,
+            iconSize = 21.dp,
+            inset = false
+        )
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = neu.ink
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = neu.mutedInk
+            )
+        }
 
-            Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(4.dp))
 
-            if (isGranted) {
-                StatusBadgePill(
-                    label = "Granted",
-                    isActive = true
-                )
-            } else {
-                Button(
-                    onClick = onGrantClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier.testTag(testTag)
-                ) {
-                    Text(if (isOptional) "Enable" else "Grant")
-                }
-            }
+        if (isGranted) {
+            StatusBadgePill(
+                label = "Active",
+                isActive = true,
+                activeColor = neu.success
+            )
+        } else {
+            NeumorphicPillButton(
+                text = actionLabel ?: if (isOptional) "Enable" else "Grant",
+                onClick = onGrantClick,
+                emphasized = !isOptional,
+                modifier = Modifier.testTag(testTag)
+            )
         }
     }
 }

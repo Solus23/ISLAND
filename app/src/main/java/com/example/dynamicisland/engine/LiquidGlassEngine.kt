@@ -10,6 +10,7 @@ import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.JourneyKind
+import com.example.dynamicisland.domain.model.RingerModeState
 import com.example.ui.theme.AmberAlert
 import com.example.ui.theme.CoralCall
 import com.example.ui.theme.CrystalWhite
@@ -82,6 +83,12 @@ object LiquidGlassEngine {
                 activity.isCharging || activity.isFull -> EmeraldCharge
                 else -> ElectricCyan
             }
+            is IslandActivity.RingerStatus -> when (activity.mode) {
+                RingerModeState.SILENT -> CoralCall
+                RingerModeState.VIBRATE -> ElectricCyan
+                RingerModeState.RING -> EmeraldCharge
+            }
+            is IslandActivity.FlashlightStatus -> AmberAlert
             is IslandActivity.VolumeStatus -> ElectricCyan
             null -> ElectricCyan
         }
@@ -194,8 +201,10 @@ object LiquidGlassEngine {
             ActivityType.LIVE_PROGRESS -> AmberAlert
             ActivityType.TIMER -> AmberAlert
             ActivityType.STOPWATCH -> ElectricCyan
+            ActivityType.FLASHLIGHT -> AmberAlert
             ActivityType.MEDIA -> OriginViolet
             ActivityType.NOTIFICATION -> ElectricCyan
+            ActivityType.RINGER -> CoralCall
             ActivityType.BLUETOOTH -> ElectricCyan
             ActivityType.BATTERY -> EmeraldCharge
             ActivityType.VOLUME -> ElectricCyan
