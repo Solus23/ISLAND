@@ -52,6 +52,98 @@ enum class LongPressAction(val label: String) {
     SWITCH_ACTIVITY("Cycle Next Activity")
 }
 
+/**
+ * Built-in one-tap theme profiles inspired by iOS 27, OriginOS 6, and Material Capsule.
+ * Preserves user-calibrated camera cutout dimensions and permissions when applied.
+ */
+enum class StyleProfile(val label: String, val subtitle: String) {
+    IOS_27_PURE("iOS 27 Pure", "True black pill, crisp Liquid Glass"),
+    ORIGIN_OS_6("OriginOS 6", "Vibrant violet glow & twin bubbles"),
+    MATERIAL_CAPSULE("Material Capsule", "Clear adaptive light/dark capsule"),
+    MINIMAL_STEALTH("Minimal Stealth", "Compact matte pill, low glow"),
+    GAMER_COMPACT("Gamer Compact", "Snappy speed, hides in landscape");
+
+    fun applyTo(prefs: IslandPreferences): IslandPreferences = when (this) {
+        IOS_27_PURE -> prefs.copy(
+            stylePreset = IslandStylePreset.ADAPTIVE,
+            glassClarity = GlassClarity.BALANCED,
+            glassTone = GlassTone.DARK,
+            accentPreset = AccentPreset.ADAPTIVE,
+            cornerRadiusDp = 30f,
+            glassOpacity = 0.80f,
+            glowIntensity = 0.42f,
+            animationSpeed = 1.0f,
+            enableSplitBubble = true,
+            enableLiveWaveform = true,
+            enableArtworkTint = true,
+            enableBackdropBlur = true,
+            reducedMotion = false
+        )
+        ORIGIN_OS_6 -> prefs.copy(
+            stylePreset = IslandStylePreset.LIQUID_GLASS,
+            glassClarity = GlassClarity.CLEAR,
+            glassTone = GlassTone.AUTO,
+            accentPreset = AccentPreset.ORIGIN_VIOLET,
+            cornerRadiusDp = 28f,
+            glassOpacity = 0.72f,
+            glowIntensity = 0.82f,
+            animationSpeed = 1.15f,
+            enableSplitBubble = true,
+            enableLiveWaveform = true,
+            enableArtworkTint = true,
+            enableBackdropBlur = true,
+            reducedMotion = false
+        )
+        MATERIAL_CAPSULE -> prefs.copy(
+            stylePreset = IslandStylePreset.LIQUID_GLASS,
+            glassClarity = GlassClarity.TINTED,
+            glassTone = GlassTone.AUTO,
+            accentPreset = AccentPreset.ELECTRIC_CYAN,
+            cornerRadiusDp = 26f,
+            glassOpacity = 0.88f,
+            glowIntensity = 0.36f,
+            animationSpeed = 1.05f,
+            enableSplitBubble = false,
+            enableLiveWaveform = true,
+            enableArtworkTint = true,
+            enableBackdropBlur = true,
+            reducedMotion = false
+        )
+        MINIMAL_STEALTH -> prefs.copy(
+            stylePreset = IslandStylePreset.AMOLED,
+            glassClarity = GlassClarity.TINTED,
+            glassTone = GlassTone.DARK,
+            accentPreset = AccentPreset.ADAPTIVE,
+            cornerRadiusDp = 24f,
+            glassOpacity = 0.96f,
+            glowIntensity = 0.12f,
+            animationSpeed = 1.2f,
+            enableSplitBubble = false,
+            enableLiveWaveform = false,
+            enableArtworkTint = false,
+            enableBackdropBlur = false,
+            hideWhenIdle = true,
+            reducedMotion = true
+        )
+        GAMER_COMPACT -> prefs.copy(
+            stylePreset = IslandStylePreset.AMOLED,
+            glassClarity = GlassClarity.BALANCED,
+            glassTone = GlassTone.DARK,
+            accentPreset = AccentPreset.EMERALD,
+            cornerRadiusDp = 22f,
+            glassOpacity = 0.86f,
+            glowIntensity = 0.55f,
+            animationSpeed = 1.45f,
+            enableSplitBubble = false,
+            enableLiveWaveform = false,
+            enableArtworkTint = false,
+            enableBackdropBlur = false,
+            hideInLandscape = true,
+            reducedMotion = false
+        )
+    }
+}
+
 data class IslandPreferences(
     val islandEnabled: Boolean = false,
     val stylePreset: IslandStylePreset = IslandStylePreset.ADAPTIVE,
@@ -79,6 +171,7 @@ data class IslandPreferences(
     val enableMedia: Boolean = true,
     val enableCharging: Boolean = true,
     val enableBatteryAlerts: Boolean = true,
+    val enableChargingTelemetry: Boolean = true,
     val enableBluetooth: Boolean = true,
     val enableVolume: Boolean = true,
     val enableTimer: Boolean = true,
@@ -86,10 +179,14 @@ data class IslandPreferences(
     val enableCalls: Boolean = false,
     val enableRingerMode: Boolean = true,
     val enableFlashlight: Boolean = true,
+    val enablePrivacyDots: Boolean = true,
+    val enableNotificationHistory: Boolean = true,
 
     // OriginOS Atomic / Origin Island features
     val enableSmartDrop: Boolean = true,
     val enableLiveProgress: Boolean = true,
+    val enableNavigationPill: Boolean = true,
+    val enableDownloadProgress: Boolean = true,
     val enableOtpQuickCopy: Boolean = true,
 
     // Companion app theme & visibility rules
@@ -98,6 +195,10 @@ data class IslandPreferences(
     val hideInLandscape: Boolean = true,
     val showOnLockScreen: Boolean = true,
     val hideSensitiveOnLockScreen: Boolean = true,
+
+    // Per-app auto-hide rules (Accessibility package-only check)
+    val autoHideInAppsEnabled: Boolean = true,
+    val hiddenInPackages: Set<String> = emptySet(),
 
     // Third-party power mode
     val preferAccessibilityOverlay: Boolean = true,

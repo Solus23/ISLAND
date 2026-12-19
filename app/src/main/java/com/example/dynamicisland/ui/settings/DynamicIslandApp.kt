@@ -100,6 +100,14 @@ fun DynamicIslandApp(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { viewModel.refreshPermissions() }
     )
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+        onResult = { uri -> if (uri != null) viewModel.exportBackupToUri(uri) }
+    )
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri -> if (uri != null) viewModel.importBackupFromUri(uri) }
+    )
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -280,12 +288,17 @@ fun DynamicIslandApp(
                                 val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
                                 val currentUiState by viewModel.islandUiState.collectAsStateWithLifecycle()
                                 val currentCutout by viewModel.cutoutSummary.collectAsStateWithLifecycle()
+                                val currentInstalledApps by viewModel.installedApps.collectAsStateWithLifecycle()
 
                                 AppearanceScreen(
                                     prefs = currentPrefs,
                                     uiState = currentUiState,
                                     cutoutSummary = currentCutout,
                                     callbacks = viewModel.islandCallbacks,
+                                    installedApps = currentInstalledApps,
+                                    onApplyStyleProfile = viewModel::applyStyleProfile,
+                                    onOpenAutoHideApps = viewModel::loadInstalledApps,
+                                    onToggleHiddenPackage = viewModel::toggleHiddenPackage,
                                     onUpdatePrefs = viewModel::updatePreferences,
                                     onAutoAlignCutout = {
                                         val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -305,18 +318,23 @@ fun DynamicIslandApp(
                                 val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
                                 val currentPerms by viewModel.permissions.collectAsStateWithLifecycle()
                                 val currentInstalledApps by viewModel.installedApps.collectAsStateWithLifecycle()
+                                val currentHistory by viewModel.notificationHistory.collectAsStateWithLifecycle()
 
                                 ActivitiesScreen(
                                     prefs = currentPrefs,
                                     permissions = currentPerms,
                                     installedApps = currentInstalledApps,
+                                    notificationHistory = currentHistory,
                                     onUpdatePrefs = viewModel::updatePreferences,
                                     onRequestBluetoothPermission = requestBluetooth,
                                     onRequestPhonePermission = requestPhone,
                                     onOpenAppFilter = viewModel::loadInstalledApps,
                                     onToggleAllowedApp = viewModel::toggleAllowedPackage,
                                     onStartTimerSeconds = { sec -> viewModel.startDemoTimer(sec) },
-                                    onStartStopwatch = viewModel::startDemoStopwatch
+                                    onStartStopwatch = viewModel::startDemoStopwatch,
+                                    onCopyHistoryOtp = { code -> viewModel.copyCommandToClipboard("OTP", code) },
+                                    onRemoveHistoryEntry = viewModel::removeHistoryEntry,
+                                    onClearNotificationHistory = viewModel::clearNotificationHistory
                                 )
                             }
 
@@ -335,6 +353,7 @@ fun DynamicIslandApp(
                                 val currentLayer by viewModel.overlayLayerLabel.collectAsStateWithLifecycle()
                                 val currentCutout by viewModel.cutoutSummary.collectAsStateWithLifecycle()
                                 val currentNotifConnected by viewModel.notificationListenerConnected.collectAsStateWithLifecycle()
+                                val currentInstalledApps by viewModel.installedApps.collectAsStateWithLifecycle()
                                 val diagnostics = remember(
                                     currentPerms,
                                     currentLayer,
@@ -382,7 +401,16 @@ fun DynamicIslandApp(
                                     onRestoreSystemHeadsUp = viewModel::restoreSystemHeadsUp,
                                     onRunSelfHealBridges = viewModel::runSelfHealBridges,
                                     onCopyCommand = viewModel::copyCommandToClipboard,
-                                    onResetPreferences = viewModel::resetPreferences
+                                    onResetPreferences = viewModel::resetPreferences,
+                                    installedApps = currentInstalledApps,
+                                    onOpenAutoHideApps = viewModel::loadInstalledApps,
+                                    onToggleHiddenPackage = viewModel::toggleHiddenPackage,
+                                    onExportBackup = {
+                                        exportBackupLauncher.launch("dynamic-island-backup.json")
+                                    },
+                                    onImportBackup = {
+                                        importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    }
                                 )
                             }
                         }

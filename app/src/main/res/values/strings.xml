@@ -160,4 +160,26 @@
     <string name="activity_otp_copy">One-Tap OTP Extraction</string>
     <string name="activity_otp_copy_desc">Surface a Copy button directly inside verification code notifications</string>
     <string name="origin_drop_privacy_note">Use Android Share (\u201cDrop to Origin Island\u201d), cross-app drag-and-drop, or the Home Paste button. Android 10+ restricts reading the clipboard silently in the background.</string>
+
+    <!-- Play Store Feature Pack -->
+    <string name="style_profiles_title">One-Tap Style Profiles</string>
+    <string name="style_profiles_subtitle">Switch presets while keeping your calibrated camera cutout offset</string>
+    <string name="auto_hide_apps_title">Per-App Auto-Hide</string>
+    <string name="auto_hide_apps_desc">Hide the pill inside selected games, cameras, or readers (reads package name only)</string>
+    <string name="auto_hide_apps_btn">Manage Hidden Apps</string>
+    <string name="activity_navigation_pill">Turn-by-Turn Navigation Pill</string>
+    <string name="activity_navigation_pill_desc">Show directional arrows, distance, and ETA from Maps navigation alerts</string>
+    <string name="activity_download_progress">Download &amp; Upload Progress</string>
+    <string name="activity_download_progress_desc">Display live progress bars and percentage from ongoing transfer notifications</string>
+    <string name="activity_privacy_dots">Camera &amp; Mic Privacy Dots</string>
+    <string name="activity_privacy_dots_desc">Green camera and amber mic dots (Android hides which app; mic dot is API 29+)</string>
+    <string name="activity_charging_telemetry">Charging Wattage &amp; Temp</string>
+    <string name="activity_charging_telemetry_desc">Show real BatteryManager wattage, current, voltage, and temp when reported</string>
+    <string name="activity_notification_history">Notification History (Last 40)</string>
+    <string name="activity_notification_history_desc">Keep a local-only ring buffer of recent alerts with OTP copy and search</string>
+    <string name="view_history_btn">View Notification History</string>
+    <string name="backup_section_title">Backup &amp; Restore</string>
+    <string name="backup_section_desc">Export or import all Dynamic Island preferences as a local JSON file with zero storage permissions</string>
+    <string name="export_backup_btn">Export Settings</string>
+    <string name="import_backup_btn">Import Backup</string>
 </resources>

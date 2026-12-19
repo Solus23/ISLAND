@@ -18,24 +18,33 @@ import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.JourneyKind
+import com.example.dynamicisland.domain.model.NavigationDirection
 import com.example.dynamicisland.domain.model.NotificationActionItem
+import com.example.dynamicisland.domain.model.NotificationHistoryEntry
 import com.example.dynamicisland.engine.SmartIntentRecognizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import java.util.regex.Pattern
 
 object NotificationParser {
     private val ETA_REGEX = Pattern.compile(
-        "(?i)\\b(\\d{1,3}\\s?(?:min|mins|minute|minutes|hr|hrs|hour|hours|m|s))\\b"
+        "(?i)\\b(\\d{1,3}\\s?(?:min|mins|minute|minutes|hr|hrs|hour|hours|s))\\b"
+    )
+    private val DISTANCE_REGEX = Pattern.compile(
+        "(?i)\\b(\\d+(?:\\.\\d+)?\\s?(?:km|mi|ft|m|yd|yds))\\b"
     )
 
     data class ParsedProgress(
         val journeyKind: JourneyKind,
         val progress: Float,
         val isIndeterminate: Boolean,
-        val etaLabel: String
+        val etaLabel: String,
+        val navigationDirection: NavigationDirection? = null,
+        val distanceLabel: String? = null,
+        val isUpload: Boolean = false
     )
 
     data class ParsedNotification(
@@ -134,14 +143,33 @@ object NotificationParser {
                 JourneyKind.RIDE
             lower.containsAny("boarding", "gate ", "flight ", "departing", "landing in") ->
                 JourneyKind.FLIGHT
-            category == Notification.CATEGORY_NAVIGATION || lower.containsAny("turn left", "turn right", "head north", "head south", "head east", "head west", "eta ") ->
+            category == Notification.CATEGORY_NAVIGATION ||
+                lower.containsAny(
+                    "turn left", "turn right", "slight left", "slight right",
+                    "u-turn", "uturn", "roundabout", "head north", "head south",
+                    "head east", "head west", "continue on", "merge onto", "take exit",
+                    "arrived at destination", "eta "
+                ) ->
                 JourneyKind.NAVIGATION
-            hasProgressBar && (category == Notification.CATEGORY_PROGRESS || lower.containsAny("downloading", "uploading", "installing", "exporting", "syncing")) ->
+            hasProgressBar && (category == Notification.CATEGORY_PROGRESS || lower.containsAny("downloading", "uploading", "backup", "sending file", "installing", "exporting", "syncing")) ->
                 JourneyKind.DOWNLOAD
             hasProgressBar && isOngoing ->
                 JourneyKind.GENERIC
             else -> null
         } ?: return null
+
+        val navigationDirection = if (detectedKind == JourneyKind.NAVIGATION) {
+            parseNavigationDirection(lower)
+        } else {
+            null
+        }
+        val distanceLabel = if (detectedKind == JourneyKind.NAVIGATION) {
+            parseDistanceLabel("$title $text")
+        } else {
+            null
+        }
+        val isUpload = detectedKind == JourneyKind.DOWNLOAD &&
+            lower.containsAny("uploading", "upload ", "backup", "backing up", "sending file", "syncing")
 
         val ratio = if (progressMax > 0) {
             (progress.toFloat() / progressMax.toFloat()).coerceIn(0f, 1f)
@@ -155,6 +183,7 @@ object NotificationParser {
                 }
                 JourneyKind.RIDE -> if (lower.contains("arriving") || lower.contains("1 min")) 0.88f else 0.52f
                 JourneyKind.FLIGHT -> if (lower.contains("boarding")) 0.72f else if (lower.contains("landing")) 0.9f else 0.4f
+                JourneyKind.NAVIGATION -> if (navigationDirection == NavigationDirection.ARRIVE) 1f else 0.45f
                 else -> 0f
             }
         }
@@ -162,9 +191,12 @@ object NotificationParser {
         val etaMatcher = ETA_REGEX.matcher("$title $text")
         val etaLabel = when {
             etaMatcher.find() -> etaMatcher.group(1).orEmpty()
+            distanceLabel != null -> distanceLabel
             progressMax > 0 && !indeterminate -> "${(ratio * 100).toInt()}%"
             detectedKind == JourneyKind.DELIVERY && lower.contains("arriving") -> "Soon"
             detectedKind == JourneyKind.FLIGHT && lower.contains("boarding") -> "Boarding"
+            detectedKind == JourneyKind.DOWNLOAD && isUpload -> "Uploading"
+            detectedKind == JourneyKind.DOWNLOAD -> "Downloading"
             else -> detectedKind.label
         }
 
@@ -174,8 +206,30 @@ object NotificationParser {
             journeyKind = detectedKind,
             progress = ratio,
             isIndeterminate = isActuallyIndeterminate,
-            etaLabel = etaLabel
+            etaLabel = etaLabel,
+            navigationDirection = navigationDirection,
+            distanceLabel = distanceLabel,
+            isUpload = isUpload
         )
+    }
+
+    fun parseNavigationDirection(rawText: String): NavigationDirection {
+        val lower = rawText.lowercase()
+        return when {
+            lower.containsAny("u-turn", "uturn", "make a u") -> NavigationDirection.U_TURN
+            lower.containsAny("roundabout", "traffic circle") -> NavigationDirection.ROUNDABOUT
+            lower.containsAny("slight left", "keep left", "bear left") -> NavigationDirection.SLIGHT_LEFT
+            lower.containsAny("slight right", "keep right", "bear right") -> NavigationDirection.SLIGHT_RIGHT
+            lower.containsAny("turn left", "left onto", "left on ") -> NavigationDirection.LEFT
+            lower.containsAny("turn right", "right onto", "right on ") -> NavigationDirection.RIGHT
+            lower.containsAny("arrived", "destination is", "you have reached") -> NavigationDirection.ARRIVE
+            else -> NavigationDirection.STRAIGHT
+        }
+    }
+
+    fun parseDistanceLabel(rawText: String): String? {
+        val matcher = DISTANCE_REGEX.matcher(rawText)
+        return if (matcher.find()) matcher.group(1)?.trim() else null
     }
 
     private fun String.containsAny(vararg needles: String): Boolean {
@@ -292,7 +346,12 @@ class IslandNotificationListenerService : NotificationListenerService() {
 
         // Route live delivery/ride/flight/navigation/progress notifications to OriginOS LiveProgressActivity
         val live = parsed.liveProgress
-        if (live != null && prefs.enableLiveProgress) {
+        val allowLiveKind = live != null && when (live.journeyKind) {
+            JourneyKind.NAVIGATION -> prefs.enableNavigationPill
+            JourneyKind.DOWNLOAD -> prefs.enableDownloadProgress
+            else -> prefs.enableLiveProgress
+        }
+        if (live != null && allowLiveKind) {
             container.activityManager.upsertActivity(
                 activity = IslandActivity.LiveProgressActivity(
                     id = progressActivityIdFor(sbn.key),
@@ -306,6 +365,9 @@ class IslandNotificationListenerService : NotificationListenerService() {
                     packageName = sbn.packageName,
                     appIcon = iconBitmap,
                     contentIntent = notification.contentIntent,
+                    navigationDirection = live.navigationDirection,
+                    distanceLabel = live.distanceLabel,
+                    isUpload = live.isUpload,
                     priority = ActivityPriority.HIGH,
                     updatedAtMs = System.currentTimeMillis()
                 ),
@@ -319,6 +381,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
             return
         }
 
+        val resolvedOtp = if (prefs.enableOtpQuickCopy) parsed.otpCode else null
         val activity = IslandActivity.NotificationAlert(
             id = activityIdFor(sbn.key),
             notificationKey = sbn.key,
@@ -331,9 +394,25 @@ class IslandNotificationListenerService : NotificationListenerService() {
             contentIntent = notification.contentIntent,
             actions = parsed.actions,
             isClearable = sbn.isClearable,
-            otpCode = if (prefs.enableOtpQuickCopy) parsed.otpCode else null,
+            otpCode = resolvedOtp,
             priority = ActivityPriority.HIGH
         )
+
+        if (prefs.enableNotificationHistory) {
+            container.applicationScope.launch {
+                container.notificationHistoryRepository.record(
+                    NotificationHistoryEntry(
+                        id = "${sbn.key}_${sbn.postTime}",
+                        packageName = sbn.packageName,
+                        appName = appLabel,
+                        title = parsed.title,
+                        text = parsed.text,
+                        timestampMs = sbn.postTime,
+                        otpCode = resolvedOtp
+                    )
+                )
+            }
+        }
 
         val autoDismissMs = (prefs.autoHideDurationSec.coerceAtLeast(3) * 1000L) + 4000L
         container.activityManager.upsertActivity(

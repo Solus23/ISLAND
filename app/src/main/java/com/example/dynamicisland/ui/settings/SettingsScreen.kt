@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeveloperMode
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.dynamicisland.domain.model.DiagnosticsReport
+import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.PermissionSnapshot
 import com.example.dynamicisland.ui.components.GlassDashboardCard
@@ -90,6 +94,11 @@ fun SettingsScreen(
     onRunSelfHealBridges: () -> Unit,
     onCopyCommand: (String, String) -> Unit,
     onResetPreferences: () -> Unit,
+    installedApps: List<InstalledAppInfo> = emptyList(),
+    onOpenAutoHideApps: () -> Unit = {},
+    onToggleHiddenPackage: (String) -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
@@ -98,6 +107,7 @@ fun SettingsScreen(
     val combinedAdbCommand = remember(packageName) { AdbCommandHelper.buildCombinedShellCommand(packageName) }
     var showIndividualAdb by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showAutoHideDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -298,6 +308,21 @@ fun SettingsScreen(
                     onCheckedChange = { v -> onUpdatePrefs { it.copy(autoStartOnBoot = v) } },
                     testTag = "toggle_auto_start_boot"
                 )
+                NeumorphicPillButton(
+                    text = if (prefs.hiddenInPackages.isEmpty()) {
+                        stringResource(R.string.auto_hide_apps_btn)
+                    } else {
+                        "${stringResource(R.string.auto_hide_apps_btn)} • ${prefs.hiddenInPackages.size}"
+                    },
+                    icon = Icons.Rounded.Apps,
+                    onClick = {
+                        onOpenAutoHideApps()
+                        showAutoHideDialog = true
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_auto_hide_apps_btn")
+                )
 
                 NeumorphicInsetPanel(contentPadding = 12.dp, verticalSpacing = 4.dp) {
                     Text(
@@ -484,6 +509,45 @@ fun SettingsScreen(
             }
         }
 
+        // Backup & Restore Card
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = stringResource(R.string.backup_section_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = stringResource(R.string.backup_section_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.export_backup_btn),
+                        icon = Icons.Rounded.Upload,
+                        onClick = onExportBackup,
+                        emphasized = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("export_backup_btn")
+                    )
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.import_backup_btn),
+                        icon = Icons.Rounded.Download,
+                        onClick = onImportBackup,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("import_backup_btn")
+                    )
+                }
+            }
+        }
+
         // Diagnostics & Privacy Card
         item {
             GlassDashboardCard {
@@ -559,6 +623,17 @@ fun SettingsScreen(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showAutoHideDialog) {
+        AutoHideAppsDialog(
+            enabled = prefs.autoHideInAppsEnabled,
+            hiddenPackages = prefs.hiddenInPackages,
+            installedApps = installedApps,
+            onToggleEnabled = { v -> onUpdatePrefs { it.copy(autoHideInAppsEnabled = v) } },
+            onTogglePackage = onToggleHiddenPackage,
+            onDismiss = { showAutoHideDialog = false }
         )
     }
 }

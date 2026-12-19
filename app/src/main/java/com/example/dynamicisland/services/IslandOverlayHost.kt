@@ -52,6 +52,7 @@ import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
 import com.example.ui.theme.DynamicIslandTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -78,6 +79,8 @@ class IslandOverlayHost(
     private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var stateObserverJob: Job? = null
+    private var collapseShrinkJob: Job? = null
+    private var lastWasWide: Boolean = false
 
     private var crossWindowBlurEnabled: Boolean = false
     private var blurEnabledListener: Consumer<Boolean>? = null
@@ -193,6 +196,7 @@ class IslandOverlayHost(
                 val isLocked by isDeviceLockedFlow.collectAsStateWithLifecycle()
                 val isLandscape by isLandscapeFlow.collectAsStateWithLifecycle()
                 val accessibilityActive by IslandAccessibilityService.isRunning.collectAsStateWithLifecycle()
+                val foregroundPkg by IslandAccessibilityService.foregroundPackage.collectAsStateWithLifecycle()
                 val callbacks = remember { createInteractionCallbacks() }
                 val isSystemDark = isSystemInDarkTheme()
 
@@ -200,7 +204,11 @@ class IslandOverlayHost(
                 val hideForLock = isLocked && !currentPrefs.showOnLockScreen
                 val hideForLandscape = isLandscape && currentPrefs.hideInLandscape && !isDragMode
                 val hideForIdle = currentPrefs.hideWhenIdle && uiState.primaryActivity == null && !isDragMode
-                val suppressCompletely = hideForLock || hideForLandscape || hideForIdle
+                val hideForApp = currentPrefs.autoHideInAppsEnabled &&
+                    foregroundPkg != null &&
+                    currentPrefs.hiddenInPackages.contains(foregroundPkg) &&
+                    !isDragMode
+                val suppressCompletely = hideForLock || hideForLandscape || hideForIdle || hideForApp
                 val redactSensitive = isLocked && currentPrefs.showOnLockScreen && currentPrefs.hideSensitiveOnLockScreen
 
                 DynamicIslandTheme {
@@ -262,6 +270,9 @@ class IslandOverlayHost(
     fun detachSafely() {
         stateObserverJob?.cancel()
         stateObserverJob = null
+        collapseShrinkJob?.cancel()
+        collapseShrinkJob = null
+        lastWasWide = false
         isReplyFocusedFlow.value = false
         container.activityManager.setAutoCollapsePaused(false)
         unregisterSystemObservers()
@@ -332,25 +343,45 @@ class IslandOverlayHost(
     private fun observeLayoutChanges() {
         stateObserverJob?.cancel()
         stateObserverJob = scope.launch {
+            val deviceStateFlow = combine(
+                isReplyFocusedFlow,
+                isDeviceLockedFlow,
+                isLandscapeFlow,
+                IslandAccessibilityService.foregroundPackage
+            ) { replyFocused, locked, landscape, fgPkg ->
+                DeviceSnapshot(replyFocused, locked, landscape, fgPkg)
+            }
             combine(
                 container.preferencesState,
                 container.activityManager.uiState,
-                isReplyFocusedFlow,
-                isDeviceLockedFlow,
-                isLandscapeFlow
-            ) { prefs, state, replyFocused, locked, landscape ->
-                LayoutSnapshot(prefs, state.displayState, state.primaryActivity != null, state.isDragTargetActive, replyFocused, locked, landscape)
+                deviceStateFlow
+            ) { prefs, state, dev ->
+                LayoutSnapshot(
+                    prefs = prefs,
+                    displayState = state.displayState,
+                    hasActivity = state.primaryActivity != null,
+                    isDragTargetActive = state.isDragTargetActive,
+                    replyFocused = dev.replyFocused,
+                    isLocked = dev.isLocked,
+                    isLandscape = dev.isLandscape,
+                    foregroundPackage = dev.foregroundPackage
+                )
             }.collect { snap ->
                 val isDragMode = snap.isDragTargetActive && snap.prefs.enableSmartDrop
                 val isExpanded = snap.displayState == IslandDisplayState.EXPANDED && snap.hasActivity
                 val hideForLock = snap.isLocked && !snap.prefs.showOnLockScreen
                 val hideForLandscape = snap.isLandscape && snap.prefs.hideInLandscape && !isDragMode
                 val hideForIdle = snap.prefs.hideWhenIdle && !snap.hasActivity && !isDragMode
-                val suppress = hideForLock || hideForLandscape || hideForIdle
-                updateWindowLayoutParams(
+                val hideForApp = snap.prefs.autoHideInAppsEnabled &&
+                    snap.foregroundPackage != null &&
+                    snap.prefs.hiddenInPackages.contains(snap.foregroundPackage) &&
+                    !isDragMode
+                val suppress = hideForLock || hideForLandscape || hideForIdle || hideForApp
+                val wantWide = !suppress && (isExpanded || isDragMode)
+                applyWidthTransition(
                     prefs = snap.prefs,
-                    useWide = !suppress && (isExpanded || isDragMode),
-                    isExpanded = !suppress && (isExpanded || isDragMode),
+                    wantWide = wantWide,
+                    isExpanded = wantWide,
                     isReplyFocused = !suppress && snap.replyFocused && isExpanded,
                     isTouchPassthrough = suppress
                 )
@@ -361,18 +392,61 @@ class IslandOverlayHost(
     private fun refreshLayoutParams() {
         val prefs = container.currentPreferences
         val state = container.activityManager.uiState.value
+        val fgPkg = IslandAccessibilityService.foregroundPackage.value
         val isDragMode = state.isDragTargetActive && prefs.enableSmartDrop
         val isExpanded = state.displayState == IslandDisplayState.EXPANDED && state.primaryActivity != null
+        val hideForApp = prefs.autoHideInAppsEnabled &&
+            fgPkg != null &&
+            prefs.hiddenInPackages.contains(fgPkg) &&
+            !isDragMode
         val suppress = (isDeviceLockedFlow.value && !prefs.showOnLockScreen) ||
             (isLandscapeFlow.value && prefs.hideInLandscape && !isDragMode) ||
-            (prefs.hideWhenIdle && state.primaryActivity == null && !isDragMode)
-        updateWindowLayoutParams(
+            (prefs.hideWhenIdle && state.primaryActivity == null && !isDragMode) ||
+            hideForApp
+        val wantWide = !suppress && (isExpanded || isDragMode)
+        applyWidthTransition(
             prefs = prefs,
-            useWide = !suppress && (isExpanded || isDragMode),
-            isExpanded = !suppress && (isExpanded || isDragMode),
+            wantWide = wantWide,
+            isExpanded = wantWide,
             isReplyFocused = !suppress && isReplyFocusedFlow.value && isExpanded,
             isTouchPassthrough = suppress
         )
+    }
+
+    private fun applyWidthTransition(
+        prefs: IslandPreferences,
+        wantWide: Boolean,
+        isExpanded: Boolean,
+        isReplyFocused: Boolean,
+        isTouchPassthrough: Boolean
+    ) {
+        if (wantWide) {
+            collapseShrinkJob?.cancel()
+            collapseShrinkJob = null
+            lastWasWide = true
+            updateWindowLayoutParams(prefs, true, isExpanded, isReplyFocused, isTouchPassthrough)
+        } else if (lastWasWide && !isTouchPassthrough) {
+            // Keep window MATCH_PARENT briefly so the collapse spring finishes without horizontal clipping.
+            updateWindowLayoutParams(prefs, true, false, false, false)
+            collapseShrinkJob?.cancel()
+            val delayMs = if (prefs.reducedMotion) 120L else (320f / prefs.animationSpeed.coerceIn(0.6f, 1.6f)).toLong()
+            collapseShrinkJob = scope.launch {
+                delay(delayMs)
+                lastWasWide = false
+                updateWindowLayoutParams(
+                    prefs = container.currentPreferences,
+                    useWide = false,
+                    isExpanded = false,
+                    isReplyFocused = false,
+                    isTouchPassthrough = false
+                )
+            }
+        } else {
+            collapseShrinkJob?.cancel()
+            collapseShrinkJob = null
+            lastWasWide = false
+            updateWindowLayoutParams(prefs, false, false, false, isTouchPassthrough)
+        }
     }
 
     private fun createLayoutParams(
@@ -560,6 +634,13 @@ class IslandOverlayHost(
         }
     }
 
+    private data class DeviceSnapshot(
+        val replyFocused: Boolean,
+        val isLocked: Boolean,
+        val isLandscape: Boolean,
+        val foregroundPackage: String?
+    )
+
     private data class LayoutSnapshot(
         val prefs: IslandPreferences,
         val displayState: IslandDisplayState,
@@ -567,7 +648,8 @@ class IslandOverlayHost(
         val isDragTargetActive: Boolean,
         val replyFocused: Boolean,
         val isLocked: Boolean,
-        val isLandscape: Boolean
+        val isLandscape: Boolean,
+        val foregroundPackage: String?
     )
 
     private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {

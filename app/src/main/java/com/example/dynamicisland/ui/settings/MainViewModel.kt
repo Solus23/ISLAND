@@ -1,11 +1,13 @@
 package com.example.dynamicisland.ui.settings
 
 import android.app.PendingIntent
+import android.net.Uri
 import android.view.DisplayCutout
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.dynamicisland.core.AppContainer
+import com.example.dynamicisland.data.PreferencesBackupManager
 import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.DiagnosticsReport
 import com.example.dynamicisland.domain.model.InstalledAppInfo
@@ -14,8 +16,10 @@ import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandUiState
 import com.example.dynamicisland.domain.model.JourneyKind
 import com.example.dynamicisland.domain.model.NotificationActionItem
+import com.example.dynamicisland.domain.model.NotificationHistoryEntry
 import com.example.dynamicisland.domain.model.PermissionSnapshot
 import com.example.dynamicisland.domain.model.PinnedDropItem
+import com.example.dynamicisland.domain.model.StyleProfile
 import com.example.dynamicisland.engine.SmartActionOption
 import com.example.dynamicisland.engine.SmartActionType
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
@@ -52,6 +56,8 @@ class MainViewModel(
     val lastOverlayError: StateFlow<String?> = container.lastOverlayError
     val notificationListenerConnected: StateFlow<Boolean> = IslandNotificationListenerService.isConnected
     val accessibilityRunning: StateFlow<Boolean> = IslandAccessibilityService.isRunning
+    val notificationHistory: StateFlow<List<NotificationHistoryEntry>> =
+        container.notificationHistoryRepository.history
 
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
@@ -195,6 +201,71 @@ class MainViewModel(
             container.restoreSystemHeadsUpIfModified()
             container.preferencesRepository.resetPreferences()
             _statusBannerMessage.value = "Preferences reset to defaults."
+        }
+    }
+
+    fun applyStyleProfile(profile: StyleProfile) {
+        updatePreferences { profile.applyTo(it) }
+        _statusBannerMessage.value = "Applied ${profile.label} style profile."
+    }
+
+    fun toggleHiddenPackage(targetPackage: String) {
+        updatePreferences { prefs ->
+            val nextSet = prefs.hiddenInPackages.toMutableSet()
+            if (nextSet.contains(targetPackage)) nextSet.remove(targetPackage) else nextSet.add(targetPackage)
+            prefs.copy(autoHideInAppsEnabled = true, hiddenInPackages = nextSet)
+        }
+    }
+
+    fun removeHistoryEntry(id: String) {
+        viewModelScope.launch {
+            container.notificationHistoryRepository.remove(id)
+        }
+    }
+
+    fun clearNotificationHistory() {
+        viewModelScope.launch {
+            container.notificationHistoryRepository.clearAll()
+            _statusBannerMessage.value = "Notification history cleared."
+        }
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val json = PreferencesBackupManager.exportToJson(container.currentPreferences)
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    container.appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Unable to open destination file.")
+                }
+            }
+            _statusBannerMessage.value = if (result.isSuccess) {
+                "Settings backup exported."
+            } else {
+                "Backup failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+            }
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching {
+                    container.appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error("Unable to read backup file.")
+                }.mapCatching { raw ->
+                    PreferencesBackupManager.importFromJson(raw, container.currentPreferences).getOrThrow()
+                }
+            }
+            parsed.onSuccess { restored ->
+                container.preferencesRepository.updatePreferences { restored }
+                _statusBannerMessage.value = "Settings backup restored."
+            }.onFailure { err ->
+                _statusBannerMessage.value = "Import failed: ${err.message ?: "invalid backup"}"
+            }
         }
     }
 

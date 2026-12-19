@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.view.DisplayCutout
 import com.example.dynamicisland.data.DataStorePreferencesRepository
+import com.example.dynamicisland.data.NotificationHistoryRepository
 import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
@@ -17,6 +18,7 @@ import com.example.dynamicisland.integrations.CallIntegration
 import com.example.dynamicisland.integrations.ClipboardAndDropIntegration
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.integrations.MediaIntegration
+import com.example.dynamicisland.integrations.PrivacyIndicatorIntegration
 import com.example.dynamicisland.integrations.RingerAndFlashlightIntegration
 import com.example.dynamicisland.integrations.TimerIntegration
 import com.example.dynamicisland.integrations.VolumeIntegration
@@ -41,6 +43,7 @@ class AppContainer(val appContext: Context) {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val preferencesRepository: PreferencesRepository = DataStorePreferencesRepository(appContext)
+    val notificationHistoryRepository = NotificationHistoryRepository(appContext, applicationScope)
     val permissionManager = PermissionManager(appContext)
     val stateEngine = ActivityStateEngine()
     val activityManager = IslandActivityManager(stateEngine = stateEngine, scope = applicationScope)
@@ -53,6 +56,7 @@ class AppContainer(val appContext: Context) {
     val callIntegration = CallIntegration(appContext, activityManager, applicationScope)
     val clipboardAndDropIntegration = ClipboardAndDropIntegration(appContext, activityManager)
     val ringerAndFlashlightIntegration = RingerAndFlashlightIntegration(appContext, activityManager)
+    val privacyIndicatorIntegration = PrivacyIndicatorIntegration(appContext, activityManager)
     val testNotificationHelper = TestNotificationHelper(appContext)
 
     private val _preferencesState = MutableStateFlow(IslandPreferences())
@@ -99,6 +103,7 @@ class AppContainer(val appContext: Context) {
             callIntegration.start()
         }
         clipboardAndDropIntegration.start()
+        privacyIndicatorIntegration.start()
     }
 
     fun stopCoreIntegrations() {
@@ -109,6 +114,7 @@ class AppContainer(val appContext: Context) {
         callIntegration.stop()
         clipboardAndDropIntegration.stop()
         ringerAndFlashlightIntegration.stop()
+        privacyIndicatorIntegration.stop()
         timerIntegration.stopAll()
     }
 
@@ -279,7 +285,8 @@ class AppContainer(val appContext: Context) {
     private fun applyPreferencesToIntegrations(prefs: IslandPreferences) {
         batteryIntegration.updatePreferences(
             chargingEnabled = prefs.enableCharging,
-            batteryAlertsEnabled = prefs.enableBatteryAlerts
+            batteryAlertsEnabled = prefs.enableBatteryAlerts,
+            telemetryEnabled = prefs.enableChargingTelemetry
         )
         bluetoothIntegration.setEnabled(prefs.enableBluetooth)
         volumeIntegration.setEnabled(prefs.enableVolume)
@@ -294,10 +301,11 @@ class AppContainer(val appContext: Context) {
         mediaIntegration.setEnabled(prefs.enableMedia)
         callIntegration.setEnabled(prefs.enableCalls)
         clipboardAndDropIntegration.setEnabled(prefs.enableSmartDrop)
+        privacyIndicatorIntegration.setEnabled(prefs.enablePrivacyDots)
         if (!prefs.enableNotifications) {
             activityManager.removeByType(ActivityType.NOTIFICATION)
         }
-        if (!prefs.enableLiveProgress) {
+        if (!prefs.enableLiveProgress && !prefs.enableNavigationPill && !prefs.enableDownloadProgress) {
             activityManager.removeByType(ActivityType.LIVE_PROGRESS)
         }
     }

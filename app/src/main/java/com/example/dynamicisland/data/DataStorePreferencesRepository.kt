@@ -55,6 +55,7 @@ class DataStorePreferencesRepository(
         val ENABLE_MEDIA = booleanPreferencesKey("enable_media")
         val ENABLE_CHARGING = booleanPreferencesKey("enable_charging")
         val ENABLE_BATTERY_ALERTS = booleanPreferencesKey("enable_battery_alerts")
+        val ENABLE_CHARGING_TELEMETRY = booleanPreferencesKey("enable_charging_telemetry")
         val ENABLE_BLUETOOTH = booleanPreferencesKey("enable_bluetooth")
         val ENABLE_VOLUME = booleanPreferencesKey("enable_volume")
         val ENABLE_TIMER = booleanPreferencesKey("enable_timer")
@@ -62,9 +63,13 @@ class DataStorePreferencesRepository(
         val ENABLE_CALLS = booleanPreferencesKey("enable_calls")
         val ENABLE_RINGER_MODE = booleanPreferencesKey("enable_ringer_mode")
         val ENABLE_FLASHLIGHT = booleanPreferencesKey("enable_flashlight")
+        val ENABLE_PRIVACY_DOTS = booleanPreferencesKey("enable_privacy_dots")
+        val ENABLE_NOTIFICATION_HISTORY = booleanPreferencesKey("enable_notification_history")
 
         val ENABLE_SMART_DROP = booleanPreferencesKey("enable_smart_drop")
         val ENABLE_LIVE_PROGRESS = booleanPreferencesKey("enable_live_progress")
+        val ENABLE_NAVIGATION_PILL = booleanPreferencesKey("enable_navigation_pill")
+        val ENABLE_DOWNLOAD_PROGRESS = booleanPreferencesKey("enable_download_progress")
         val ENABLE_OTP_QUICK_COPY = booleanPreferencesKey("enable_otp_quick_copy")
 
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
@@ -72,6 +77,8 @@ class DataStorePreferencesRepository(
         val HIDE_IN_LANDSCAPE = booleanPreferencesKey("hide_in_landscape")
         val SHOW_ON_LOCK_SCREEN = booleanPreferencesKey("show_on_lock_screen")
         val HIDE_SENSITIVE_LOCK_SCREEN = booleanPreferencesKey("hide_sensitive_lock_screen")
+        val AUTO_HIDE_IN_APPS_ENABLED = booleanPreferencesKey("auto_hide_in_apps_enabled")
+        val HIDDEN_IN_PACKAGES = stringSetPreferencesKey("hidden_in_packages")
         val PREFER_ACCESSIBILITY_OVERLAY = booleanPreferencesKey("prefer_accessibility_overlay")
         val SUPPRESS_SYSTEM_HEADS_UP = booleanPreferencesKey("suppress_system_heads_up")
 
@@ -116,6 +123,7 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.ENABLE_MEDIA] = updated.enableMedia
             mutablePrefs[Keys.ENABLE_CHARGING] = updated.enableCharging
             mutablePrefs[Keys.ENABLE_BATTERY_ALERTS] = updated.enableBatteryAlerts
+            mutablePrefs[Keys.ENABLE_CHARGING_TELEMETRY] = updated.enableChargingTelemetry
             mutablePrefs[Keys.ENABLE_BLUETOOTH] = updated.enableBluetooth
             mutablePrefs[Keys.ENABLE_VOLUME] = updated.enableVolume
             mutablePrefs[Keys.ENABLE_TIMER] = updated.enableTimer
@@ -123,14 +131,20 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.ENABLE_CALLS] = updated.enableCalls
             mutablePrefs[Keys.ENABLE_RINGER_MODE] = updated.enableRingerMode
             mutablePrefs[Keys.ENABLE_FLASHLIGHT] = updated.enableFlashlight
+            mutablePrefs[Keys.ENABLE_PRIVACY_DOTS] = updated.enablePrivacyDots
+            mutablePrefs[Keys.ENABLE_NOTIFICATION_HISTORY] = updated.enableNotificationHistory
             mutablePrefs[Keys.ENABLE_SMART_DROP] = updated.enableSmartDrop
             mutablePrefs[Keys.ENABLE_LIVE_PROGRESS] = updated.enableLiveProgress
+            mutablePrefs[Keys.ENABLE_NAVIGATION_PILL] = updated.enableNavigationPill
+            mutablePrefs[Keys.ENABLE_DOWNLOAD_PROGRESS] = updated.enableDownloadProgress
             mutablePrefs[Keys.ENABLE_OTP_QUICK_COPY] = updated.enableOtpQuickCopy
             mutablePrefs[Keys.APP_THEME_MODE] = updated.appThemeMode.name
             mutablePrefs[Keys.HIDE_WHEN_IDLE] = updated.hideWhenIdle
             mutablePrefs[Keys.HIDE_IN_LANDSCAPE] = updated.hideInLandscape
             mutablePrefs[Keys.SHOW_ON_LOCK_SCREEN] = updated.showOnLockScreen
             mutablePrefs[Keys.HIDE_SENSITIVE_LOCK_SCREEN] = updated.hideSensitiveOnLockScreen
+            mutablePrefs[Keys.AUTO_HIDE_IN_APPS_ENABLED] = updated.autoHideInAppsEnabled
+            mutablePrefs[Keys.HIDDEN_IN_PACKAGES] = updated.hiddenInPackages
             mutablePrefs[Keys.PREFER_ACCESSIBILITY_OVERLAY] = updated.preferAccessibilityOverlay
             mutablePrefs[Keys.SUPPRESS_SYSTEM_HEADS_UP] = updated.suppressSystemHeadsUp
             mutablePrefs[Keys.FILTER_ALL_APPS] = updated.filterAllApps
@@ -178,6 +192,7 @@ class DataStorePreferencesRepository(
             enableMedia = prefs[Keys.ENABLE_MEDIA] ?: true,
             enableCharging = prefs[Keys.ENABLE_CHARGING] ?: true,
             enableBatteryAlerts = prefs[Keys.ENABLE_BATTERY_ALERTS] ?: true,
+            enableChargingTelemetry = prefs[Keys.ENABLE_CHARGING_TELEMETRY] ?: true,
             enableBluetooth = prefs[Keys.ENABLE_BLUETOOTH] ?: true,
             enableVolume = prefs[Keys.ENABLE_VOLUME] ?: true,
             enableTimer = prefs[Keys.ENABLE_TIMER] ?: true,
@@ -185,8 +200,12 @@ class DataStorePreferencesRepository(
             enableCalls = prefs[Keys.ENABLE_CALLS] ?: false,
             enableRingerMode = prefs[Keys.ENABLE_RINGER_MODE] ?: true,
             enableFlashlight = prefs[Keys.ENABLE_FLASHLIGHT] ?: true,
+            enablePrivacyDots = prefs[Keys.ENABLE_PRIVACY_DOTS] ?: true,
+            enableNotificationHistory = prefs[Keys.ENABLE_NOTIFICATION_HISTORY] ?: true,
             enableSmartDrop = prefs[Keys.ENABLE_SMART_DROP] ?: true,
             enableLiveProgress = prefs[Keys.ENABLE_LIVE_PROGRESS] ?: true,
+            enableNavigationPill = prefs[Keys.ENABLE_NAVIGATION_PILL] ?: true,
+            enableDownloadProgress = prefs[Keys.ENABLE_DOWNLOAD_PROGRESS] ?: true,
             enableOtpQuickCopy = prefs[Keys.ENABLE_OTP_QUICK_COPY] ?: true,
             appThemeMode = prefs[Keys.APP_THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
                 ?: AppThemeMode.LIGHT,
@@ -194,6 +213,8 @@ class DataStorePreferencesRepository(
             hideInLandscape = prefs[Keys.HIDE_IN_LANDSCAPE] ?: true,
             showOnLockScreen = prefs[Keys.SHOW_ON_LOCK_SCREEN] ?: true,
             hideSensitiveOnLockScreen = prefs[Keys.HIDE_SENSITIVE_LOCK_SCREEN] ?: true,
+            autoHideInAppsEnabled = prefs[Keys.AUTO_HIDE_IN_APPS_ENABLED] ?: true,
+            hiddenInPackages = prefs[Keys.HIDDEN_IN_PACKAGES] ?: emptySet(),
             preferAccessibilityOverlay = prefs[Keys.PREFER_ACCESSIBILITY_OVERLAY] ?: true,
             suppressSystemHeadsUp = prefs[Keys.SUPPRESS_SYSTEM_HEADS_UP] ?: false,
             filterAllApps = prefs[Keys.FILTER_ALL_APPS] ?: true,

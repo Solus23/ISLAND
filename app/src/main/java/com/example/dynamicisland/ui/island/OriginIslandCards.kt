@@ -265,23 +265,48 @@ fun ExpandedLiveProgressCard(
             .testTag("expanded_live_progress_card"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val subtitleKind = when {
+            live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.DOWNLOAD && live.isUpload -> "Upload"
+            live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.DOWNLOAD -> "Download"
+            live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.NAVIGATION && live.navigationDirection != null ->
+                live.navigationDirection.label
+            else -> live.journeyKind.label
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            BitmapOrIconBadge(
-                bitmap = live.appIcon,
-                fallbackIcon = iconForActivity(live),
-                tint = accent,
-                contentDescription = live.appName,
-                sizeDp = 42,
-                roundedSquare = true
-            )
+            if (live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.NAVIGATION && live.navigationDirection != null) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = navigationIconFor(live.navigationDirection),
+                        contentDescription = live.navigationDirection.label,
+                        tint = accent,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            } else {
+                BitmapOrIconBadge(
+                    bitmap = live.appIcon,
+                    fallbackIcon = iconForActivity(live),
+                    tint = accent,
+                    contentDescription = live.appName,
+                    sizeDp = 42,
+                    roundedSquare = true
+                )
+            }
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${live.appName} • ${live.journeyKind.label}",
+                    text = "${live.appName} • $subtitleKind",
                     color = accent,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
@@ -304,6 +329,9 @@ fun ExpandedLiveProgressCard(
             }
 
             Column(horizontalAlignment = Alignment.End) {
+                val badgeText = live.distanceLabel?.takeIf {
+                    live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.NAVIGATION
+                } ?: live.etaLabel
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
@@ -311,7 +339,7 @@ fun ExpandedLiveProgressCard(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = live.etaLabel,
+                        text = badgeText,
                         color = accent,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
@@ -328,61 +356,102 @@ fun ExpandedLiveProgressCard(
             }
         }
 
-        // OriginOS-style route track with moving marker dot & dashed remaining path
-        val markerFraction = if (live.isIndeterminate) 0.5f else animatedProgress
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(26.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(26.dp)) {
-                val cy = size.height / 2f
-                val pad = 12.dp.toPx()
-                val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
-                val endX = pad + usableW
-                val currentX = pad + usableW * markerFraction
+        if (live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.DOWNLOAD) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (live.isIndeterminate) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = accent,
+                        trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
+                    )
+                } else {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = accent,
+                        trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (live.isUpload) "Uploading…" else "Downloading…",
+                        color = tokens.secondaryTextColor,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        text = if (live.isIndeterminate) "In progress" else "${(animatedProgress * 100).toInt()}%",
+                        color = accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        } else {
+            // OriginOS-style route track with moving marker dot & dashed remaining path
+            val markerFraction = if (live.isIndeterminate) 0.5f else animatedProgress
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxWidth().height(26.dp)) {
+                    val cy = size.height / 2f
+                    val pad = 12.dp.toPx()
+                    val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
+                    val endX = pad + usableW
+                    val currentX = pad + usableW * markerFraction
 
-                // Remaining dashed path
-                drawLine(
-                    color = tokens.primaryTextColor.copy(alpha = 0.22f),
-                    start = Offset(currentX, cy),
-                    end = Offset(endX, cy),
-                    strokeWidth = 3.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-                )
-                // Completed glowing solid path
-                drawLine(
-                    color = accent,
-                    start = Offset(pad, cy),
-                    end = Offset(currentX, cy),
-                    strokeWidth = 4.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-                // Origin dot
-                drawCircle(
-                    color = accent,
-                    radius = 4.dp.toPx(),
-                    center = Offset(pad, cy)
-                )
-                // Destination dot
-                drawCircle(
-                    color = tokens.primaryTextColor.copy(alpha = 0.35f),
-                    radius = 4.dp.toPx(),
-                    center = Offset(endX, cy)
-                )
-                // Moving glowing capsule halo
-                drawCircle(
-                    color = accent.copy(alpha = 0.30f),
-                    radius = 11.dp.toPx(),
-                    center = Offset(currentX, cy)
-                )
-                drawCircle(
-                    color = accent,
-                    radius = 6.dp.toPx(),
-                    center = Offset(currentX, cy)
-                )
+                    // Remaining dashed path
+                    drawLine(
+                        color = tokens.primaryTextColor.copy(alpha = 0.22f),
+                        start = Offset(currentX, cy),
+                        end = Offset(endX, cy),
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                    )
+                    // Completed glowing solid path
+                    drawLine(
+                        color = accent,
+                        start = Offset(pad, cy),
+                        end = Offset(currentX, cy),
+                        strokeWidth = 4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    // Origin dot
+                    drawCircle(
+                        color = accent,
+                        radius = 4.dp.toPx(),
+                        center = Offset(pad, cy)
+                    )
+                    // Destination dot
+                    drawCircle(
+                        color = tokens.primaryTextColor.copy(alpha = 0.35f),
+                        radius = 4.dp.toPx(),
+                        center = Offset(endX, cy)
+                    )
+                    // Moving glowing capsule halo
+                    drawCircle(
+                        color = accent.copy(alpha = 0.30f),
+                        radius = 11.dp.toPx(),
+                        center = Offset(currentX, cy)
+                    )
+                    drawCircle(
+                        color = accent,
+                        radius = 6.dp.toPx(),
+                        center = Offset(currentX, cy)
+                    )
+                }
             }
         }
     }

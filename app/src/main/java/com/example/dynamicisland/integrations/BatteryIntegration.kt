@@ -9,14 +9,25 @@ import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.usecase.IslandActivityManager
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+data class BatteryTelemetry(
+    val chargingWatts: Float? = null,
+    val currentMa: Int? = null,
+    val voltageVolts: Float? = null,
+    val temperatureC: Float? = null
+)
 
 class BatteryIntegration(
     private val context: Context,
     private val activityManager: IslandActivityManager
 ) {
+    private val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
     private var registered = false
     private var enableCharging: Boolean = true
     private var enableBatteryAlerts: Boolean = true
+    private var enableTelemetry: Boolean = true
     private var lastChargingState: Boolean? = null
     private var lastLowNotified: Boolean = false
     private var lastFullNotified: Boolean = false
@@ -56,9 +67,14 @@ class BatteryIntegration(
         activityManager.removeByType(ActivityType.BATTERY)
     }
 
-    fun updatePreferences(chargingEnabled: Boolean, batteryAlertsEnabled: Boolean) {
+    fun updatePreferences(
+        chargingEnabled: Boolean,
+        batteryAlertsEnabled: Boolean,
+        telemetryEnabled: Boolean = true
+    ) {
         enableCharging = chargingEnabled
         enableBatteryAlerts = batteryAlertsEnabled
+        enableTelemetry = telemetryEnabled
         if (!chargingEnabled && !batteryAlertsEnabled) {
             activityManager.removeByType(ActivityType.BATTERY)
         }
@@ -68,7 +84,8 @@ class BatteryIntegration(
         percentage: Int,
         isCharging: Boolean,
         isFull: Boolean,
-        pluggedType: Int
+        pluggedType: Int,
+        telemetry: BatteryTelemetry = BatteryTelemetry()
     ) {
         val isLow = percentage in 1..20 && !isCharging
         val sourceLabel = when (pluggedType) {
@@ -78,6 +95,7 @@ class BatteryIntegration(
             else -> if (isCharging) "Charging" else "Battery"
         }
 
+        val resolvedTelemetry = if (enableTelemetry) telemetry else BatteryTelemetry()
         val chargingTransition = lastChargingState != null && lastChargingState != isCharging
         lastChargingState = isCharging
 
@@ -90,9 +108,13 @@ class BatteryIntegration(
                     isCharging = true,
                     isFull = isFull,
                     isLow = false,
-                    sourceLabel = sourceLabel
+                    sourceLabel = sourceLabel,
+                    chargingWatts = resolvedTelemetry.chargingWatts,
+                    currentMa = resolvedTelemetry.currentMa,
+                    voltageVolts = resolvedTelemetry.voltageVolts,
+                    temperatureC = resolvedTelemetry.temperatureC
                 ).copy(priority = priority),
-                autoDismissAfterMs = if (chargingTransition) 4500L else 6000L
+                autoDismissAfterMs = if (chargingTransition) 5000L else 6000L
             )
             return
         }
@@ -111,6 +133,10 @@ class BatteryIntegration(
                     isFull = true,
                     isLow = false,
                     sourceLabel = "Fully Charged",
+                    chargingWatts = resolvedTelemetry.chargingWatts,
+                    currentMa = resolvedTelemetry.currentMa,
+                    voltageVolts = resolvedTelemetry.voltageVolts,
+                    temperatureC = resolvedTelemetry.temperatureC,
                     priority = ActivityPriority.MEDIUM
                 ),
                 autoDismissAfterMs = 5000L
@@ -127,6 +153,8 @@ class BatteryIntegration(
                     isFull = false,
                     isLow = true,
                     sourceLabel = "Low Battery",
+                    voltageVolts = resolvedTelemetry.voltageVolts,
+                    temperatureC = resolvedTelemetry.temperatureC,
                     priority = ActivityPriority.HIGH
                 ),
                 autoDismissAfterMs = 6000L
@@ -145,11 +173,69 @@ class BatteryIntegration(
             status == BatteryManager.BATTERY_STATUS_FULL ||
             plugged != 0
         val isFull = status == BatteryManager.BATTERY_STATUS_FULL || (percentage >= 100 && isCharging)
+
+        val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+        val tempTenthsC = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        val rawCurrent = runCatching {
+            batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        }.getOrNull() ?: Int.MIN_VALUE
+
+        val telemetry = computeChargingTelemetry(
+            rawCurrentNow = rawCurrent,
+            voltageMv = voltageMv,
+            tempTenthsC = tempTenthsC,
+            isCharging = isCharging
+        )
+
         evaluateBatteryUpdate(
             percentage = percentage,
             isCharging = isCharging,
             isFull = isFull,
-            pluggedType = plugged
+            pluggedType = plugged,
+            telemetry = telemetry
         )
+    }
+
+    companion object {
+        /**
+         * Computes real battery telemetry strictly from OS-reported values.
+         * Normalizes OEM quirks where CURRENT_NOW is reported in µA vs mA, and omits
+         * wattage whenever the hardware reports zero or unsupported sentinel values.
+         */
+        fun computeChargingTelemetry(
+            rawCurrentNow: Int,
+            voltageMv: Int,
+            tempTenthsC: Int,
+            isCharging: Boolean
+        ): BatteryTelemetry {
+            val volts = if (voltageMv in 2500..25_000) voltageMv / 1000f else null
+            val tempC = if (tempTenthsC in -100..900) tempTenthsC / 10f else null
+
+            val validCurrent = rawCurrentNow != Int.MIN_VALUE &&
+                rawCurrentNow != Int.MAX_VALUE &&
+                rawCurrentNow != 0
+            val absRaw = if (validCurrent) abs(rawCurrentNow.toLong()) else 0L
+            // Values >= 10,000 are microamps (standard Android API); smaller values are OEM mA
+            val currentMa = if (validCurrent && absRaw < 25_000_000L) {
+                val ma = if (absRaw >= 10_000L) (absRaw / 1000.0).roundToInt() else absRaw.toInt()
+                ma.takeIf { it in 10..25_000 }
+            } else {
+                null
+            }
+
+            val watts = if (isCharging && currentMa != null && volts != null) {
+                val computed = (currentMa / 1000f) * volts
+                if (computed in 0.2f..240f) computed else null
+            } else {
+                null
+            }
+
+            return BatteryTelemetry(
+                chargingWatts = watts,
+                currentMa = if (isCharging) currentMa else null,
+                voltageVolts = volts,
+                temperatureC = tempC
+            )
+        }
     }
 }

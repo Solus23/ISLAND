@@ -2,6 +2,7 @@ package com.example.dynamicisland.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
@@ -31,7 +34,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,9 +55,11 @@ import com.example.dynamicisland.domain.model.AccentPreset
 import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.GlassClarity
 import com.example.dynamicisland.domain.model.GlassTone
+import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.IslandUiState
+import com.example.dynamicisland.domain.model.StyleProfile
 import com.example.dynamicisland.ui.components.GlassDashboardCard
 import com.example.dynamicisland.ui.components.NeumorphicInsetPanel
 import com.example.dynamicisland.ui.components.NeumorphicPillButton
@@ -74,6 +82,10 @@ fun AppearanceScreen(
     uiState: IslandUiState,
     cutoutSummary: String,
     callbacks: IslandInteractionCallbacks,
+    installedApps: List<InstalledAppInfo> = emptyList(),
+    onApplyStyleProfile: (StyleProfile) -> Unit = {},
+    onOpenAutoHideApps: () -> Unit = {},
+    onToggleHiddenPackage: (String) -> Unit = {},
     onUpdatePrefs: ((IslandPreferences) -> IslandPreferences) -> Unit,
     onAutoAlignCutout: () -> Unit,
     onTapToggleExpand: () -> Unit,
@@ -84,6 +96,7 @@ fun AppearanceScreen(
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
+    var showAutoHideDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -149,6 +162,34 @@ fun AppearanceScreen(
                     fontWeight = FontWeight.Bold,
                     color = neu.ink
                 )
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.style_profiles_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = neu.ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.style_profiles_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StyleProfile.entries.forEach { profile ->
+                        NeumorphicPillButton(
+                            text = profile.label,
+                            onClick = { onApplyStyleProfile(profile) },
+                            modifier = Modifier.testTag("style_profile_${profile.name.lowercase()}")
+                        )
+                    }
+                }
 
                 Text(
                     text = stringResource(R.string.style_preset_title),
@@ -454,7 +495,42 @@ fun AppearanceScreen(
                     onCheckedChange = { v -> onUpdatePrefs { it.copy(hideSensitiveOnLockScreen = v) } },
                     testTag = "toggle_hide_sensitive_lock"
                 )
+                ToggleSettingRow(
+                    title = stringResource(R.string.auto_hide_apps_title),
+                    subtitle = stringResource(R.string.auto_hide_apps_desc),
+                    icon = Icons.Rounded.Apps,
+                    checked = prefs.autoHideInAppsEnabled,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(autoHideInAppsEnabled = v) } },
+                    testTag = "toggle_auto_hide_apps"
+                )
+                val hiddenLabel = if (prefs.hiddenInPackages.isEmpty()) {
+                    stringResource(R.string.auto_hide_apps_btn)
+                } else {
+                    "${stringResource(R.string.auto_hide_apps_btn)} • ${prefs.hiddenInPackages.size}"
+                }
+                NeumorphicPillButton(
+                    text = hiddenLabel,
+                    icon = Icons.Rounded.Apps,
+                    onClick = {
+                        onOpenAutoHideApps()
+                        showAutoHideDialog = true
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_auto_hide_apps_btn")
+                )
             }
         }
+    }
+
+    if (showAutoHideDialog) {
+        AutoHideAppsDialog(
+            enabled = prefs.autoHideInAppsEnabled,
+            hiddenPackages = prefs.hiddenInPackages,
+            installedApps = installedApps,
+            onToggleEnabled = { v -> onUpdatePrefs { it.copy(autoHideInAppsEnabled = v) } },
+            onTogglePackage = onToggleHiddenPackage,
+            onDismiss = { showAutoHideDialog = false }
+        )
     }
 }

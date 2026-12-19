@@ -50,7 +50,13 @@ class IslandAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Intentionally minimal; window content reading is disabled for user privacy.
+        // Privacy-safe: inspect package name only; window content reading stays disabled.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString()?.trim()
+            if (!pkg.isNullOrEmpty() && pkg != packageName) {
+                _foregroundPackage.value = pkg
+            }
+        }
     }
 
     override fun onInterrupt() {
@@ -87,6 +93,7 @@ class IslandAccessibilityService : AccessibilityService() {
         overlayHost = null
         _isOverlayAttached.value = false
         _isRunning.value = false
+        _foregroundPackage.value = null
         instanceRef = null
         val container = (applicationContext as? DynamicIslandApplication)?.container
         container?.permissionManager?.refresh()
@@ -104,6 +111,9 @@ class IslandAccessibilityService : AccessibilityService() {
 
         private val _isOverlayAttached = MutableStateFlow(false)
         val isOverlayAttached: StateFlow<Boolean> = _isOverlayAttached.asStateFlow()
+
+        private val _foregroundPackage = MutableStateFlow<String?>(null)
+        val foregroundPackage: StateFlow<String?> = _foregroundPackage.asStateFlow()
 
         fun attachIfActive(): Boolean {
             return instanceRef?.get()?.attachElevatedOverlay() == true

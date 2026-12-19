@@ -55,11 +55,40 @@ enum class JourneyKind(val label: String) {
     GENERIC("Live Update")
 }
 
+enum class NavigationDirection(val label: String) {
+    STRAIGHT("Straight"),
+    LEFT("Turn Left"),
+    RIGHT("Turn Right"),
+    SLIGHT_LEFT("Slight Left"),
+    SLIGHT_RIGHT("Slight Right"),
+    U_TURN("U-Turn"),
+    ROUNDABOUT("Roundabout"),
+    ARRIVE("Arrive")
+}
+
 enum class RingerModeState(val label: String) {
     SILENT("Silent"),
     VIBRATE("Vibrate"),
     RING("Ring")
 }
+
+data class PrivacyDotState(
+    val cameraActive: Boolean = false,
+    val micActive: Boolean = false
+) {
+    val anyActive: Boolean
+        get() = cameraActive || micActive
+}
+
+data class NotificationHistoryEntry(
+    val id: String,
+    val packageName: String,
+    val appName: String,
+    val title: String,
+    val text: String,
+    val timestampMs: Long,
+    val otpCode: String? = null
+)
 
 data class NotificationActionItem(
     val title: String,
@@ -134,6 +163,9 @@ sealed class IslandActivity {
         val packageName: String,
         val appIcon: Bitmap? = null,
         val contentIntent: PendingIntent? = null,
+        val navigationDirection: NavigationDirection? = null,
+        val distanceLabel: String? = null,
+        val isUpload: Boolean = false,
         override val priority: ActivityPriority = ActivityPriority.HIGH,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = false
@@ -230,6 +262,10 @@ sealed class IslandActivity {
         val isFull: Boolean,
         val isLow: Boolean,
         val sourceLabel: String,
+        val chargingWatts: Float? = null,
+        val currentMa: Int? = null,
+        val voltageVolts: Float? = null,
+        val temperatureC: Float? = null,
         override val priority: ActivityPriority = ActivityPriority.LOW,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = true
@@ -279,7 +315,8 @@ data class IslandUiState(
     val showContextMenu: Boolean = false,
     val isDragTargetActive: Boolean = false,
     val isDragHovered: Boolean = false,
-    val pinnedDrops: List<PinnedDropItem> = emptyList()
+    val pinnedDrops: List<PinnedDropItem> = emptyList(),
+    val privacyDots: PrivacyDotState = PrivacyDotState()
 ) {
     val primaryActivity: IslandActivity?
         get() = activities.firstOrNull { it.id == selectedActivityId } ?: activities.firstOrNull()

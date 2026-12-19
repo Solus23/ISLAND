@@ -234,6 +234,13 @@ class IslandActivityManager(
         }
     }
 
+    fun setPrivacyDots(dots: com.example.dynamicisland.domain.model.PrivacyDotState) {
+        synchronized(lock) {
+            if (_uiState.value.privacyDots == dots) return
+            _uiState.update { it.copy(privacyDots = dots) }
+        }
+    }
+
     fun setHidden(hidden: Boolean) {
         synchronized(lock) {
             val hasActivities = activeMap.isNotEmpty()

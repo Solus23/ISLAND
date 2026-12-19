@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Headphones
@@ -50,8 +51,16 @@ import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.RoundaboutRight
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Straight
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.TurnLeft
+import androidx.compose.material.icons.rounded.TurnRight
+import androidx.compose.material.icons.rounded.TurnSlightLeft
+import androidx.compose.material.icons.rounded.TurnSlightRight
+import androidx.compose.material.icons.rounded.UTurnLeft
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Icon
@@ -79,6 +88,8 @@ import com.example.dynamicisland.domain.model.BluetoothCategory
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.JourneyKind
+import com.example.dynamicisland.domain.model.NavigationDirection
+import com.example.dynamicisland.domain.model.PrivacyDotState
 import com.example.dynamicisland.domain.model.RingerModeState
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.LiquidGlassEngine
@@ -86,6 +97,7 @@ import com.example.dynamicisland.engine.LiquidGlassTokens
 import com.example.dynamicisland.engine.SmartIntentKind
 import com.example.dynamicisland.ui.glass.DarkGlassSurface
 import com.example.dynamicisland.utils.TimeFormatter
+import kotlin.math.roundToInt
 
 @Composable
 fun CompactIslandContent(
@@ -95,10 +107,12 @@ fun CompactIslandContent(
     tokens: LiquidGlassTokens,
     showInlineSecondaryBadge: Boolean,
     redactSensitiveContent: Boolean = false,
+    privacyDots: PrivacyDotState = PrivacyDotState(),
     modifier: Modifier = Modifier
 ) {
     val accentColor = tokens.accentColor
     val textColor = tokens.primaryTextColor
+    val showPrivacyDots = prefs.enablePrivacyDots && privacyDots.anyActive
 
     if (primaryActivity == null) {
         Box(
@@ -108,12 +122,24 @@ fun CompactIslandContent(
                 .testTag("compact_idle_pill"),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(textColor.copy(alpha = 0.16f))
-            )
+            if (showPrivacyDots) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    PrivacyIndicatorDots(privacyDots = privacyDots, dotSizeDp = 7)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(textColor.copy(alpha = 0.16f))
+                )
+            }
         }
         return
     }
@@ -145,8 +171,39 @@ fun CompactIslandContent(
             accentColor = accentColor,
             textColor = textColor,
             prefs = prefs,
-            redactSensitiveContent = redactSensitiveContent
+            redactSensitiveContent = redactSensitiveContent,
+            privacyDots = if (showPrivacyDots) privacyDots else PrivacyDotState()
         )
+    }
+}
+
+@Composable
+private fun PrivacyIndicatorDots(
+    privacyDots: PrivacyDotState,
+    dotSizeDp: Int = 6
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (privacyDots.cameraActive) {
+            Box(
+                modifier = Modifier
+                    .size(dotSizeDp.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF34D399))
+                    .testTag("privacy_dot_camera")
+            )
+        }
+        if (privacyDots.micActive) {
+            Box(
+                modifier = Modifier
+                    .size(dotSizeDp.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFBBF24))
+                    .testTag("privacy_dot_mic")
+            )
+        }
     }
 }
 
@@ -353,7 +410,8 @@ private fun CompactTrailingIndicator(
     accentColor: Color,
     textColor: Color,
     prefs: IslandPreferences,
-    redactSensitiveContent: Boolean
+    redactSensitiveContent: Boolean,
+    privacyDots: PrivacyDotState = PrivacyDotState()
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -403,12 +461,31 @@ private fun CompactTrailingIndicator(
                 )
             }
             is IslandActivity.BatteryStatus -> {
-                Text(
-                    text = "${activity.percentage}%",
-                    color = accentColor,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val watts = activity.chargingWatts
+                    if (prefs.enableChargingTelemetry && watts != null && activity.isCharging) {
+                        Text(
+                            text = "${watts.roundToInt()}W",
+                            color = accentColor.copy(alpha = 0.9f),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(accentColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                .testTag("compact_battery_watts")
+                        )
+                    }
+                    Text(
+                        text = "${activity.percentage}%",
+                        color = accentColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
             is IslandActivity.BluetoothDeviceActivity -> {
                 val bat = activity.batteryPercent
@@ -481,6 +558,10 @@ private fun CompactTrailingIndicator(
                     )
                 }
             }
+        }
+
+        if (privacyDots.anyActive) {
+            PrivacyIndicatorDots(privacyDots = privacyDots, dotSizeDp = 6)
         }
 
         if (secondaryActivity != null) {
@@ -634,8 +715,8 @@ fun iconForActivity(activity: IslandActivity): ImageVector {
             JourneyKind.DELIVERY -> Icons.Rounded.DeliveryDining
             JourneyKind.RIDE -> Icons.Rounded.LocalTaxi
             JourneyKind.FLIGHT -> Icons.Rounded.Flight
-            JourneyKind.NAVIGATION -> Icons.Rounded.Navigation
-            JourneyKind.DOWNLOAD -> Icons.Rounded.Download
+            JourneyKind.NAVIGATION -> navigationIconFor(activity.navigationDirection)
+            JourneyKind.DOWNLOAD -> if (activity.isUpload) Icons.Rounded.Upload else Icons.Rounded.Download
             JourneyKind.GENERIC -> Icons.Rounded.AutoAwesome
         }
         is IslandActivity.TimerActivity -> Icons.Rounded.Timer
@@ -667,4 +748,16 @@ fun iconForActivity(activity: IslandActivity): ImageVector {
             Icons.AutoMirrored.Rounded.VolumeUp
         }
     }
+}
+
+fun navigationIconFor(direction: NavigationDirection?): ImageVector = when (direction) {
+    NavigationDirection.LEFT -> Icons.Rounded.TurnLeft
+    NavigationDirection.RIGHT -> Icons.Rounded.TurnRight
+    NavigationDirection.SLIGHT_LEFT -> Icons.Rounded.TurnSlightLeft
+    NavigationDirection.SLIGHT_RIGHT -> Icons.Rounded.TurnSlightRight
+    NavigationDirection.U_TURN -> Icons.Rounded.UTurnLeft
+    NavigationDirection.ROUNDABOUT -> Icons.Rounded.RoundaboutRight
+    NavigationDirection.ARRIVE -> Icons.Rounded.Flag
+    NavigationDirection.STRAIGHT -> Icons.Rounded.Straight
+    null -> Icons.Rounded.Navigation
 }

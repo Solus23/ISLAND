@@ -20,14 +20,19 @@ import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Checkbox
@@ -54,6 +59,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.R
 import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandPreferences
+import com.example.dynamicisland.domain.model.NotificationHistoryEntry
 import com.example.dynamicisland.domain.model.PermissionSnapshot
 import com.example.dynamicisland.ui.components.GlassDashboardCard
 import com.example.dynamicisland.ui.components.NeumorphicCard
@@ -70,6 +76,7 @@ fun ActivitiesScreen(
     prefs: IslandPreferences,
     permissions: PermissionSnapshot,
     installedApps: List<InstalledAppInfo>,
+    notificationHistory: List<NotificationHistoryEntry> = emptyList(),
     onUpdatePrefs: ((IslandPreferences) -> IslandPreferences) -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     onRequestPhonePermission: () -> Unit,
@@ -77,12 +84,16 @@ fun ActivitiesScreen(
     onToggleAllowedApp: (String) -> Unit,
     onStartTimerSeconds: (Int) -> Unit,
     onStartStopwatch: () -> Unit,
+    onCopyHistoryOtp: (String) -> Unit = {},
+    onRemoveHistoryEntry: (String) -> Unit = {},
+    onClearNotificationHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     var showAppFilterDialog by remember { mutableStateOf(false) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -164,6 +175,24 @@ fun ActivitiesScreen(
                     testTag = "toggle_live_progress"
                 )
                 ToggleSettingRow(
+                    title = stringResource(R.string.activity_navigation_pill),
+                    subtitle = stringResource(R.string.activity_navigation_pill_desc),
+                    icon = Icons.Rounded.Navigation,
+                    checked = prefs.enableNavigationPill,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableNavigationPill = v) } },
+                    accentColor = primary,
+                    testTag = "toggle_navigation_pill"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_download_progress),
+                    subtitle = stringResource(R.string.activity_download_progress_desc),
+                    icon = Icons.Rounded.Download,
+                    checked = prefs.enableDownloadProgress,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableDownloadProgress = v) } },
+                    accentColor = secondary,
+                    testTag = "toggle_download_progress"
+                )
+                ToggleSettingRow(
                     title = stringResource(R.string.activity_otp_copy),
                     subtitle = stringResource(R.string.activity_otp_copy_desc),
                     icon = Icons.Rounded.Password,
@@ -216,6 +245,22 @@ fun ActivitiesScreen(
                         .testTag("open_app_filter_btn")
                 )
                 ToggleSettingRow(
+                    title = stringResource(R.string.activity_notification_history),
+                    subtitle = stringResource(R.string.activity_notification_history_desc),
+                    icon = Icons.Rounded.History,
+                    checked = prefs.enableNotificationHistory,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableNotificationHistory = v) } },
+                    testTag = "toggle_notification_history"
+                )
+                NeumorphicPillButton(
+                    text = "${stringResource(R.string.view_history_btn)} (${notificationHistory.size})",
+                    icon = Icons.Rounded.History,
+                    onClick = { showHistoryDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_history_dialog_btn")
+                )
+                ToggleSettingRow(
                     title = stringResource(R.string.activity_media),
                     subtitle = stringResource(R.string.activity_media_desc),
                     icon = Icons.Rounded.MusicNote,
@@ -262,6 +307,24 @@ fun ActivitiesScreen(
                     onCheckedChange = { v -> onUpdatePrefs { it.copy(enableCharging = v) } },
                     accentColor = neu.success,
                     testTag = "toggle_charging"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_charging_telemetry),
+                    subtitle = stringResource(R.string.activity_charging_telemetry_desc),
+                    icon = Icons.Rounded.Speed,
+                    checked = prefs.enableChargingTelemetry,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableChargingTelemetry = v) } },
+                    accentColor = neu.success,
+                    testTag = "toggle_charging_telemetry"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_privacy_dots),
+                    subtitle = stringResource(R.string.activity_privacy_dots_desc),
+                    icon = Icons.Rounded.PrivacyTip,
+                    checked = prefs.enablePrivacyDots,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enablePrivacyDots = v) } },
+                    accentColor = neu.success,
+                    testTag = "toggle_privacy_dots"
                 )
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_battery),
@@ -341,6 +404,16 @@ fun ActivitiesScreen(
             },
             onTogglePackage = onToggleAllowedApp,
             onDismiss = { showAppFilterDialog = false }
+        )
+    }
+
+    if (showHistoryDialog) {
+        NotificationHistoryDialog(
+            entries = notificationHistory,
+            onCopyOtp = onCopyHistoryOtp,
+            onRemoveEntry = onRemoveHistoryEntry,
+            onClearAll = onClearNotificationHistory,
+            onDismiss = { showHistoryDialog = false }
         )
     }
 }

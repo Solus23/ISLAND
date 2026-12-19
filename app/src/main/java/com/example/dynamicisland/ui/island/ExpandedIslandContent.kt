@@ -944,6 +944,41 @@ private fun ExpandedBatteryCard(
             color = accentColor,
             trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
         )
+
+        if (prefs.enableChargingTelemetry) {
+            val chips = buildList {
+                battery.chargingWatts?.let { add(String.format("%.1f W", it)) }
+                battery.currentMa?.let { add("$it mA") }
+                battery.voltageVolts?.let { add(String.format("%.2f V", it)) }
+                battery.temperatureC?.let { add(String.format("%.1f °C", it)) }
+            }
+            if (chips.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("battery_telemetry_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    chips.forEach { label ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(tokens.primaryTextColor.copy(alpha = 0.10f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = tokens.secondaryTextColor,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
