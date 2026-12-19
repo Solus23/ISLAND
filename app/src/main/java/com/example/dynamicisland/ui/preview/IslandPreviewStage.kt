@@ -39,6 +39,9 @@ import com.example.R
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandUiState
+import com.example.dynamicisland.ui.components.FxEnergyBeam
+import com.example.dynamicisland.ui.components.MagicalParticleCanvas
+import com.example.dynamicisland.ui.components.animatedFxBorder
 import com.example.dynamicisland.ui.island.DynamicIslandView
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
 import com.example.ui.theme.AmoledBlack
@@ -75,6 +78,7 @@ fun IslandPreviewStage(
         280.dp
     }
 
+    val accentColor = Color(prefs.accentPreset.colorHex)
     // Solid opaque charcoal preview frame with crisp hairline border (zero blur, zero glass)
     Box(
         modifier = modifier
@@ -82,6 +86,16 @@ fun IslandPreviewStage(
             .clip(RoundedCornerShape(28.dp))
             .background(CharcoalPanel)
             .border(1.dp, CharcoalBorder, RoundedCornerShape(28.dp))
+            .animatedFxBorder(
+                cornerRadius = 28.dp,
+                fxMode = prefs.fxMode,
+                accentColor = accentColor,
+                baseBorderColor = CharcoalBorder,
+                strokeWidth = 1.5.dp,
+                intensity = (0.45f + prefs.glowIntensity * 0.55f).coerceIn(0f, 1f),
+                reducedMotion = prefs.reducedMotion,
+                speedMultiplier = prefs.animationSpeed
+            )
             .padding(8.dp)
             .testTag("island_preview_stage")
     ) {
@@ -117,17 +131,24 @@ fun IslandPreviewStage(
                 )
         ) {
             if (!brightWallpaper) {
-                // Subtle opaque top accent line hinting blue-to-violet identity without blur or glass
-                Box(
+                // Lightweight opaque-safe starlight / anime / gaming RGB / bubbly particle backdrop
+                MagicalParticleCanvas(
+                    fxMode = prefs.fxMode,
+                    accentColor = accentColor,
+                    reducedMotion = prefs.reducedMotion,
+                    speedMultiplier = prefs.animationSpeed,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Animated energy beam along the preview stage floor (zero blur, zero glass)
+                FxEnergyBeam(
+                    fxMode = prefs.fxMode,
+                    accentColor = accentColor,
+                    reducedMotion = prefs.reducedMotion,
+                    speedMultiplier = prefs.animationSpeed,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
+                        .height(2.5.dp)
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, ElectricCyan, OriginViolet, Color.Transparent)
-                            )
-                        )
                 )
             }
 

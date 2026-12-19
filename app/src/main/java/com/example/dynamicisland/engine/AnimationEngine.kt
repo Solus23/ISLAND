@@ -332,4 +332,77 @@ object AnimationEngine {
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 460f
     )
+
+    /** Smooth, playful bubbly spring for companion UI press-bounce, tab pops, and switch squash. */
+    fun bubblyScaleSpring(
+        reducedMotion: Boolean = false,
+        speedMultiplier: Float = 1.0f
+    ) = if (reducedMotion) {
+        tween<Float>(durationMillis = 100, easing = FastOutSlowInEasing)
+    } else {
+        val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = 460f * clampedSpeed
+        )
+    }
+
+    /** Spring spec for bubbly Dp motion such as switch thumbs and selected indicators. */
+    fun bubblyDpSpring(
+        reducedMotion: Boolean = false,
+        speedMultiplier: Float = 1.0f
+    ) = if (reducedMotion) {
+        tween<Dp>(durationMillis = 110, easing = FastOutSlowInEasing)
+    } else {
+        val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
+        spring<Dp>(
+            dampingRatio = 0.62f,
+            stiffness = 480f * clampedSpeed
+        )
+    }
+
+    /** Smooth tinted color transition for bubbly interactive UI states. */
+    fun bubblyColorSpec(
+        reducedMotion: Boolean = false,
+        speedMultiplier: Float = 1.0f
+    ) = tween<Color>(
+        durationMillis = if (reducedMotion) 90 else (200 / speedMultiplier.coerceIn(0.6f, 1.8f)).toInt(),
+        easing = CrispSettleEasing
+    )
+
+    /** Bubbly screen transition entering a destination in the companion app. */
+    fun bubblyNavEnter(
+        reducedMotion: Boolean = false,
+        speedMultiplier: Float = 1.0f
+    ): EnterTransition {
+        if (reducedMotion) return fadeIn(tween(110))
+        val clamped = speedMultiplier.coerceIn(0.6f, 1.8f)
+        val duration = (220 / clamped).toInt()
+        return fadeIn(tween(duration, easing = CrispSettleEasing)) +
+            scaleIn(
+                initialScale = 0.94f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 420f * clamped
+                )
+            ) +
+            slideInVertically(
+                initialOffsetY = { (it * 0.045f).toInt() },
+                animationSpec = tween(duration, easing = IosSmoothEasing)
+            )
+    }
+
+    /** Smooth exit transition leaving a destination in the companion app. */
+    fun bubblyNavExit(
+        reducedMotion: Boolean = false,
+        speedMultiplier: Float = 1.0f
+    ): ExitTransition {
+        if (reducedMotion) return fadeOut(tween(90))
+        val duration = (150 / speedMultiplier.coerceIn(0.6f, 1.8f)).toInt()
+        return fadeOut(tween(duration, easing = FastOutSlowInEasing)) +
+            scaleOut(
+                targetScale = 0.97f,
+                animationSpec = tween(duration, easing = FastOutSlowInEasing)
+            )
+    }
 }

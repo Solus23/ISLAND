@@ -53,8 +53,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.ui.components.DockNavItem
+import com.example.dynamicisland.ui.components.LocalAnimationFxMode
+import com.example.dynamicisland.ui.components.LocalAnimationSpeed
+import com.example.dynamicisland.ui.components.LocalReducedMotion
 import com.example.dynamicisland.ui.components.NeumorphicDock
 import com.example.dynamicisland.ui.components.NeumorphicRail
 import com.example.ui.theme.DynamicIslandTheme
@@ -173,6 +178,11 @@ fun DynamicIslandApp(
             phoneStateLauncher.launch(Manifest.permission.READ_PHONE_STATE)
         }
 
+        CompositionLocalProvider(
+            LocalAnimationFxMode provides prefs.fxMode,
+            LocalReducedMotion provides prefs.reducedMotion,
+            LocalAnimationSpeed provides prefs.animationSpeed
+        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -223,6 +233,30 @@ fun DynamicIslandApp(
                         NavHost(
                             navController = navController,
                             startDestination = DashboardDestination.HOME.route,
+                            enterTransition = {
+                                AnimationEngine.bubblyNavEnter(
+                                    reducedMotion = prefs.reducedMotion,
+                                    speedMultiplier = prefs.animationSpeed
+                                )
+                            },
+                            exitTransition = {
+                                AnimationEngine.bubblyNavExit(
+                                    reducedMotion = prefs.reducedMotion,
+                                    speedMultiplier = prefs.animationSpeed
+                                )
+                            },
+                            popEnterTransition = {
+                                AnimationEngine.bubblyNavEnter(
+                                    reducedMotion = prefs.reducedMotion,
+                                    speedMultiplier = prefs.animationSpeed
+                                )
+                            },
+                            popExitTransition = {
+                                AnimationEngine.bubblyNavExit(
+                                    reducedMotion = prefs.reducedMotion,
+                                    speedMultiplier = prefs.animationSpeed
+                                )
+                            },
                             modifier = Modifier.widthIn(max = 680.dp)
                         ) {
                             composable(DashboardDestination.HOME.route) {
@@ -272,7 +306,8 @@ fun DynamicIslandApp(
                                     onLongPressContextMenu = viewModel::toggleContextMenu,
                                     onSwipeSwitchActivity = viewModel::switchActivity,
                                     onSwipeDismiss = viewModel::dismissPrimaryActivity,
-                                    onCollapseOutside = viewModel::collapseIsland
+                                    onCollapseOutside = viewModel::collapseIsland,
+                                    onUpdatePrefs = viewModel::updatePreferences
                                 )
                             }
 
@@ -410,6 +445,7 @@ fun DynamicIslandApp(
                     }
                 }
             }
+        }
         }
     }
 }

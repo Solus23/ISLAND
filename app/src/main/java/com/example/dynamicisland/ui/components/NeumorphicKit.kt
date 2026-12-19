@@ -55,9 +55,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -69,8 +67,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.dynamicisland.domain.model.AnimationFxMode
+import com.example.dynamicisland.engine.AnimationEngine
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.NeumorphicColors
+import com.example.ui.theme.OriginViolet
 import com.example.ui.theme.neu
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Draws a crisp opaque charcoal raised surface with a 1dp hairline border.
@@ -214,19 +219,31 @@ fun NeumorphicSwitch(
     accentColor: Color = MaterialTheme.colorScheme.primary
 ) {
     val neu = MaterialTheme.neu
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
     val trackColor by animateColorAsState(
-        targetValue = if (checked && enabled) androidx.compose.ui.graphics.lerp(neu.inset, accentColor, 0.28f) else neu.inset,
-        animationSpec = tween(180),
+        targetValue = if (checked && enabled) androidx.compose.ui.graphics.lerp(neu.inset, accentColor, 0.30f) else neu.inset,
+        animationSpec = AnimationEngine.bubblyColorSpec(reducedMotion, speed),
         label = "neu_switch_track"
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 24.dp else 0.dp,
-        animationSpec = tween(200),
+        animationSpec = AnimationEngine.bubblyDpSpring(reducedMotion, speed),
         label = "neu_switch_thumb"
+    )
+    val thumbScale by animateFloatAsState(
+        targetValue = if (checked) 1.06f else 0.96f,
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "neu_switch_thumb_scale"
+    )
+    val ledScale by animateFloatAsState(
+        targetValue = if (checked) 1.2f else 0.85f,
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "neu_switch_led_scale"
     )
     val ledColor by animateColorAsState(
         targetValue = if (checked) accentColor else neu.mutedInk.copy(alpha = 0.35f),
-        animationSpec = tween(200),
+        animationSpec = AnimationEngine.bubblyColorSpec(reducedMotion, speed),
         label = "neu_switch_led"
     )
 
@@ -252,6 +269,10 @@ fun NeumorphicSwitch(
             modifier = Modifier
                 .offset(x = thumbOffset)
                 .size(24.dp)
+                .graphicsLayer {
+                    scaleX = thumbScale
+                    scaleY = thumbScale
+                }
                 .neuRaised(
                     cornerRadius = 12.dp,
                     elevation = 4.dp,
@@ -263,6 +284,10 @@ fun NeumorphicSwitch(
             Box(
                 modifier = Modifier
                     .size(7.dp)
+                    .graphicsLayer {
+                        scaleX = ledScale
+                        scaleY = ledScale
+                    }
                     .clip(CircleShape)
                     .background(ledColor)
             )
@@ -281,10 +306,18 @@ fun NeumorphicPillButton(
     tint: Color = MaterialTheme.colorScheme.primary
 ) {
     val neu = MaterialTheme.neu
+    val fxMode = LocalAnimationFxMode.current
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "pill_btn_scale"
+    )
     val containerColor = if (emphasized && enabled) {
-        androidx.compose.ui.graphics.lerp(neu.card, tint, 0.20f)
+        androidx.compose.ui.graphics.lerp(neu.card, tint, 0.22f)
     } else {
         neu.card
     }
@@ -292,17 +325,38 @@ fun NeumorphicPillButton(
     val depthModifier = if (pressed && enabled) {
         Modifier.neuInset(cornerRadius = 24.dp, fillColor = neu.inset, depth = 4.dp)
     } else {
-        Modifier.neuRaised(
-            cornerRadius = 24.dp,
-            elevation = if (emphasized) 8.dp else 6.dp,
-            offset = if (emphasized) 4.dp else 3.dp,
-            baseColor = containerColor,
-            accentRim = if (emphasized && enabled) tint else null
-        )
+        Modifier
+            .neuRaised(
+                cornerRadius = 24.dp,
+                elevation = if (emphasized) 8.dp else 6.dp,
+                offset = if (emphasized) 4.dp else 3.dp,
+                baseColor = containerColor,
+                accentRim = if (emphasized && enabled) tint else null
+            )
+            .then(
+                if (emphasized && enabled) {
+                    Modifier.animatedFxBorder(
+                        cornerRadius = 24.dp,
+                        fxMode = fxMode,
+                        accentColor = tint,
+                        baseBorderColor = neu.border,
+                        strokeWidth = 1.5.dp,
+                        intensity = 0.85f,
+                        reducedMotion = reducedMotion,
+                        speedMultiplier = speed
+                    )
+                } else {
+                    Modifier
+                }
+            )
     }
 
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .heightIn(min = 48.dp)
             .alpha(if (enabled) 1f else 0.48f)
             .then(depthModifier)
@@ -349,6 +403,9 @@ fun <T> NeumorphicSegmentBar(
 ) {
     val neu = MaterialTheme.neu
     val primary = MaterialTheme.colorScheme.primary
+    val fxMode = LocalAnimationFxMode.current
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -361,22 +418,42 @@ fun <T> NeumorphicSegmentBar(
             val isSelected = option == selected
             val textColor by animateColorAsState(
                 targetValue = if (isSelected) primary else neu.mutedInk,
-                animationSpec = tween(180),
+                animationSpec = AnimationEngine.bubblyColorSpec(reducedMotion, speed),
                 label = "segment_text"
             )
+            val tabScale by animateFloatAsState(
+                targetValue = if (isSelected) 1.03f else 0.97f,
+                animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+                label = "segment_scale"
+            )
             val pillModifier = if (isSelected) {
-                Modifier.neuRaised(
-                    cornerRadius = 15.dp,
-                    elevation = 5.dp,
-                    offset = 2.5.dp,
-                    accentRim = primary.copy(alpha = 0.7f)
-                )
+                Modifier
+                    .neuRaised(
+                        cornerRadius = 15.dp,
+                        elevation = 5.dp,
+                        offset = 2.5.dp,
+                        accentRim = primary.copy(alpha = 0.7f)
+                    )
+                    .animatedFxBorder(
+                        cornerRadius = 15.dp,
+                        fxMode = fxMode,
+                        accentColor = primary,
+                        baseBorderColor = neu.border,
+                        strokeWidth = 1.25.dp,
+                        intensity = 0.7f,
+                        reducedMotion = reducedMotion,
+                        speedMultiplier = speed
+                    )
             } else {
                 Modifier
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .graphicsLayer {
+                        scaleX = tabScale
+                        scaleY = tabScale
+                    }
                     .heightIn(min = 48.dp)
                     .then(if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_${option}") else Modifier)
                     .then(pillModifier)
@@ -416,6 +493,9 @@ fun NeumorphicPowerButton(
     testTag: String = "master_island_switch"
 ) {
     val neu = MaterialTheme.neu
+    val fxMode = LocalAnimationFxMode.current
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
     val activeAccent = when {
         isEnabled && isActiveRunning -> neu.success
         isEnabled -> MaterialTheme.colorScheme.primary
@@ -423,16 +503,61 @@ fun NeumorphicPowerButton(
     }
     val glowColor by animateColorAsState(
         targetValue = activeAccent,
-        animationSpec = tween(260),
+        animationSpec = AnimationEngine.bubblyColorSpec(reducedMotion, speed),
         label = "power_glow"
     )
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val buttonScale by animateFloatAsState(
+        targetValue = when {
+            pressed -> 0.89f
+            isEnabled -> 1.03f
+            else -> 1f
+        },
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "power_btn_scale"
+    )
+    val cardScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "power_card_scale"
+    )
+    val orbitPhase = rememberFxPhase(
+        fxMode = if (isEnabled) fxMode else AnimationFxMode.OFF,
+        reducedMotion = reducedMotion,
+        speedMultiplier = speed,
+        cycleDurationMs = when (fxMode) {
+            AnimationFxMode.NEON_GAMING -> 2200
+            AnimationFxMode.ANIME_ENERGY -> 1800
+            else -> 3200
+        },
+        label = "power_orbit"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .neuRaised(cornerRadius = 26.dp, elevation = 11.dp, offset = 5.dp)
+            .then(
+                if (isEnabled) {
+                    Modifier.animatedFxBorder(
+                        cornerRadius = 26.dp,
+                        fxMode = fxMode,
+                        accentColor = glowColor,
+                        baseBorderColor = neu.border,
+                        strokeWidth = 1.5.dp,
+                        intensity = 0.85f,
+                        reducedMotion = reducedMotion,
+                        speedMultiplier = speed
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clip(RoundedCornerShape(26.dp))
             .clickable(
                 interactionSource = interactionSource,
@@ -448,21 +573,56 @@ fun NeumorphicPowerButton(
     ) {
         Box(
             modifier = Modifier
-                .size(100.dp)
-                .neuInset(cornerRadius = 50.dp, depth = 6.dp),
+                .size(104.dp)
+                .neuInset(cornerRadius = 52.dp, depth = 6.dp),
             contentAlignment = Alignment.Center
         ) {
+            // One-shot burst sparks & ring whenever power state toggles
+            TapBurstOverlay(
+                triggerKey = isEnabled,
+                fxMode = fxMode,
+                accentColor = glowColor,
+                reducedMotion = reducedMotion,
+                modifier = Modifier.size(104.dp)
+            )
             if (isEnabled) {
-                Canvas(modifier = Modifier.size(92.dp)) {
+                Canvas(modifier = Modifier.size(94.dp)) {
                     drawCircle(
-                        color = glowColor.copy(alpha = 0.42f),
-                        style = Stroke(width = 3.dp.toPx())
+                        color = glowColor.copy(alpha = 0.25f),
+                        style = Stroke(width = 2.5.dp.toPx())
+                    )
+                    val angle = orbitPhase * 360f
+                    val arcStroke = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                    val arcColor2 = when (fxMode) {
+                        AnimationFxMode.NEON_GAMING -> Color(0xFFEC4899)
+                        AnimationFxMode.ANIME_ENERGY -> ElectricCyan
+                        AnimationFxMode.MAGICAL_SPARKLE -> Color(0xFFFDE68A)
+                        else -> OriginViolet
+                    }
+                    // Dual counter-rotating energy arcs (anime/gaming/magical look)
+                    drawArc(
+                        color = glowColor,
+                        startAngle = angle,
+                        sweepAngle = 78f,
+                        useCenter = false,
+                        style = arcStroke
+                    )
+                    drawArc(
+                        color = arcColor2,
+                        startAngle = -angle + 180f,
+                        sweepAngle = 62f,
+                        useCenter = false,
+                        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(if (pressed) 72.dp else 76.dp)
+                    .size(76.dp)
+                    .graphicsLayer {
+                        scaleX = buttonScale
+                        scaleY = buttonScale
+                    }
                     .neuRaised(
                         cornerRadius = 38.dp,
                         elevation = if (pressed) 4.dp else 8.dp,
@@ -510,16 +670,54 @@ fun NeumorphicActionTile(
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
+    val fxMode = LocalAnimationFxMode.current
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val tileScale by animateFloatAsState(
+        targetValue = if (pressed) 0.91f else 1f,
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "action_tile_scale"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (pressed) 1.18f else 1f,
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "action_tile_icon_scale"
+    )
+    val iconTilt by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion) -8f else 0f,
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "action_tile_icon_tilt"
+    )
     val tileModifier = if (pressed) {
-        Modifier.neuInset(cornerRadius = 22.dp, depth = 5.dp)
+        Modifier
+            .neuInset(cornerRadius = 22.dp, depth = 5.dp)
+            .animatedFxBorder(
+                cornerRadius = 22.dp,
+                fxMode = fxMode,
+                accentColor = tint,
+                baseBorderColor = neu.border,
+                strokeWidth = 1.5.dp,
+                intensity = 0.9f,
+                reducedMotion = reducedMotion,
+                speedMultiplier = speed
+            )
     } else {
-        Modifier.neuRaised(cornerRadius = 22.dp, elevation = 8.dp, offset = 4.dp)
+        Modifier.neuRaised(
+            cornerRadius = 22.dp,
+            elevation = 8.dp,
+            offset = 4.dp,
+            accentRim = if (fxMode != AnimationFxMode.OFF) tint.copy(alpha = 0.28f) else null
+        )
     }
 
     Column(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = tileScale
+                scaleY = tileScale
+            }
             .heightIn(min = 92.dp)
             .then(tileModifier)
             .clip(RoundedCornerShape(22.dp))
@@ -534,14 +732,22 @@ fun NeumorphicActionTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
     ) {
-        NeumorphicIconWell(
-            icon = icon,
-            contentDescription = label,
-            tint = tint,
-            size = 40.dp,
-            iconSize = 20.dp,
-            inset = true
-        )
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+                rotationZ = iconTilt
+            }
+        ) {
+            NeumorphicIconWell(
+                icon = icon,
+                contentDescription = label,
+                tint = tint,
+                size = 40.dp,
+                iconSize = 20.dp,
+                inset = true
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
@@ -564,11 +770,21 @@ fun NeumorphicScoreRing(
     val neu = MaterialTheme.neu
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
+    val fxMode = LocalAnimationFxMode.current
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
     val clamped = percent.coerceIn(0, 100)
     val animatedSweep by animateFloatAsState(
         targetValue = (clamped / 100f) * 360f,
-        animationSpec = tween(550),
+        animationSpec = if (reducedMotion) tween(140) else AnimationEngine.bubblyScaleSpring(false, speed * 0.55f),
         label = "score_ring_sweep"
+    )
+    val pulsePhase = rememberFxPhase(
+        fxMode = fxMode,
+        reducedMotion = reducedMotion,
+        speedMultiplier = speed,
+        cycleDurationMs = 3000,
+        label = "score_ring_spark"
     )
     val ringColor = when {
         clamped >= 80 -> neu.success
@@ -584,6 +800,7 @@ fun NeumorphicScoreRing(
     ) {
         Canvas(modifier = Modifier.size(size - 16.dp)) {
             val stroke = 9.dp.toPx()
+            val sweep = animatedSweep.coerceAtLeast(8f)
             drawArc(
                 color = neu.rimDark.copy(alpha = 0.25f),
                 startAngle = 0f,
@@ -596,10 +813,24 @@ fun NeumorphicScoreRing(
                     colors = listOf(ringColor, secondary, ringColor)
                 ),
                 startAngle = -90f,
-                sweepAngle = animatedSweep.coerceAtLeast(8f),
+                sweepAngle = sweep,
                 useCenter = false,
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
+            if (!reducedMotion && fxMode != AnimationFxMode.OFF) {
+                val headAngleRad = ((-90f + sweep) * PI / 180.0).toFloat()
+                val ringRadius = (this.size.minDimension - stroke) / 2f
+                val headCenter = Offset(
+                    x = center.x + cos(headAngleRad) * ringRadius,
+                    y = center.y + sin(headAngleRad) * ringRadius
+                )
+                val dotPulse = 0.85f + 0.35f * sin(pulsePhase * 2f * PI.toFloat())
+                drawCircle(
+                    color = Color.White,
+                    radius = (3.4.dp.toPx() * dotPulse),
+                    center = headCenter
+                )
+            }
         }
         Column(
             modifier = Modifier
@@ -640,6 +871,9 @@ fun NeumorphicDock(
 ) {
     val neu = MaterialTheme.neu
     val primary = MaterialTheme.colorScheme.primary
+    val fxMode = LocalAnimationFxMode.current
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
 
     Box(
         modifier = modifier
@@ -653,6 +887,16 @@ fun NeumorphicDock(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .neuRaised(cornerRadius = 32.dp, baseColor = neu.panel)
+                .animatedFxBorder(
+                    cornerRadius = 32.dp,
+                    fxMode = fxMode,
+                    accentColor = primary,
+                    baseBorderColor = neu.border,
+                    strokeWidth = 1.dp,
+                    intensity = 0.45f,
+                    reducedMotion = reducedMotion,
+                    speedMultiplier = speed
+                )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -661,11 +905,32 @@ fun NeumorphicDock(
                 val selected = item.routeKey == selectedRouteKey
                 val tint by animateColorAsState(
                     targetValue = if (selected) primary else neu.mutedInk,
-                    animationSpec = tween(180),
+                    animationSpec = AnimationEngine.bubblyColorSpec(reducedMotion, speed),
                     label = "dock_tint"
                 )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.18f else 0.96f,
+                    animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+                    label = "dock_icon_scale"
+                )
+                val liftDp by animateDpAsState(
+                    targetValue = if (selected) (-1.5).dp else 0.dp,
+                    animationSpec = AnimationEngine.bubblyDpSpring(reducedMotion, speed),
+                    label = "dock_icon_lift"
+                )
                 val itemModifier = if (selected) {
-                    Modifier.neuInset(cornerRadius = 24.dp, depth = 4.dp)
+                    Modifier
+                        .neuInset(cornerRadius = 24.dp, depth = 4.dp)
+                        .animatedFxBorder(
+                            cornerRadius = 24.dp,
+                            fxMode = fxMode,
+                            accentColor = primary,
+                            baseBorderColor = neu.border,
+                            strokeWidth = 1.25.dp,
+                            intensity = 0.65f,
+                            reducedMotion = reducedMotion,
+                            speedMultiplier = speed
+                        )
                 } else {
                     Modifier
                 }
@@ -691,7 +956,13 @@ fun NeumorphicDock(
                         imageVector = if (selected) item.selectedIcon else item.icon,
                         contentDescription = item.label,
                         tint = tint,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier
+                            .size(21.dp)
+                            .offset(y = liftDp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
                     )
                     Text(
                         text = item.label,
@@ -716,6 +987,9 @@ fun NeumorphicRail(
 ) {
     val neu = MaterialTheme.neu
     val primary = MaterialTheme.colorScheme.primary
+    val fxMode = LocalAnimationFxMode.current
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
 
     Column(
         modifier = modifier
@@ -723,6 +997,16 @@ fun NeumorphicRail(
             .padding(start = 12.dp, top = 24.dp, bottom = 24.dp, end = 8.dp)
             .width(84.dp)
             .neuRaised(cornerRadius = 32.dp, baseColor = neu.panel)
+            .animatedFxBorder(
+                cornerRadius = 32.dp,
+                fxMode = fxMode,
+                accentColor = primary,
+                baseBorderColor = neu.border,
+                strokeWidth = 1.dp,
+                intensity = 0.45f,
+                reducedMotion = reducedMotion,
+                speedMultiplier = speed
+            )
             .padding(vertical = 14.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -731,14 +1015,36 @@ fun NeumorphicRail(
             val selected = item.routeKey == selectedRouteKey
             val tint by animateColorAsState(
                 targetValue = if (selected) primary else neu.mutedInk,
-                animationSpec = tween(180),
+                animationSpec = AnimationEngine.bubblyColorSpec(reducedMotion, speed),
                 label = "rail_tint"
+            )
+            val iconScale by animateFloatAsState(
+                targetValue = if (selected) 1.18f else 0.96f,
+                animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+                label = "rail_icon_scale"
             )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 58.dp)
-                    .then(if (selected) Modifier.neuInset(cornerRadius = 20.dp, depth = 4.dp) else Modifier)
+                    .then(
+                        if (selected) {
+                            Modifier
+                                .neuInset(cornerRadius = 20.dp, depth = 4.dp)
+                                .animatedFxBorder(
+                                    cornerRadius = 20.dp,
+                                    fxMode = fxMode,
+                                    accentColor = primary,
+                                    baseBorderColor = neu.border,
+                                    strokeWidth = 1.25.dp,
+                                    intensity = 0.65f,
+                                    reducedMotion = reducedMotion,
+                                    speedMultiplier = speed
+                                )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clip(RoundedCornerShape(20.dp))
                     .selectable(
                         selected = selected,
@@ -756,7 +1062,12 @@ fun NeumorphicRail(
                     imageVector = if (selected) item.selectedIcon else item.icon,
                     contentDescription = item.label,
                     tint = tint,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
                 )
                 Text(
                     text = item.label,

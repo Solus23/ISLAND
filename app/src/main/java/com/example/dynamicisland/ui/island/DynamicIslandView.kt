@@ -354,7 +354,9 @@ fun DynamicIslandView(
                         showGlow = showGlow,
                         isDragHighlighted = isDragMode,
                         accentFlashProgress = notificationFlash.value,
-                        reducedMotion = prefs.reducedMotion
+                        reducedMotion = prefs.reducedMotion,
+                        fxMode = prefs.fxMode,
+                        speedMultiplier = prefs.animationSpeed
                     ) {
                         AnimatedContent(
                             targetState = Triple(

@@ -41,6 +41,18 @@ enum class AccentPreset(val label: String, val colorHex: Long) {
     CORAL("Coral", 0xFFFB7185)
 }
 
+/**
+ * Opaque-safe GPU animation FX modes for the Dynamic Island pill, preview stage, and companion UI.
+ * All modes keep pure #000000 AMOLED / solid charcoal interiors with zero blur or glassmorphism.
+ */
+enum class AnimationFxMode(val label: String, val subtitle: String) {
+    OFF("Classic", "Static opaque hairline borders"),
+    BUBBLY_CLEAN("Bubbly", "Bouncy spring controls & rising ring bubbles"),
+    NEON_GAMING("Gaming RGB", "Chasing neon RGB sweep & micro-nodes"),
+    ANIME_ENERGY("Anime Aura", "Electric speed-lines & twin energy arcs"),
+    MAGICAL_SPARKLE("Magical", "Twinkling starlight sparkles & prism shimmer")
+}
+
 enum class TapAction(val label: String) {
     EXPAND_COLLAPSE("Expand / Collapse"),
     OPEN_APP("Open Source App"),
@@ -94,7 +106,8 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             enableArtworkTint = true,
             enableBackdropBlur = false,
             appThemeMode = AppThemeMode.DARK,
-            reducedMotion = false
+            reducedMotion = false,
+            fxMode = AnimationFxMode.MAGICAL_SPARKLE
         )
         ORIGIN_OS_6 -> prefs.copy(
             stylePreset = IslandStylePreset.ADAPTIVE,
@@ -110,7 +123,8 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             enableArtworkTint = true,
             enableBackdropBlur = false,
             appThemeMode = AppThemeMode.DARK,
-            reducedMotion = false
+            reducedMotion = false,
+            fxMode = AnimationFxMode.ANIME_ENERGY
         )
         MATERIAL_CAPSULE -> prefs.copy(
             stylePreset = IslandStylePreset.LIQUID_GLASS,
@@ -126,7 +140,8 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             enableArtworkTint = true,
             enableBackdropBlur = false,
             appThemeMode = AppThemeMode.DARK,
-            reducedMotion = false
+            reducedMotion = false,
+            fxMode = AnimationFxMode.BUBBLY_CLEAN
         )
         MINIMAL_STEALTH -> prefs.copy(
             stylePreset = IslandStylePreset.AMOLED,
@@ -143,7 +158,8 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             enableBackdropBlur = false,
             appThemeMode = AppThemeMode.DARK,
             hideWhenIdle = true,
-            reducedMotion = true
+            reducedMotion = true,
+            fxMode = AnimationFxMode.OFF
         )
         GAMER_COMPACT -> prefs.copy(
             stylePreset = IslandStylePreset.AMOLED,
@@ -160,7 +176,8 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             enableBackdropBlur = false,
             appThemeMode = AppThemeMode.DARK,
             hideInLandscape = true,
-            reducedMotion = false
+            reducedMotion = false,
+            fxMode = AnimationFxMode.NEON_GAMING
         )
     }
 }
@@ -179,6 +196,7 @@ data class IslandPreferences(
     val glowIntensity: Float = 0.55f,
     val animationSpeed: Float = 1.0f,
     val accentPreset: AccentPreset = AccentPreset.ADAPTIVE,
+    val fxMode: AnimationFxMode = AnimationFxMode.MAGICAL_SPARKLE,
     val reducedMotion: Boolean = false,
     val cutoutProfile: CutoutProfile = CutoutProfile.AUTO,
 

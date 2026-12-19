@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.GlassClarity
@@ -47,6 +48,7 @@ class DataStorePreferencesRepository(
         val GLOW_INTENSITY = floatPreferencesKey("glow_intensity")
         val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
+        val FX_MODE = stringPreferencesKey("fx_mode")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
 
         val ENABLE_SPLIT_BUBBLE = booleanPreferencesKey("enable_split_bubble")
@@ -122,6 +124,7 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.GLOW_INTENSITY] = updated.glowIntensity
             mutablePrefs[Keys.ANIMATION_SPEED] = updated.animationSpeed
             mutablePrefs[Keys.ACCENT_PRESET] = updated.accentPreset.name
+            mutablePrefs[Keys.FX_MODE] = updated.fxMode.name
             mutablePrefs[Keys.REDUCED_MOTION] = updated.reducedMotion
             mutablePrefs[Keys.CUTOUT_PROFILE] = updated.cutoutProfile.name
             mutablePrefs[Keys.ENABLE_SPLIT_BUBBLE] = updated.enableSplitBubble
@@ -195,6 +198,8 @@ class DataStorePreferencesRepository(
             animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
             accentPreset = prefs[Keys.ACCENT_PRESET]?.let { runCatching { AccentPreset.valueOf(it) }.getOrNull() }
                 ?: AccentPreset.ADAPTIVE,
+            fxMode = prefs[Keys.FX_MODE]?.let { runCatching { AnimationFxMode.valueOf(it) }.getOrNull() }
+                ?: AnimationFxMode.MAGICAL_SPARKLE,
             reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
             cutoutProfile = prefs[Keys.CUTOUT_PROFILE]?.let { runCatching { CutoutProfile.valueOf(it) }.getOrNull() }
                 ?: CutoutProfile.AUTO,

@@ -77,6 +77,8 @@
     <string name="glow_intensity_label">Accent Border Glow</string>
     <string name="anim_speed_label">Animation Speed</string>
     <string name="accent_color_label">Accent Lighting</string>
+    <string name="animation_fx_title">Animation &amp; FX Mode</string>
+    <string name="animation_fx_subtitle">Bubbly springs, neon gaming RGB, anime energy &amp; magical sparkles</string>
     <string name="reduced_motion_label">Reduced Motion</string>
     <string name="reduced_motion_desc">Use crisp fades instead of spring morphing</string>
     <string name="visibility_section_title">Visibility &amp; Context</string>

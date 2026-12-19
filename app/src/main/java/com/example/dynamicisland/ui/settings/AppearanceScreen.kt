@@ -18,6 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BubbleChart
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.ScreenLockPortrait
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SlowMotionVideo
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Workspaces
 import androidx.compose.material3.Icon
@@ -51,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandPreferences
@@ -355,6 +360,43 @@ fun AppearanceScreen(
                     fontWeight = FontWeight.Bold,
                     color = neu.ink
                 )
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.animation_fx_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = neu.ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = prefs.fxMode.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AnimationFxMode.entries.forEach { mode ->
+                        val icon = when (mode) {
+                            AnimationFxMode.MAGICAL_SPARKLE -> Icons.Rounded.AutoAwesome
+                            AnimationFxMode.NEON_GAMING -> Icons.Rounded.SportsEsports
+                            AnimationFxMode.ANIME_ENERGY -> Icons.Rounded.Bolt
+                            AnimationFxMode.BUBBLY_CLEAN -> Icons.Rounded.BubbleChart
+                            AnimationFxMode.OFF -> null
+                        }
+                        NeumorphicPillButton(
+                            text = mode.label,
+                            icon = icon,
+                            emphasized = prefs.fxMode == mode,
+                            onClick = { onUpdatePrefs { it.copy(fxMode = mode) } },
+                            modifier = Modifier.testTag("fx_mode_${mode.name.lowercase()}")
+                        )
+                    }
+                }
 
                 ToggleSettingRow(
                     title = stringResource(R.string.split_bubble_label),

@@ -20,8 +20,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.LiquidGlassTokens
+import com.example.dynamicisland.ui.components.animatedFxBorder
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalCard
@@ -62,6 +64,8 @@ fun DarkGlassSurface(
     isDragHighlighted: Boolean = false,
     accentFlashProgress: Float = 0f,
     reducedMotion: Boolean = false,
+    fxMode: AnimationFxMode = AnimationFxMode.BUBBLY_CLEAN,
+    speedMultiplier: Float = 1.0f,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -100,6 +104,9 @@ fun DarkGlassSurface(
 
     val shadowElevation = if (isPureBlack) 6.dp else 14.dp
 
+    val showFxBorder = fxMode != AnimationFxMode.OFF && !reducedMotion &&
+        (showGlow || isDragHighlighted || accentFlashProgress > 0.02f || !isPureBlack)
+
     Box(
         modifier = modifier
             .shadow(
@@ -114,6 +121,22 @@ fun DarkGlassSurface(
                 width = if (isDragHighlighted || accentFlashProgress > 0.1f) 1.5.dp else 1.dp,
                 brush = borderBrush,
                 shape = shape
+            )
+            .then(
+                if (showFxBorder) {
+                    Modifier.animatedFxBorder(
+                        cornerRadius = cornerRadiusForGlow,
+                        fxMode = fxMode,
+                        accentColor = if (isDragHighlighted) ElectricCyan else animatedAccent,
+                        baseBorderColor = tokens.borderColor,
+                        strokeWidth = if (isDragHighlighted || accentFlashProgress > 0.1f) 2.dp else 1.5.dp,
+                        intensity = if (isDragHighlighted) 1.0f else effectiveHighlight.coerceAtLeast(0.5f),
+                        reducedMotion = reducedMotion,
+                        speedMultiplier = speedMultiplier
+                    )
+                } else {
+                    Modifier
+                }
             )
     ) {
         content()

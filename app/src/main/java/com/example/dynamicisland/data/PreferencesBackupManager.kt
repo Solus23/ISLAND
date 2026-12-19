@@ -1,6 +1,7 @@
 package com.example.dynamicisland.data
 
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.GlassClarity
@@ -36,6 +37,7 @@ object PreferencesBackupManager {
             put("glowIntensity", prefs.glowIntensity.toDouble())
             put("animationSpeed", prefs.animationSpeed.toDouble())
             put("accentPreset", prefs.accentPreset.name)
+            put("fxMode", prefs.fxMode.name)
             put("reducedMotion", prefs.reducedMotion)
             put("cutoutProfile", prefs.cutoutProfile.name)
 
@@ -121,6 +123,7 @@ object PreferencesBackupManager {
             glowIntensity = floatInRange(root, "glowIntensity", current.glowIntensity, 0f, 1f),
             animationSpeed = floatInRange(root, "animationSpeed", current.animationSpeed, 0.6f, 1.6f),
             accentPreset = enumOrDefault(root.optString("accentPreset"), current.accentPreset),
+            fxMode = enumOrDefault(root.optString("fxMode"), current.fxMode),
             reducedMotion = root.optBoolean("reducedMotion", current.reducedMotion),
             cutoutProfile = enumOrDefault(root.optString("cutoutProfile"), current.cutoutProfile),
 

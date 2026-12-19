@@ -3,11 +3,14 @@ package com.example.dynamicisland
 import android.app.Notification
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.dynamicisland.data.PreferencesBackupManager
 import com.example.dynamicisland.domain.model.ActivityPriority
+import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.domain.model.DeviceStatusKind
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.JourneyKind
+import com.example.dynamicisland.domain.model.StyleProfile
 import com.example.dynamicisland.domain.usecase.ActivityStateEngine
 import com.example.dynamicisland.domain.usecase.IslandActivityManager
 import com.example.dynamicisland.engine.AnimationEngine
@@ -211,5 +214,30 @@ class AdvancedUpgradeFeaturesTest {
         assertTrue(a14Preset.topMarginDp >= 0f)
         assertTrue(a14Preset.compactWidthDp in 104f..220f)
         assertTrue(a14Preset.summary.contains("Galaxy A14 5G"))
+    }
+
+    @Test
+    fun animationFxMode_backupRoundTripAndStyleProfiles() {
+        val prefs = IslandPreferences(fxMode = AnimationFxMode.NEON_GAMING)
+        val json = PreferencesBackupManager.exportToJson(prefs)
+        val restored = PreferencesBackupManager.importFromJson(json, IslandPreferences()).getOrThrow()
+        assertEquals(AnimationFxMode.NEON_GAMING, restored.fxMode)
+
+        // Legacy backup without fxMode keeps current fallback cleanly
+        val legacyJson = json.replace(Regex("\"fxMode\"\\s*:\\s*\"[^\"]+\",?"), "")
+        val fallback = IslandPreferences(fxMode = AnimationFxMode.ANIME_ENERGY)
+        val legacyRestored = PreferencesBackupManager.importFromJson(legacyJson, fallback).getOrThrow()
+        assertEquals(AnimationFxMode.ANIME_ENERGY, legacyRestored.fxMode)
+
+        assertEquals(AnimationFxMode.NEON_GAMING, StyleProfile.GAMER_COMPACT.applyTo(prefs).fxMode)
+        assertEquals(AnimationFxMode.ANIME_ENERGY, StyleProfile.ORIGIN_OS_6.applyTo(prefs).fxMode)
+        assertEquals(AnimationFxMode.BUBBLY_CLEAN, StyleProfile.MATERIAL_CAPSULE.applyTo(prefs).fxMode)
+        assertEquals(AnimationFxMode.MAGICAL_SPARKLE, StyleProfile.IOS_27_PURE.applyTo(prefs).fxMode)
+        assertEquals(AnimationFxMode.OFF, StyleProfile.MINIMAL_STEALTH.applyTo(prefs).fxMode)
+
+        assertNotNull(AnimationEngine.bubblyScaleSpring(reducedMotion = false, speedMultiplier = 1.1f))
+        assertNotNull(AnimationEngine.bubblyDpSpring(reducedMotion = false, speedMultiplier = 1.0f))
+        assertNotNull(AnimationEngine.bubblyNavEnter(reducedMotion = false, speedMultiplier = 1.0f))
+        assertNotNull(AnimationEngine.bubblyNavExit(reducedMotion = true, speedMultiplier = 1.0f))
     }
 }

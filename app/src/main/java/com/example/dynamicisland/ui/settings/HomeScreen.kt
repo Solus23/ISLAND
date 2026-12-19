@@ -1,7 +1,10 @@
 package com.example.dynamicisland.ui.settings
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,27 +17,33 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BubbleChart
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -42,9 +51,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandUiState
 import com.example.dynamicisland.domain.model.PermissionSnapshot
+import com.example.dynamicisland.engine.AnimationEngine
+import com.example.dynamicisland.ui.components.BubblyEntrance
+import com.example.dynamicisland.ui.components.LocalAnimationFxMode
+import com.example.dynamicisland.ui.components.LocalAnimationSpeed
+import com.example.dynamicisland.ui.components.LocalReducedMotion
 import com.example.dynamicisland.ui.components.NeumorphicActionTile
 import com.example.dynamicisland.ui.components.NeumorphicCard
 import com.example.dynamicisland.ui.components.NeumorphicIconWell
@@ -52,6 +67,7 @@ import com.example.dynamicisland.ui.components.NeumorphicInsetPanel
 import com.example.dynamicisland.ui.components.NeumorphicPillButton
 import com.example.dynamicisland.ui.components.NeumorphicPowerButton
 import com.example.dynamicisland.ui.components.StatusBadgePill
+import com.example.dynamicisland.ui.components.animatedFxBorder
 import com.example.dynamicisland.ui.components.neuRaised
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
 import com.example.dynamicisland.ui.preview.IslandPreviewStage
@@ -83,6 +99,7 @@ fun HomeScreen(
     onSwipeSwitchActivity: (Int) -> Unit,
     onSwipeDismiss: () -> Unit,
     onCollapseOutside: () -> Unit,
+    onUpdatePrefs: ((IslandPreferences) -> IslandPreferences) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
@@ -152,21 +169,53 @@ fun HomeScreen(
 
         // Hero recessed phone-bezel preview stage
         item {
-            IslandPreviewStage(
-                uiState = uiState,
-                prefs = prefs,
-                callbacks = callbacks,
-                onTapToggleExpand = onTapToggleExpand,
-                onLongPressContextMenu = onLongPressContextMenu,
-                onSwipeSwitchActivity = onSwipeSwitchActivity,
-                onSwipeDismiss = onSwipeDismiss,
-                onCollapseOutside = onCollapseOutside,
-                accessibilityActionsAvailable = accessibilityRunning
-            )
+            BubblyEntrance(delayMs = 0) {
+                IslandPreviewStage(
+                    uiState = uiState,
+                    prefs = prefs,
+                    callbacks = callbacks,
+                    onTapToggleExpand = onTapToggleExpand,
+                    onLongPressContextMenu = onLongPressContextMenu,
+                    onSwipeSwitchActivity = onSwipeSwitchActivity,
+                    onSwipeDismiss = onSwipeDismiss,
+                    onCollapseOutside = onCollapseOutside,
+                    accessibilityActionsAvailable = accessibilityRunning
+                )
+            }
+        }
+
+        // One-tap Animation FX Mode strip (Bubbly / Gaming RGB / Anime Aura / Magical / Classic)
+        item {
+            BubblyEntrance(delayMs = 40) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AnimationFxMode.entries.forEach { mode ->
+                        val icon = when (mode) {
+                            AnimationFxMode.MAGICAL_SPARKLE -> Icons.Rounded.AutoAwesome
+                            AnimationFxMode.NEON_GAMING -> Icons.Rounded.SportsEsports
+                            AnimationFxMode.ANIME_ENERGY -> Icons.Rounded.Bolt
+                            AnimationFxMode.BUBBLY_CLEAN -> Icons.Rounded.BubbleChart
+                            AnimationFxMode.OFF -> null
+                        }
+                        NeumorphicPillButton(
+                            text = mode.label,
+                            icon = icon,
+                            emphasized = prefs.fxMode == mode,
+                            onClick = { onUpdatePrefs { it.copy(fxMode = mode) } },
+                            modifier = Modifier.testTag("home_fx_${mode.name.lowercase()}")
+                        )
+                    }
+                }
+            }
         }
 
         // 2-Column Tactile Control Strip
         item {
+            BubblyEntrance(delayMs = 80) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -214,6 +263,7 @@ fun HomeScreen(
                         testTag = "home_bridge_tile"
                     )
                 }
+            }
             }
         }
 
@@ -286,6 +336,7 @@ fun HomeScreen(
 
         // 2x3 Tactile Live Sandbox Grid
         item {
+            BubblyEntrance(delayMs = 120) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -365,6 +416,7 @@ fun HomeScreen(
                     )
                 }
             }
+            }
         }
 
         item { Spacer(Modifier.height(4.dp)) }
@@ -382,14 +434,44 @@ private fun CompactStatTile(
     testTag: String
 ) {
     val neu = MaterialTheme.neu
+    val fxMode = LocalAnimationFxMode.current
+    val reducedMotion = LocalReducedMotion.current
+    val speed = LocalAnimationSpeed.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = AnimationEngine.bubblyScaleSpring(reducedMotion, speed),
+        label = "stat_tile_scale"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .heightIn(min = 82.dp)
             .neuRaised(cornerRadius = 22.dp, elevation = 9.dp, offset = 4.dp)
+            .then(
+                if (pressed) {
+                    Modifier.animatedFxBorder(
+                        cornerRadius = 22.dp,
+                        fxMode = fxMode,
+                        accentColor = tint,
+                        baseBorderColor = neu.border,
+                        strokeWidth = 1.5.dp,
+                        intensity = 0.85f,
+                        reducedMotion = reducedMotion,
+                        speedMultiplier = speed
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clip(RoundedCornerShape(22.dp))
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
