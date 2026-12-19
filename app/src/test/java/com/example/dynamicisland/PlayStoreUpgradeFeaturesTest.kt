@@ -200,14 +200,14 @@ class PlayStoreUpgradeFeaturesTest {
         assertFalse(imported.enableNavigationPill)
         assertEquals(setOf("com.game.one", "com.camera.two"), imported.hiddenInPackages)
 
-        // Clamps out-of-range numeric values & coerces legacy glass/light settings to opaque AMOLED
+        // Clamps out-of-range numeric values & preserves appThemeMode while keeping pill opaque/no-blur
         val legacyPayload = """{"schemaVersion":1,"compactWidthDp":999,"autoHideDurationSec":120,"glassOpacity":0.42,"enableBackdropBlur":true,"appThemeMode":"LIGHT","glassTone":"LIGHT"}"""
         val clamped = PreferencesBackupManager.importFromJson(legacyPayload).getOrThrow()
         assertEquals(220f, clamped.compactWidthDp, 0.01f)
         assertEquals(15, clamped.autoHideDurationSec)
         assertEquals(1.0f, clamped.glassOpacity, 0.001f)
         assertFalse(clamped.enableBackdropBlur)
-        assertEquals(AppThemeMode.DARK, clamped.appThemeMode)
+        assertEquals(AppThemeMode.LIGHT, clamped.appThemeMode)
         assertEquals(GlassTone.DARK, clamped.glassTone)
 
         // Rejects unsupported schemaVersion

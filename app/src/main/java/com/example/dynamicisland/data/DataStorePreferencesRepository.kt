@@ -16,10 +16,15 @@ import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.GlassClarity
 import com.example.dynamicisland.domain.model.GlassTone
+import com.example.dynamicisland.domain.model.IdleTapAction
+import com.example.dynamicisland.domain.model.IslandAnimationFeel
+import com.example.dynamicisland.domain.model.IslandIdleStyle
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.LongPressAction
+import com.example.dynamicisland.domain.model.NotchPetStyle
 import com.example.dynamicisland.domain.model.PerAppRule
+import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.TapAction
 import com.example.dynamicisland.domain.repository.PreferencesRepository
 import kotlinx.coroutines.flow.Flow
@@ -47,14 +52,40 @@ class DataStorePreferencesRepository(
         val GLASS_OPACITY = floatPreferencesKey("glass_opacity")
         val GLOW_INTENSITY = floatPreferencesKey("glow_intensity")
         val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
+        val ANIMATION_FEEL = stringPreferencesKey("animation_feel")
+        val NOTIFICATION_FLASH_ENABLED = booleanPreferencesKey("notification_flash_enabled")
+        val NOTIFICATION_STRETCH_ENABLED = booleanPreferencesKey("notification_stretch_enabled")
+        val CHARGING_PULSE_ENABLED = booleanPreferencesKey("charging_pulse_enabled")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val FX_MODE = stringPreferencesKey("fx_mode")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+
+        val EXPANDED_WIDTH_PERCENT = floatPreferencesKey("expanded_width_percent")
+        val EXPANDED_PADDING_DP = floatPreferencesKey("expanded_padding_dp")
+        val EXPANDED_CORNER_RADIUS_DP = floatPreferencesKey("expanded_corner_radius_dp")
+        val EXPANDED_TOP_OFFSET_DP = floatPreferencesKey("expanded_top_offset_dp")
+        val COMPACT_ICON_SCALE = floatPreferencesKey("compact_icon_scale")
+        val PILL_ALIGNMENT = stringPreferencesKey("pill_alignment")
 
         val ENABLE_SPLIT_BUBBLE = booleanPreferencesKey("enable_split_bubble")
         val ENABLE_LIVE_WAVEFORM = booleanPreferencesKey("enable_live_waveform")
         val ENABLE_ARTWORK_TINT = booleanPreferencesKey("enable_artwork_tint")
         val ENABLE_BACKDROP_BLUR = booleanPreferencesKey("enable_backdrop_blur")
+        val IDLE_STYLE = stringPreferencesKey("idle_style")
+        val EAR_CURVE_RADIUS_DP = floatPreferencesKey("ear_curve_radius_dp")
+        val NOTCH_PET_STYLE = stringPreferencesKey("notch_pet_style")
+        val PIXEL_MATRIX_ENABLED = booleanPreferencesKey("pixel_matrix_enabled")
+        val RGB_CIRCULAR_BORDER = booleanPreferencesKey("rgb_circular_border")
+        val SHOW_PIXEL_EQUALIZER = booleanPreferencesKey("show_pixel_equalizer")
+
+        val SHOW_IDLE_INDICATOR_DOT = booleanPreferencesKey("show_idle_indicator_dot")
+        val SHOW_EXPANDED_ARTWORK = booleanPreferencesKey("show_expanded_artwork")
+        val SHOW_MEDIA_SCRUBBER = booleanPreferencesKey("show_media_scrubber")
+        val SHOW_MEDIA_LYRICS = booleanPreferencesKey("show_media_lyrics")
+        val SHOW_AUDIO_OUTPUT_CHIP = booleanPreferencesKey("show_audio_output_chip")
+        val SHOW_NOTIFICATION_PREVIEW = booleanPreferencesKey("show_notification_preview")
+        val SHOW_HUB_FLIP_CLOCK = booleanPreferencesKey("show_hub_flip_clock")
+        val SHOW_HUB_QUICK_CALC = booleanPreferencesKey("show_hub_quick_calc")
 
         val ENABLE_NOTIFICATIONS = booleanPreferencesKey("enable_notifications")
         val ENABLE_MEDIA = booleanPreferencesKey("enable_media")
@@ -78,6 +109,7 @@ class DataStorePreferencesRepository(
         val ENABLE_OTP_QUICK_COPY = booleanPreferencesKey("enable_otp_quick_copy")
 
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val USE_NEUMORPHISM = booleanPreferencesKey("use_neumorphism")
         val HIDE_WHEN_IDLE = booleanPreferencesKey("hide_when_idle")
         val HIDE_IN_LANDSCAPE = booleanPreferencesKey("hide_in_landscape")
         val SHOW_ON_LOCK_SCREEN = booleanPreferencesKey("show_on_lock_screen")
@@ -91,11 +123,14 @@ class DataStorePreferencesRepository(
         val ALLOWED_PACKAGES = stringSetPreferencesKey("allowed_notification_packages")
 
         val TAP_ACTION = stringPreferencesKey("tap_action")
+        val IDLE_TAP_ACTION = stringPreferencesKey("idle_tap_action")
+        val TAP_OUTSIDE_COLLAPSE = booleanPreferencesKey("tap_outside_collapse")
         val LONG_PRESS_ACTION = stringPreferencesKey("long_press_action")
         val SWIPE_HORIZONTAL = booleanPreferencesKey("swipe_horizontal")
         val SWIPE_UP_DISMISS = booleanPreferencesKey("swipe_up_dismiss")
         val GESTURE_SENSITIVITY = floatPreferencesKey("gesture_sensitivity")
         val AUTO_HIDE_DURATION_SEC = intPreferencesKey("auto_hide_duration_sec")
+        val EXPANDED_AUTO_COLLAPSE_SEC = intPreferencesKey("expanded_auto_collapse_sec")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val CUTOUT_PROFILE = stringPreferencesKey("cutout_profile")
@@ -123,14 +158,38 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.GLASS_OPACITY] = 1.0f
             mutablePrefs[Keys.GLOW_INTENSITY] = updated.glowIntensity
             mutablePrefs[Keys.ANIMATION_SPEED] = updated.animationSpeed
+            mutablePrefs[Keys.ANIMATION_FEEL] = updated.animationFeel.name
+            mutablePrefs[Keys.NOTIFICATION_FLASH_ENABLED] = updated.notificationFlashEnabled
+            mutablePrefs[Keys.NOTIFICATION_STRETCH_ENABLED] = updated.notificationStretchEnabled
+            mutablePrefs[Keys.CHARGING_PULSE_ENABLED] = updated.chargingPulseEnabled
             mutablePrefs[Keys.ACCENT_PRESET] = updated.accentPreset.name
             mutablePrefs[Keys.FX_MODE] = updated.fxMode.name
             mutablePrefs[Keys.REDUCED_MOTION] = updated.reducedMotion
             mutablePrefs[Keys.CUTOUT_PROFILE] = updated.cutoutProfile.name
+            mutablePrefs[Keys.EXPANDED_WIDTH_PERCENT] = updated.expandedWidthPercent
+            mutablePrefs[Keys.EXPANDED_PADDING_DP] = updated.expandedPaddingDp
+            mutablePrefs[Keys.EXPANDED_CORNER_RADIUS_DP] = updated.expandedCornerRadiusDp
+            mutablePrefs[Keys.EXPANDED_TOP_OFFSET_DP] = updated.expandedTopOffsetDp
+            mutablePrefs[Keys.COMPACT_ICON_SCALE] = updated.compactIconScale
+            mutablePrefs[Keys.PILL_ALIGNMENT] = updated.pillAlignment.name
             mutablePrefs[Keys.ENABLE_SPLIT_BUBBLE] = updated.enableSplitBubble
             mutablePrefs[Keys.ENABLE_LIVE_WAVEFORM] = updated.enableLiveWaveform
             mutablePrefs[Keys.ENABLE_ARTWORK_TINT] = updated.enableArtworkTint
             mutablePrefs[Keys.ENABLE_BACKDROP_BLUR] = false
+            mutablePrefs[Keys.IDLE_STYLE] = updated.idleStyle.name
+            mutablePrefs[Keys.EAR_CURVE_RADIUS_DP] = updated.earCurveRadiusDp
+            mutablePrefs[Keys.NOTCH_PET_STYLE] = updated.notchPetStyle.name
+            mutablePrefs[Keys.PIXEL_MATRIX_ENABLED] = updated.pixelMatrixEnabled
+            mutablePrefs[Keys.RGB_CIRCULAR_BORDER] = updated.rgbCircularBorderEnabled
+            mutablePrefs[Keys.SHOW_PIXEL_EQUALIZER] = updated.showPixelEqualizer
+            mutablePrefs[Keys.SHOW_IDLE_INDICATOR_DOT] = updated.showIdleIndicatorDot
+            mutablePrefs[Keys.SHOW_EXPANDED_ARTWORK] = updated.showExpandedArtwork
+            mutablePrefs[Keys.SHOW_MEDIA_SCRUBBER] = updated.showMediaScrubber
+            mutablePrefs[Keys.SHOW_MEDIA_LYRICS] = updated.showMediaLyrics
+            mutablePrefs[Keys.SHOW_AUDIO_OUTPUT_CHIP] = updated.showAudioOutputChip
+            mutablePrefs[Keys.SHOW_NOTIFICATION_PREVIEW] = updated.showNotificationPreview
+            mutablePrefs[Keys.SHOW_HUB_FLIP_CLOCK] = updated.showHubFlipClock
+            mutablePrefs[Keys.SHOW_HUB_QUICK_CALC] = updated.showHubQuickCalc
             mutablePrefs[Keys.ENABLE_NOTIFICATIONS] = updated.enableNotifications
             mutablePrefs[Keys.ENABLE_MEDIA] = updated.enableMedia
             mutablePrefs[Keys.ENABLE_CHARGING] = updated.enableCharging
@@ -151,7 +210,8 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.ENABLE_NAVIGATION_PILL] = updated.enableNavigationPill
             mutablePrefs[Keys.ENABLE_DOWNLOAD_PROGRESS] = updated.enableDownloadProgress
             mutablePrefs[Keys.ENABLE_OTP_QUICK_COPY] = updated.enableOtpQuickCopy
-            mutablePrefs[Keys.APP_THEME_MODE] = AppThemeMode.DARK.name
+            mutablePrefs[Keys.APP_THEME_MODE] = updated.appThemeMode.name
+            mutablePrefs[Keys.USE_NEUMORPHISM] = updated.useNeumorphism
             mutablePrefs[Keys.HIDE_WHEN_IDLE] = updated.hideWhenIdle
             mutablePrefs[Keys.HIDE_IN_LANDSCAPE] = updated.hideInLandscape
             mutablePrefs[Keys.SHOW_ON_LOCK_SCREEN] = updated.showOnLockScreen
@@ -164,6 +224,8 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.FILTER_ALL_APPS] = updated.filterAllApps
             mutablePrefs[Keys.ALLOWED_PACKAGES] = updated.allowedNotificationPackages
             mutablePrefs[Keys.TAP_ACTION] = updated.tapAction.name
+            mutablePrefs[Keys.IDLE_TAP_ACTION] = updated.idleTapAction.name
+            mutablePrefs[Keys.TAP_OUTSIDE_COLLAPSE] = updated.tapOutsideToCollapse
             mutablePrefs[Keys.DOUBLE_TAP_OPENS_APP] = updated.doubleTapOpensApp
             mutablePrefs[Keys.DRAG_REPOSITION_ENABLED] = updated.dragRepositionEnabled
             mutablePrefs[Keys.LONG_PRESS_ACTION] = updated.longPressAction.name
@@ -171,6 +233,7 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.SWIPE_UP_DISMISS] = updated.swipeUpToDismissEnabled
             mutablePrefs[Keys.GESTURE_SENSITIVITY] = updated.gestureSensitivity
             mutablePrefs[Keys.AUTO_HIDE_DURATION_SEC] = updated.autoHideDurationSec
+            mutablePrefs[Keys.EXPANDED_AUTO_COLLAPSE_SEC] = updated.expandedAutoCollapseSec
             mutablePrefs[Keys.HAPTIC_FEEDBACK] = updated.hapticFeedback
             mutablePrefs[Keys.AUTO_START_ON_BOOT] = updated.autoStartOnBoot
         }
@@ -196,6 +259,11 @@ class DataStorePreferencesRepository(
             glassOpacity = 1.0f,
             glowIntensity = prefs[Keys.GLOW_INTENSITY] ?: 0.55f,
             animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
+            animationFeel = prefs[Keys.ANIMATION_FEEL]?.let { runCatching { IslandAnimationFeel.valueOf(it) }.getOrNull() }
+                ?: IslandAnimationFeel.FLUID,
+            notificationFlashEnabled = prefs[Keys.NOTIFICATION_FLASH_ENABLED] ?: true,
+            notificationStretchEnabled = prefs[Keys.NOTIFICATION_STRETCH_ENABLED] ?: true,
+            chargingPulseEnabled = prefs[Keys.CHARGING_PULSE_ENABLED] ?: true,
             accentPreset = prefs[Keys.ACCENT_PRESET]?.let { runCatching { AccentPreset.valueOf(it) }.getOrNull() }
                 ?: AccentPreset.ADAPTIVE,
             fxMode = prefs[Keys.FX_MODE]?.let { runCatching { AnimationFxMode.valueOf(it) }.getOrNull() }
@@ -203,10 +271,33 @@ class DataStorePreferencesRepository(
             reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
             cutoutProfile = prefs[Keys.CUTOUT_PROFILE]?.let { runCatching { CutoutProfile.valueOf(it) }.getOrNull() }
                 ?: CutoutProfile.AUTO,
+            expandedWidthPercent = prefs[Keys.EXPANDED_WIDTH_PERCENT] ?: 94f,
+            expandedPaddingDp = prefs[Keys.EXPANDED_PADDING_DP] ?: 16f,
+            expandedCornerRadiusDp = prefs[Keys.EXPANDED_CORNER_RADIUS_DP] ?: 28f,
+            expandedTopOffsetDp = prefs[Keys.EXPANDED_TOP_OFFSET_DP] ?: 0f,
+            compactIconScale = prefs[Keys.COMPACT_ICON_SCALE] ?: 1.0f,
+            pillAlignment = prefs[Keys.PILL_ALIGNMENT]?.let { runCatching { PillAlignment.valueOf(it) }.getOrNull() }
+                ?: PillAlignment.CENTER,
             enableSplitBubble = prefs[Keys.ENABLE_SPLIT_BUBBLE] ?: true,
             enableLiveWaveform = prefs[Keys.ENABLE_LIVE_WAVEFORM] ?: true,
             enableArtworkTint = prefs[Keys.ENABLE_ARTWORK_TINT] ?: true,
             enableBackdropBlur = false,
+            idleStyle = prefs[Keys.IDLE_STYLE]?.let { runCatching { IslandIdleStyle.valueOf(it) }.getOrNull() }
+                ?: IslandIdleStyle.FLOATING_PILL,
+            earCurveRadiusDp = prefs[Keys.EAR_CURVE_RADIUS_DP] ?: 13f,
+            notchPetStyle = prefs[Keys.NOTCH_PET_STYLE]?.let { runCatching { NotchPetStyle.valueOf(it) }.getOrNull() }
+                ?: NotchPetStyle.CYBER_CAT,
+            pixelMatrixEnabled = prefs[Keys.PIXEL_MATRIX_ENABLED] ?: true,
+            rgbCircularBorderEnabled = prefs[Keys.RGB_CIRCULAR_BORDER] ?: true,
+            showPixelEqualizer = prefs[Keys.SHOW_PIXEL_EQUALIZER] ?: true,
+            showIdleIndicatorDot = prefs[Keys.SHOW_IDLE_INDICATOR_DOT] ?: true,
+            showExpandedArtwork = prefs[Keys.SHOW_EXPANDED_ARTWORK] ?: true,
+            showMediaScrubber = prefs[Keys.SHOW_MEDIA_SCRUBBER] ?: true,
+            showMediaLyrics = prefs[Keys.SHOW_MEDIA_LYRICS] ?: true,
+            showAudioOutputChip = prefs[Keys.SHOW_AUDIO_OUTPUT_CHIP] ?: true,
+            showNotificationPreview = prefs[Keys.SHOW_NOTIFICATION_PREVIEW] ?: true,
+            showHubFlipClock = prefs[Keys.SHOW_HUB_FLIP_CLOCK] ?: true,
+            showHubQuickCalc = prefs[Keys.SHOW_HUB_QUICK_CALC] ?: true,
             enableNotifications = prefs[Keys.ENABLE_NOTIFICATIONS] ?: true,
             enableMedia = prefs[Keys.ENABLE_MEDIA] ?: true,
             enableCharging = prefs[Keys.ENABLE_CHARGING] ?: true,
@@ -227,7 +318,9 @@ class DataStorePreferencesRepository(
             enableNavigationPill = prefs[Keys.ENABLE_NAVIGATION_PILL] ?: true,
             enableDownloadProgress = prefs[Keys.ENABLE_DOWNLOAD_PROGRESS] ?: true,
             enableOtpQuickCopy = prefs[Keys.ENABLE_OTP_QUICK_COPY] ?: true,
-            appThemeMode = AppThemeMode.DARK,
+            appThemeMode = prefs[Keys.APP_THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
+                ?: AppThemeMode.SYSTEM,
+            useNeumorphism = prefs[Keys.USE_NEUMORPHISM] ?: true,
             hideWhenIdle = prefs[Keys.HIDE_WHEN_IDLE] ?: false,
             hideInLandscape = prefs[Keys.HIDE_IN_LANDSCAPE] ?: true,
             showOnLockScreen = prefs[Keys.SHOW_ON_LOCK_SCREEN] ?: true,
@@ -241,6 +334,9 @@ class DataStorePreferencesRepository(
             allowedNotificationPackages = prefs[Keys.ALLOWED_PACKAGES] ?: emptySet(),
             tapAction = prefs[Keys.TAP_ACTION]?.let { runCatching { TapAction.valueOf(it) }.getOrNull() }
                 ?: TapAction.EXPAND_COLLAPSE,
+            idleTapAction = prefs[Keys.IDLE_TAP_ACTION]?.let { runCatching { IdleTapAction.valueOf(it) }.getOrNull() }
+                ?: IdleTapAction.NONE,
+            tapOutsideToCollapse = prefs[Keys.TAP_OUTSIDE_COLLAPSE] ?: true,
             doubleTapOpensApp = prefs[Keys.DOUBLE_TAP_OPENS_APP] ?: true,
             dragRepositionEnabled = prefs[Keys.DRAG_REPOSITION_ENABLED] ?: false,
             longPressAction = prefs[Keys.LONG_PRESS_ACTION]?.let { runCatching { LongPressAction.valueOf(it) }.getOrNull() }
@@ -249,6 +345,7 @@ class DataStorePreferencesRepository(
             swipeUpToDismissEnabled = prefs[Keys.SWIPE_UP_DISMISS] ?: true,
             gestureSensitivity = prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f,
             autoHideDurationSec = prefs[Keys.AUTO_HIDE_DURATION_SEC] ?: 5,
+            expandedAutoCollapseSec = prefs[Keys.EXPANDED_AUTO_COLLAPSE_SEC] ?: 0,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false
         )

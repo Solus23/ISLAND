@@ -42,16 +42,15 @@ import com.example.dynamicisland.domain.model.IslandUiState
 import com.example.dynamicisland.ui.components.FxEnergyBeam
 import com.example.dynamicisland.ui.components.MagicalParticleCanvas
 import com.example.dynamicisland.ui.components.animatedFxBorder
+import com.example.dynamicisland.ui.components.neuRaised
 import com.example.dynamicisland.ui.island.DynamicIslandView
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalInset
-import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.CrystalWhite
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.FrostMuted
-import com.example.ui.theme.OriginViolet
+import com.example.ui.theme.neu
 
 @Composable
 fun IslandPreviewStage(
@@ -78,19 +77,22 @@ fun IslandPreviewStage(
         280.dp
     }
 
+    val neu = MaterialTheme.neu
     val accentColor = Color(prefs.accentPreset.colorHex)
-    // Solid opaque charcoal preview frame with crisp hairline border (zero blur, zero glass)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(CharcoalPanel)
-            .border(1.dp, CharcoalBorder, RoundedCornerShape(28.dp))
+            .neuRaised(
+                cornerRadius = 28.dp,
+                elevation = 10.dp,
+                offset = 5.dp,
+                baseColor = neu.panel
+            )
             .animatedFxBorder(
                 cornerRadius = 28.dp,
                 fxMode = prefs.fxMode,
                 accentColor = accentColor,
-                baseBorderColor = CharcoalBorder,
+                baseBorderColor = neu.border,
                 strokeWidth = 1.5.dp,
                 intensity = (0.45f + prefs.glowIntensity * 0.55f).coerceIn(0f, 1f),
                 reducedMotion = prefs.reducedMotion,
@@ -124,7 +126,7 @@ fun IslandPreviewStage(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {
-                        if (uiState.displayState == IslandDisplayState.EXPANDED) {
+                        if (prefs.tapOutsideToCollapse && uiState.displayState == IslandDisplayState.EXPANDED) {
                             onCollapseOutside()
                         }
                     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.SwipeUp
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.dynamicisland.domain.model.IdleTapAction
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.LongPressAction
 import com.example.dynamicisland.domain.model.TapAction
@@ -157,6 +159,19 @@ fun GesturesScreen(
                     onSelect = { action -> onUpdatePrefs { it.copy(longPressAction = action) } },
                     testTagPrefix = "long_press_action"
                 )
+
+                Text(
+                    text = stringResource(R.string.idle_tap_action_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
+                )
+                NeumorphicSegmentBar(
+                    options = IdleTapAction.entries,
+                    selected = prefs.idleTapAction,
+                    labelProvider = { it.label },
+                    onSelect = { action -> onUpdatePrefs { it.copy(idleTapAction = action) } },
+                    testTagPrefix = "idle_tap_action"
+                )
             }
         }
 
@@ -210,6 +225,14 @@ fun GesturesScreen(
                     testTag = "toggle_haptic_feedback"
                 )
 
+                ToggleSettingRow(
+                    title = stringResource(R.string.tap_outside_collapse_label),
+                    subtitle = stringResource(R.string.tap_outside_collapse_desc),
+                    icon = Icons.Rounded.Close,
+                    checked = prefs.tapOutsideToCollapse,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(tapOutsideToCollapse = v) } },
+                    testTag = "toggle_tap_outside_collapse"
+                )
                 SliderSettingRow(
                     label = stringResource(R.string.gesture_sensitivity_label),
                     value = prefs.gestureSensitivity,
@@ -226,6 +249,18 @@ fun GesturesScreen(
                     valueFormatter = { "${it.roundToIntStep()} sec" },
                     onValueChange = { v -> onUpdatePrefs { it.copy(autoHideDurationSec = v.roundToIntStep()) } },
                     testTag = "slider_auto_hide"
+                )
+                SliderSettingRow(
+                    label = stringResource(R.string.expanded_auto_collapse_label),
+                    value = prefs.expandedAutoCollapseSec.toFloat(),
+                    valueRange = 0f..20f,
+                    steps = 19,
+                    valueFormatter = {
+                        val s = it.roundToIntStep()
+                        if (s == 0) "Off" else "$s sec"
+                    },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(expandedAutoCollapseSec = v.roundToIntStep()) } },
+                    testTag = "slider_expanded_auto_collapse"
                 )
             }
         }

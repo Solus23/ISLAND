@@ -141,7 +141,7 @@ fun CompactIslandContent(
                 ) {
                     PrivacyIndicatorDots(privacyDots = privacyDots, dotSizeDp = 7)
                 }
-            } else {
+            } else if (prefs.showIdleIndicatorDot) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
@@ -231,6 +231,18 @@ fun SecondaryActivityBubble(
     val tint = LiquidGlassEngine.activityTint(activity.type)
     val bubbleSize = prefs.compactHeightDp.coerceIn(32f, 44f).dp
     val bubbleTokens = baseTokens.copy(accentColor = tint)
+    val spinPhase = if (!prefs.reducedMotion) {
+        val infinite = rememberInfiniteTransition(label = "mini_bubble_ring")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+            label = "mini_bubble_spin"
+        )
+        p
+    } else {
+        0f
+    }
 
     Box(
         modifier = modifier
@@ -246,12 +258,69 @@ fun SecondaryActivityBubble(
             tokens = bubbleTokens,
             cornerRadiusForGlow = bubbleSize / 2,
             glowIntensity = prefs.glowIntensity * 0.7f,
-            showGlow = prefs.glowIntensity > 0.08f
+            showGlow = prefs.glowIntensity > 0.08f,
+            reducedMotion = prefs.reducedMotion,
+            rgbCircularBorderEnabled = prefs.rgbCircularBorderEnabled
         ) {
             Box(
                 modifier = Modifier.size(bubbleSize),
                 contentAlignment = Alignment.Center
             ) {
+                Canvas(modifier = Modifier.size(bubbleSize - 4.dp)) {
+                    val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                    when (activity) {
+                        is IslandActivity.BatteryStatus -> {
+                            val frac = (activity.percentage / 100f).coerceIn(0.08f, 1f)
+                            drawArc(
+                                color = tint,
+                                startAngle = -90f,
+                                sweepAngle = 360f * frac,
+                                useCenter = false,
+                                style = stroke
+                            )
+                        }
+                        is IslandActivity.TimerActivity -> {
+                            val frac = if (activity.totalDurationMs > 0L) {
+                                (activity.remainingMs.toFloat() / activity.totalDurationMs.toFloat()).coerceIn(0.06f, 1f)
+                            } else 0.5f
+                            drawArc(
+                                color = tint,
+                                startAngle = -90f,
+                                sweepAngle = 360f * frac,
+                                useCenter = false,
+                                style = stroke
+                            )
+                        }
+                        is IslandActivity.LiveProgressActivity -> {
+                            if (!activity.isIndeterminate) {
+                                drawArc(
+                                    color = tint,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * activity.progress.coerceIn(0.06f, 1f),
+                                    useCenter = false,
+                                    style = stroke
+                                )
+                            } else {
+                                drawArc(
+                                    color = tint.copy(alpha = 0.85f),
+                                    startAngle = spinPhase,
+                                    sweepAngle = 115f,
+                                    useCenter = false,
+                                    style = stroke
+                                )
+                            }
+                        }
+                        else -> {
+                            drawArc(
+                                color = tint.copy(alpha = 0.82f),
+                                startAngle = spinPhase,
+                                sweepAngle = 110f,
+                                useCenter = false,
+                                style = stroke
+                            )
+                        }
+                    }
+                }
                 Icon(
                     imageVector = iconForActivity(activity),
                     contentDescription = "Switch to ${activity.type.name}",
@@ -269,6 +338,9 @@ private fun CompactLeadingVisual(
     accentColor: Color,
     prefs: IslandPreferences
 ) {
+    val iconScale = prefs.compactIconScale.coerceIn(0.8f, 1.3f)
+    val badgeSizeDp = (22f * iconScale).roundToInt().coerceIn(18, 28)
+    val innerIconDp = (14f * iconScale).dp
     when (activity) {
         is IslandActivity.MediaPlayback -> {
             BitmapOrIconBadge(
@@ -276,7 +348,7 @@ private fun CompactLeadingVisual(
                 fallbackIcon = Icons.Rounded.MusicNote,
                 tint = accentColor,
                 contentDescription = activity.title,
-                sizeDp = 22,
+                sizeDp = badgeSizeDp,
                 roundedSquare = true
             )
         }
@@ -285,7 +357,8 @@ private fun CompactLeadingVisual(
                 bitmap = activity.appIcon,
                 fallbackIcon = if (activity.otpCode != null) Icons.Rounded.Pin else Icons.Rounded.NotificationsActive,
                 tint = accentColor,
-                contentDescription = activity.appName
+                contentDescription = activity.appName,
+                sizeDp = badgeSizeDp
             )
         }
         is IslandActivity.SmartDropActivity -> {
@@ -294,7 +367,7 @@ private fun CompactLeadingVisual(
                 fallbackIcon = iconForActivity(activity),
                 tint = accentColor,
                 contentDescription = activity.kind.label,
-                sizeDp = 22,
+                sizeDp = badgeSizeDp,
                 roundedSquare = activity.previewBitmap != null
             )
         }
@@ -322,7 +395,7 @@ private fun CompactLeadingVisual(
         else -> {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(badgeSizeDp.dp)
                     .clip(CircleShape)
                     .background(accentColor.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
@@ -331,7 +404,7 @@ private fun CompactLeadingVisual(
                     imageVector = iconForActivity(activity),
                     contentDescription = activity.type.name,
                     tint = accentColor,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(innerIconDp)
                 )
             }
         }
@@ -531,11 +604,19 @@ private fun CompactTrailingIndicator(
                 }
             }
             is IslandActivity.MediaPlayback -> {
-                CompactAudioBars(
-                    isPlaying = activity.isPlaying,
-                    animate = activity.isPlaying && prefs.enableLiveWaveform && !prefs.reducedMotion,
-                    accentColor = accentColor
-                )
+                if (prefs.showPixelEqualizer) {
+                    PixelEqualizerBars(
+                        accentColor = accentColor,
+                        isPlaying = activity.isPlaying,
+                        animate = activity.isPlaying && prefs.enableLiveWaveform && !prefs.reducedMotion
+                    )
+                } else {
+                    CompactAudioBars(
+                        isPlaying = activity.isPlaying,
+                        animate = activity.isPlaying && prefs.enableLiveWaveform && !prefs.reducedMotion,
+                        accentColor = accentColor
+                    )
+                }
             }
             is IslandActivity.RingerStatus -> {
                 Text(

@@ -27,9 +27,32 @@ enum class GlassTone(val label: String) {
 }
 
 enum class AppThemeMode(val label: String) {
-    LIGHT("AMOLED Dark"),
-    DARK("AMOLED Dark"),
-    SYSTEM("AMOLED Dark")
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
+enum class IslandAnimationFeel(
+    val label: String,
+    val damping: Float,
+    val stiffness: Float
+) {
+    FLUID("Fluid", 0.86f, 410f),
+    BUBBLY("Bubbly", 0.60f, 430f),
+    SNAPPY("Snappy", 0.92f, 580f),
+    SOFT("Soft", 0.78f, 300f)
+}
+
+enum class PillAlignment(val label: String) {
+    START("Left"),
+    CENTER("Center"),
+    END("Right")
+}
+
+enum class IdleTapAction(val label: String) {
+    NONE("Nothing"),
+    OPEN_APP("Open App"),
+    QUICK_HUB("Quick Hub")
 }
 
 enum class AccentPreset(val label: String, val colorHex: Long) {
@@ -51,6 +74,18 @@ enum class AnimationFxMode(val label: String, val subtitle: String) {
     NEON_GAMING("Gaming RGB", "Chasing neon RGB sweep & micro-nodes"),
     ANIME_ENERGY("Anime Aura", "Electric speed-lines & twin energy arcs"),
     MAGICAL_SPARKLE("Magical", "Twinkling starlight sparkles & prism shimmer")
+}
+
+enum class IslandIdleStyle(val label: String, val subtitle: String) {
+    FLOATING_PILL("Floating Pill", "Classic rounded pill below status edge"),
+    CAMERA_ATTACHED("Camera Collar", "Bezier ear curves hugging the camera cutout")
+}
+
+enum class NotchPetStyle(val label: String) {
+    NONE("Off"),
+    CYBER_CAT("Cyber Cat"),
+    GHOST("Pixel Ghost"),
+    ORB("Pulse Orb")
 }
 
 enum class TapAction(val label: String) {
@@ -81,8 +116,8 @@ data class PerAppRule(
 )
 
 /**
- * Built-in one-tap opaque AMOLED theme profiles.
- * Strictly zero glass, zero blur, zero translucency. Preserves user-calibrated cutout dimensions.
+ * Built-in one-tap pill style profiles.
+ * Preserves user-calibrated cutout dimensions and companion app theme mode.
  */
 enum class StyleProfile(val label: String, val subtitle: String) {
     IOS_27_PURE("AMOLED Pure", "Pure black pill & pure black panels"),
@@ -98,14 +133,15 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.ADAPTIVE,
             cornerRadiusDp = 30f,
+            expandedCornerRadiusDp = 30f,
             glassOpacity = 1.0f,
             glowIntensity = 0.42f,
             animationSpeed = 1.0f,
+            animationFeel = IslandAnimationFeel.FLUID,
             enableSplitBubble = true,
             enableLiveWaveform = true,
             enableArtworkTint = true,
             enableBackdropBlur = false,
-            appThemeMode = AppThemeMode.DARK,
             reducedMotion = false,
             fxMode = AnimationFxMode.MAGICAL_SPARKLE
         )
@@ -115,14 +151,15 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.ORIGIN_VIOLET,
             cornerRadiusDp = 28f,
+            expandedCornerRadiusDp = 28f,
             glassOpacity = 1.0f,
             glowIntensity = 0.78f,
             animationSpeed = 1.1f,
+            animationFeel = IslandAnimationFeel.BUBBLY,
             enableSplitBubble = true,
             enableLiveWaveform = true,
             enableArtworkTint = true,
             enableBackdropBlur = false,
-            appThemeMode = AppThemeMode.DARK,
             reducedMotion = false,
             fxMode = AnimationFxMode.ANIME_ENERGY
         )
@@ -132,14 +169,15 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.ELECTRIC_CYAN,
             cornerRadiusDp = 26f,
+            expandedCornerRadiusDp = 26f,
             glassOpacity = 1.0f,
             glowIntensity = 0.48f,
             animationSpeed = 1.05f,
+            animationFeel = IslandAnimationFeel.FLUID,
             enableSplitBubble = false,
             enableLiveWaveform = true,
             enableArtworkTint = true,
             enableBackdropBlur = false,
-            appThemeMode = AppThemeMode.DARK,
             reducedMotion = false,
             fxMode = AnimationFxMode.BUBBLY_CLEAN
         )
@@ -149,14 +187,15 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.ADAPTIVE,
             cornerRadiusDp = 24f,
+            expandedCornerRadiusDp = 24f,
             glassOpacity = 1.0f,
             glowIntensity = 0.12f,
             animationSpeed = 1.2f,
+            animationFeel = IslandAnimationFeel.SNAPPY,
             enableSplitBubble = false,
             enableLiveWaveform = false,
             enableArtworkTint = false,
             enableBackdropBlur = false,
-            appThemeMode = AppThemeMode.DARK,
             hideWhenIdle = true,
             reducedMotion = true,
             fxMode = AnimationFxMode.OFF
@@ -167,14 +206,15 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.EMERALD,
             cornerRadiusDp = 22f,
+            expandedCornerRadiusDp = 22f,
             glassOpacity = 1.0f,
             glowIntensity = 0.55f,
             animationSpeed = 1.45f,
+            animationFeel = IslandAnimationFeel.SNAPPY,
             enableSplitBubble = false,
             enableLiveWaveform = false,
             enableArtworkTint = false,
             enableBackdropBlur = false,
-            appThemeMode = AppThemeMode.DARK,
             hideInLandscape = true,
             reducedMotion = false,
             fxMode = AnimationFxMode.NEON_GAMING
@@ -195,16 +235,44 @@ data class IslandPreferences(
     val glassOpacity: Float = 1.0f,
     val glowIntensity: Float = 0.55f,
     val animationSpeed: Float = 1.0f,
+    val animationFeel: IslandAnimationFeel = IslandAnimationFeel.FLUID,
+    val notificationFlashEnabled: Boolean = true,
+    val notificationStretchEnabled: Boolean = true,
+    val chargingPulseEnabled: Boolean = true,
     val accentPreset: AccentPreset = AccentPreset.ADAPTIVE,
     val fxMode: AnimationFxMode = AnimationFxMode.MAGICAL_SPARKLE,
     val reducedMotion: Boolean = false,
     val cutoutProfile: CutoutProfile = CutoutProfile.AUTO,
 
-    // Visual enhancements (strictly opaque — blur permanently disabled)
+    // Extended pill size & position controls
+    val expandedWidthPercent: Float = 94f,
+    val expandedPaddingDp: Float = 16f,
+    val expandedCornerRadiusDp: Float = 28f,
+    val expandedTopOffsetDp: Float = 0f,
+    val compactIconScale: Float = 1.0f,
+    val pillAlignment: PillAlignment = PillAlignment.CENTER,
+
+    // Visual enhancements
     val enableSplitBubble: Boolean = true,
     val enableLiveWaveform: Boolean = true,
     val enableArtworkTint: Boolean = true,
     val enableBackdropBlur: Boolean = false,
+    val idleStyle: IslandIdleStyle = IslandIdleStyle.FLOATING_PILL,
+    val earCurveRadiusDp: Float = 13f,
+    val notchPetStyle: NotchPetStyle = NotchPetStyle.CYBER_CAT,
+    val pixelMatrixEnabled: Boolean = true,
+    val rgbCircularBorderEnabled: Boolean = true,
+    val showPixelEqualizer: Boolean = true,
+
+    // What is shown toggles (compact & expanded)
+    val showIdleIndicatorDot: Boolean = true,
+    val showExpandedArtwork: Boolean = true,
+    val showMediaScrubber: Boolean = true,
+    val showMediaLyrics: Boolean = true,
+    val showAudioOutputChip: Boolean = true,
+    val showNotificationPreview: Boolean = true,
+    val showHubFlipClock: Boolean = true,
+    val showHubQuickCalc: Boolean = true,
 
     // Activity toggles
     val enableNotifications: Boolean = true,
@@ -230,8 +298,9 @@ data class IslandPreferences(
     val enableDownloadProgress: Boolean = true,
     val enableOtpQuickCopy: Boolean = true,
 
-    // Companion app theme (locked to AMOLED dark) & visibility rules
-    val appThemeMode: AppThemeMode = AppThemeMode.DARK,
+    // Companion app theme & visibility rules
+    val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val useNeumorphism: Boolean = true,
     val hideWhenIdle: Boolean = false,
     val hideInLandscape: Boolean = true,
     val showOnLockScreen: Boolean = true,
@@ -250,8 +319,10 @@ data class IslandPreferences(
     val filterAllApps: Boolean = true,
     val allowedNotificationPackages: Set<String> = emptySet(),
 
-    // Gestures
+    // Gestures & Interactive controls
     val tapAction: TapAction = TapAction.EXPAND_COLLAPSE,
+    val idleTapAction: IdleTapAction = IdleTapAction.NONE,
+    val tapOutsideToCollapse: Boolean = true,
     val doubleTapOpensApp: Boolean = true,
     val dragRepositionEnabled: Boolean = false,
     val longPressAction: LongPressAction = LongPressAction.CONTEXT_MENU,
@@ -259,6 +330,7 @@ data class IslandPreferences(
     val swipeUpToDismissEnabled: Boolean = true,
     val gestureSensitivity: Float = 1.0f,
     val autoHideDurationSec: Int = 5,
+    val expandedAutoCollapseSec: Int = 0,
     val hapticFeedback: Boolean = true,
     val autoStartOnBoot: Boolean = false
 )

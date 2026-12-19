@@ -17,19 +17,34 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BubbleChart
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenLockPortrait
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Subject
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Workspaces
 import androidx.compose.material3.Icon
@@ -56,11 +71,16 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.dynamicisland.domain.model.AccentPreset
 import com.example.dynamicisland.domain.model.AnimationFxMode
+import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.InstalledAppInfo
+import com.example.dynamicisland.domain.model.IslandAnimationFeel
+import com.example.dynamicisland.domain.model.IslandIdleStyle
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.IslandUiState
+import com.example.dynamicisland.domain.model.NotchPetStyle
+import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.StyleProfile
 import com.example.dynamicisland.ui.components.GlassDashboardCard
 import com.example.dynamicisland.ui.components.NeumorphicInsetPanel
@@ -110,8 +130,8 @@ fun AppearanceScreen(
     ) {
         item {
             SectionHeader(
-                title = "Opaque AMOLED Studio",
-                subtitle = "Pure black pill, solid charcoal panels, and cutout calibration"
+                title = "Theme & Pill Studio",
+                subtitle = "Light/Dark/System themes, Neumorphism UI, and pill controls"
             )
         }
 
@@ -130,17 +150,49 @@ fun AppearanceScreen(
             )
         }
 
-        // Opaque AMOLED Studio Card
+        // Companion App Theme & Neumorphism Card
         item {
             GlassDashboardCard {
                 Text(
-                    text = "Surface & Style Presets",
+                    text = stringResource(R.string.app_theme_label),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = neu.ink
                 )
                 Text(
-                    text = "Strictly opaque AMOLED black & charcoal surfaces — zero blur, zero transparency.",
+                    text = stringResource(R.string.app_theme_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+                NeumorphicSegmentBar(
+                    options = AppThemeMode.entries,
+                    selected = prefs.appThemeMode,
+                    labelProvider = { it.label },
+                    onSelect = { mode -> onUpdatePrefs { it.copy(appThemeMode = mode) } },
+                    testTagPrefix = "app_theme_mode"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.neumorphism_theme_label),
+                    subtitle = stringResource(R.string.neumorphism_theme_desc),
+                    icon = Icons.Rounded.Layers,
+                    checked = prefs.useNeumorphism,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(useNeumorphism = v) } },
+                    testTag = "toggle_neumorphism_theme"
+                )
+            }
+        }
+
+        // Pill Surface & Style Presets Card
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = "Pill Surface & Style Presets",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = "Choose pill finish and accent glow while preserving your calibrated cutout offset.",
                     style = MaterialTheme.typography.bodySmall,
                     color = neu.mutedInk
                 )
@@ -348,6 +400,80 @@ fun AppearanceScreen(
                     onValueChange = { v -> onUpdatePrefs { it.copy(cornerRadiusDp = v) } },
                     testTag = "slider_corner_radius"
                 )
+                SliderSettingRow(
+                    label = stringResource(R.string.compact_icon_scale_label),
+                    value = prefs.compactIconScale,
+                    valueRange = 0.8f..1.3f,
+                    valueFormatter = { "${(it * 100).roundToInt()}%" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(compactIconScale = v) } },
+                    testTag = "slider_compact_icon_scale"
+                )
+                SliderSettingRow(
+                    label = stringResource(R.string.expanded_width_label),
+                    value = prefs.expandedWidthPercent,
+                    valueRange = 70f..98f,
+                    valueFormatter = { "${it.roundToInt()}%" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(expandedWidthPercent = v) } },
+                    testTag = "slider_expanded_width"
+                )
+                SliderSettingRow(
+                    label = stringResource(R.string.expanded_padding_label),
+                    value = prefs.expandedPaddingDp,
+                    valueRange = 10f..24f,
+                    valueFormatter = { "${it.roundToInt()} dp" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(expandedPaddingDp = v) } },
+                    testTag = "slider_expanded_padding"
+                )
+                SliderSettingRow(
+                    label = stringResource(R.string.expanded_corner_radius_label),
+                    value = prefs.expandedCornerRadiusDp,
+                    valueRange = 16f..40f,
+                    valueFormatter = { "${it.roundToInt()} dp" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(expandedCornerRadiusDp = v) } },
+                    testTag = "slider_expanded_corner_radius"
+                )
+                SliderSettingRow(
+                    label = stringResource(R.string.expanded_top_offset_label),
+                    value = prefs.expandedTopOffsetDp,
+                    valueRange = 0f..36f,
+                    valueFormatter = { "${it.roundToInt()} dp" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(expandedTopOffsetDp = v) } },
+                    testTag = "slider_expanded_top_offset"
+                )
+                Text(
+                    text = stringResource(R.string.pill_alignment_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
+                )
+                NeumorphicSegmentBar(
+                    options = PillAlignment.entries,
+                    selected = prefs.pillAlignment,
+                    labelProvider = { it.label },
+                    onSelect = { align -> onUpdatePrefs { it.copy(pillAlignment = align) } },
+                    testTagPrefix = "pill_alignment"
+                )
+                Text(
+                    text = stringResource(R.string.idle_shape_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
+                )
+                NeumorphicSegmentBar(
+                    options = IslandIdleStyle.entries,
+                    selected = prefs.idleStyle,
+                    labelProvider = { it.label },
+                    onSelect = { style -> onUpdatePrefs { it.copy(idleStyle = style) } },
+                    testTagPrefix = "idle_style"
+                )
+                if (prefs.idleStyle == IslandIdleStyle.CAMERA_ATTACHED) {
+                    SliderSettingRow(
+                        label = stringResource(R.string.ear_curve_label),
+                        value = prefs.earCurveRadiusDp,
+                        valueRange = 6f..22f,
+                        valueFormatter = { "${it.roundToInt()} dp" },
+                        onValueChange = { v -> onUpdatePrefs { it.copy(earCurveRadiusDp = v) } },
+                        testTag = "slider_ear_curve"
+                    )
+                }
             }
         }
 
@@ -398,6 +524,60 @@ fun AppearanceScreen(
                     }
                 }
 
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.notch_pet_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = neu.ink,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.notch_pet_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NotchPetStyle.entries.forEach { pet ->
+                        NeumorphicPillButton(
+                            text = pet.label,
+                            icon = if (pet != NotchPetStyle.NONE) Icons.Rounded.Pets else null,
+                            emphasized = prefs.notchPetStyle == pet,
+                            onClick = { onUpdatePrefs { it.copy(notchPetStyle = pet) } },
+                            modifier = Modifier.testTag("notch_pet_${pet.name.lowercase()}")
+                        )
+                    }
+                }
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.pixel_matrix_label),
+                    subtitle = stringResource(R.string.pixel_matrix_desc),
+                    icon = Icons.Rounded.GridOn,
+                    checked = prefs.pixelMatrixEnabled,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(pixelMatrixEnabled = v) } },
+                    testTag = "toggle_pixel_matrix"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.rgb_halo_border_label),
+                    subtitle = stringResource(R.string.rgb_halo_border_desc),
+                    icon = Icons.Rounded.AutoAwesome,
+                    checked = prefs.rgbCircularBorderEnabled,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(rgbCircularBorderEnabled = v) } },
+                    testTag = "toggle_rgb_halo_border"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.pixel_eq_label),
+                    subtitle = stringResource(R.string.pixel_eq_desc),
+                    icon = Icons.Rounded.Equalizer,
+                    checked = prefs.showPixelEqualizer,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showPixelEqualizer = v) } },
+                    testTag = "toggle_pixel_eq"
+                )
                 ToggleSettingRow(
                     title = stringResource(R.string.split_bubble_label),
                     subtitle = stringResource(R.string.split_bubble_desc),
@@ -431,6 +611,44 @@ fun AppearanceScreen(
                     testTag = "toggle_reduced_motion"
                 )
 
+                Text(
+                    text = stringResource(R.string.animation_feel_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
+                )
+                NeumorphicSegmentBar(
+                    options = IslandAnimationFeel.entries,
+                    selected = prefs.animationFeel,
+                    labelProvider = { it.label },
+                    onSelect = { feel -> onUpdatePrefs { it.copy(animationFeel = feel) } },
+                    testTagPrefix = "animation_feel"
+                )
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.notif_flash_label),
+                    subtitle = stringResource(R.string.notif_flash_desc),
+                    icon = Icons.Rounded.FlashOn,
+                    checked = prefs.notificationFlashEnabled,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(notificationFlashEnabled = v) } },
+                    testTag = "toggle_notif_flash"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.notif_stretch_label),
+                    subtitle = stringResource(R.string.notif_stretch_desc),
+                    icon = Icons.Rounded.OpenInFull,
+                    checked = prefs.notificationStretchEnabled,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(notificationStretchEnabled = v) } },
+                    testTag = "toggle_notif_stretch"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.charging_pulse_label),
+                    subtitle = stringResource(R.string.charging_pulse_desc),
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    checked = prefs.chargingPulseEnabled,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(chargingPulseEnabled = v) } },
+                    testTag = "toggle_charging_pulse"
+                )
+
                 SliderSettingRow(
                     label = stringResource(R.string.glow_intensity_label),
                     value = prefs.glowIntensity,
@@ -446,6 +664,87 @@ fun AppearanceScreen(
                     valueFormatter = { String.format("%.1fx", it) },
                     onValueChange = { v -> onUpdatePrefs { it.copy(animationSpeed = v) } },
                     testTag = "slider_anim_speed"
+                )
+            }
+        }
+
+        // What Is Shown Card (Compact & Extended Pill Elements)
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = stringResource(R.string.whats_shown_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = stringResource(R.string.whats_shown_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_idle_dot_label),
+                    subtitle = stringResource(R.string.show_idle_dot_desc),
+                    icon = Icons.Rounded.FiberManualRecord,
+                    checked = prefs.showIdleIndicatorDot,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showIdleIndicatorDot = v) } },
+                    testTag = "toggle_show_idle_dot"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_expanded_art_label),
+                    subtitle = stringResource(R.string.show_expanded_art_desc),
+                    icon = Icons.Rounded.Album,
+                    checked = prefs.showExpandedArtwork,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showExpandedArtwork = v) } },
+                    testTag = "toggle_show_expanded_art"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_media_scrubber_label),
+                    subtitle = stringResource(R.string.show_media_scrubber_desc),
+                    icon = Icons.Rounded.LinearScale,
+                    checked = prefs.showMediaScrubber,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showMediaScrubber = v) } },
+                    testTag = "toggle_show_media_scrubber"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_media_lyrics_label),
+                    subtitle = stringResource(R.string.show_media_lyrics_desc),
+                    icon = Icons.Rounded.Notes,
+                    checked = prefs.showMediaLyrics,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showMediaLyrics = v) } },
+                    testTag = "toggle_show_media_lyrics"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_audio_output_label),
+                    subtitle = stringResource(R.string.show_audio_output_desc),
+                    icon = Icons.Rounded.Headphones,
+                    checked = prefs.showAudioOutputChip,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showAudioOutputChip = v) } },
+                    testTag = "toggle_show_audio_output"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_notif_preview_label),
+                    subtitle = stringResource(R.string.show_notif_preview_desc),
+                    icon = Icons.Rounded.Subject,
+                    checked = prefs.showNotificationPreview,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showNotificationPreview = v) } },
+                    testTag = "toggle_show_notif_preview"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_hub_clock_label),
+                    subtitle = stringResource(R.string.show_hub_clock_desc),
+                    icon = Icons.Rounded.Schedule,
+                    checked = prefs.showHubFlipClock,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showHubFlipClock = v) } },
+                    testTag = "toggle_show_hub_clock"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_hub_calc_label),
+                    subtitle = stringResource(R.string.show_hub_calc_desc),
+                    icon = Icons.Rounded.Calculate,
+                    checked = prefs.showHubQuickCalc,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showHubQuickCalc = v) } },
+                    testTag = "toggle_show_hub_calc"
                 )
             }
         }

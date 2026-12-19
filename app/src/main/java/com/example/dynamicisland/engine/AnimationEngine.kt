@@ -82,20 +82,22 @@ object AnimationEngine {
     fun intSizeMorphSpec(
         reducedMotion: Boolean,
         speedMultiplier: Float = 1.0f,
-        isExpanding: Boolean = true
+        isExpanding: Boolean = true,
+        dampingRatio: Float = 0.86f,
+        baseStiffness: Float = 410f
     ) = if (reducedMotion) {
         tween<IntSize>(durationMillis = 120, easing = FastOutSlowInEasing)
     } else {
         val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
         if (isExpanding) {
             spring<IntSize>(
-                dampingRatio = 0.86f,
-                stiffness = 410f * clampedSpeed
+                dampingRatio = dampingRatio.coerceIn(0.45f, 1.0f),
+                stiffness = baseStiffness * clampedSpeed
             )
         } else {
             spring<IntSize>(
-                dampingRatio = 0.90f,
-                stiffness = 470f * clampedSpeed
+                dampingRatio = (dampingRatio + 0.04f).coerceIn(0.55f, 1.0f),
+                stiffness = (baseStiffness + 60f) * clampedSpeed
             )
         }
     }
@@ -164,10 +166,12 @@ object AnimationEngine {
     fun expandCollapseTransform(
         isExpanding: Boolean,
         reducedMotion: Boolean,
-        speedMultiplier: Float = 1.0f
+        speedMultiplier: Float = 1.0f,
+        dampingRatio: Float = 0.86f,
+        baseStiffness: Float = 410f
     ): ContentTransform {
         val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
-        val sizeSpec = intSizeMorphSpec(reducedMotion, clampedSpeed, isExpanding)
+        val sizeSpec = intSizeMorphSpec(reducedMotion, clampedSpeed, isExpanding, dampingRatio, baseStiffness)
         if (reducedMotion) {
             return ContentTransform(
                 targetContentEnter = fadeIn(tween(110)),

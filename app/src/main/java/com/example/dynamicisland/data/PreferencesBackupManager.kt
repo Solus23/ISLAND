@@ -6,10 +6,15 @@ import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.GlassClarity
 import com.example.dynamicisland.domain.model.GlassTone
+import com.example.dynamicisland.domain.model.IdleTapAction
+import com.example.dynamicisland.domain.model.IslandAnimationFeel
+import com.example.dynamicisland.domain.model.IslandIdleStyle
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.LongPressAction
+import com.example.dynamicisland.domain.model.NotchPetStyle
 import com.example.dynamicisland.domain.model.PerAppRule
+import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.TapAction
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,15 +41,41 @@ object PreferencesBackupManager {
             put("glassOpacity", 1.0)
             put("glowIntensity", prefs.glowIntensity.toDouble())
             put("animationSpeed", prefs.animationSpeed.toDouble())
+            put("animationFeel", prefs.animationFeel.name)
+            put("notificationFlashEnabled", prefs.notificationFlashEnabled)
+            put("notificationStretchEnabled", prefs.notificationStretchEnabled)
+            put("chargingPulseEnabled", prefs.chargingPulseEnabled)
             put("accentPreset", prefs.accentPreset.name)
             put("fxMode", prefs.fxMode.name)
             put("reducedMotion", prefs.reducedMotion)
             put("cutoutProfile", prefs.cutoutProfile.name)
 
+            put("expandedWidthPercent", prefs.expandedWidthPercent.toDouble())
+            put("expandedPaddingDp", prefs.expandedPaddingDp.toDouble())
+            put("expandedCornerRadiusDp", prefs.expandedCornerRadiusDp.toDouble())
+            put("expandedTopOffsetDp", prefs.expandedTopOffsetDp.toDouble())
+            put("compactIconScale", prefs.compactIconScale.toDouble())
+            put("pillAlignment", prefs.pillAlignment.name)
+
             put("enableSplitBubble", prefs.enableSplitBubble)
             put("enableLiveWaveform", prefs.enableLiveWaveform)
             put("enableArtworkTint", prefs.enableArtworkTint)
             put("enableBackdropBlur", false)
+            put("idleStyle", prefs.idleStyle.name)
+            put("earCurveRadiusDp", prefs.earCurveRadiusDp.toDouble())
+            put("notchPetStyle", prefs.notchPetStyle.name)
+            put("pixelMatrixEnabled", prefs.pixelMatrixEnabled)
+            put("rgbCircularBorderEnabled", prefs.rgbCircularBorderEnabled)
+            put("showPixelEqualizer", prefs.showPixelEqualizer)
+
+            put("showIdleIndicatorDot", prefs.showIdleIndicatorDot)
+            put("showExpandedArtwork", prefs.showExpandedArtwork)
+            put("showMediaScrubber", prefs.showMediaScrubber)
+            put("showMediaLyrics", prefs.showMediaLyrics)
+            put("showAudioOutputChip", prefs.showAudioOutputChip)
+            put("showNotificationPreview", prefs.showNotificationPreview)
+            put("showHubFlipClock", prefs.showHubFlipClock)
+            put("showHubQuickCalc", prefs.showHubQuickCalc)
 
             put("enableNotifications", prefs.enableNotifications)
             put("enableMedia", prefs.enableMedia)
@@ -68,7 +99,8 @@ object PreferencesBackupManager {
             put("enableDownloadProgress", prefs.enableDownloadProgress)
             put("enableOtpQuickCopy", prefs.enableOtpQuickCopy)
 
-            put("appThemeMode", AppThemeMode.DARK.name)
+            put("appThemeMode", prefs.appThemeMode.name)
+            put("useNeumorphism", prefs.useNeumorphism)
             put("hideWhenIdle", prefs.hideWhenIdle)
             put("hideInLandscape", prefs.hideInLandscape)
             put("showOnLockScreen", prefs.showOnLockScreen)
@@ -85,6 +117,8 @@ object PreferencesBackupManager {
             put("allowedNotificationPackages", JSONArray(prefs.allowedNotificationPackages.sorted()))
 
             put("tapAction", prefs.tapAction.name)
+            put("idleTapAction", prefs.idleTapAction.name)
+            put("tapOutsideToCollapse", prefs.tapOutsideToCollapse)
             put("doubleTapOpensApp", prefs.doubleTapOpensApp)
             put("dragRepositionEnabled", prefs.dragRepositionEnabled)
             put("longPressAction", prefs.longPressAction.name)
@@ -92,6 +126,7 @@ object PreferencesBackupManager {
             put("swipeUpToDismissEnabled", prefs.swipeUpToDismissEnabled)
             put("gestureSensitivity", prefs.gestureSensitivity.toDouble())
             put("autoHideDurationSec", prefs.autoHideDurationSec)
+            put("expandedAutoCollapseSec", prefs.expandedAutoCollapseSec)
             put("hapticFeedback", prefs.hapticFeedback)
             put("autoStartOnBoot", prefs.autoStartOnBoot)
         }
@@ -122,15 +157,41 @@ object PreferencesBackupManager {
             glassOpacity = 1.0f,
             glowIntensity = floatInRange(root, "glowIntensity", current.glowIntensity, 0f, 1f),
             animationSpeed = floatInRange(root, "animationSpeed", current.animationSpeed, 0.6f, 1.6f),
+            animationFeel = enumOrDefault(root.optString("animationFeel"), current.animationFeel),
+            notificationFlashEnabled = root.optBoolean("notificationFlashEnabled", current.notificationFlashEnabled),
+            notificationStretchEnabled = root.optBoolean("notificationStretchEnabled", current.notificationStretchEnabled),
+            chargingPulseEnabled = root.optBoolean("chargingPulseEnabled", current.chargingPulseEnabled),
             accentPreset = enumOrDefault(root.optString("accentPreset"), current.accentPreset),
             fxMode = enumOrDefault(root.optString("fxMode"), current.fxMode),
             reducedMotion = root.optBoolean("reducedMotion", current.reducedMotion),
             cutoutProfile = enumOrDefault(root.optString("cutoutProfile"), current.cutoutProfile),
 
+            expandedWidthPercent = floatInRange(root, "expandedWidthPercent", current.expandedWidthPercent, 70f, 98f),
+            expandedPaddingDp = floatInRange(root, "expandedPaddingDp", current.expandedPaddingDp, 10f, 24f),
+            expandedCornerRadiusDp = floatInRange(root, "expandedCornerRadiusDp", current.expandedCornerRadiusDp, 16f, 40f),
+            expandedTopOffsetDp = floatInRange(root, "expandedTopOffsetDp", current.expandedTopOffsetDp, 0f, 36f),
+            compactIconScale = floatInRange(root, "compactIconScale", current.compactIconScale, 0.8f, 1.3f),
+            pillAlignment = enumOrDefault(root.optString("pillAlignment"), current.pillAlignment),
+
             enableSplitBubble = root.optBoolean("enableSplitBubble", current.enableSplitBubble),
             enableLiveWaveform = root.optBoolean("enableLiveWaveform", current.enableLiveWaveform),
             enableArtworkTint = root.optBoolean("enableArtworkTint", current.enableArtworkTint),
             enableBackdropBlur = false,
+            idleStyle = enumOrDefault(root.optString("idleStyle"), current.idleStyle),
+            earCurveRadiusDp = floatInRange(root, "earCurveRadiusDp", current.earCurveRadiusDp, 6f, 22f),
+            notchPetStyle = enumOrDefault(root.optString("notchPetStyle"), current.notchPetStyle),
+            pixelMatrixEnabled = root.optBoolean("pixelMatrixEnabled", current.pixelMatrixEnabled),
+            rgbCircularBorderEnabled = root.optBoolean("rgbCircularBorderEnabled", current.rgbCircularBorderEnabled),
+            showPixelEqualizer = root.optBoolean("showPixelEqualizer", current.showPixelEqualizer),
+
+            showIdleIndicatorDot = root.optBoolean("showIdleIndicatorDot", current.showIdleIndicatorDot),
+            showExpandedArtwork = root.optBoolean("showExpandedArtwork", current.showExpandedArtwork),
+            showMediaScrubber = root.optBoolean("showMediaScrubber", current.showMediaScrubber),
+            showMediaLyrics = root.optBoolean("showMediaLyrics", current.showMediaLyrics),
+            showAudioOutputChip = root.optBoolean("showAudioOutputChip", current.showAudioOutputChip),
+            showNotificationPreview = root.optBoolean("showNotificationPreview", current.showNotificationPreview),
+            showHubFlipClock = root.optBoolean("showHubFlipClock", current.showHubFlipClock),
+            showHubQuickCalc = root.optBoolean("showHubQuickCalc", current.showHubQuickCalc),
 
             enableNotifications = root.optBoolean("enableNotifications", current.enableNotifications),
             enableMedia = root.optBoolean("enableMedia", current.enableMedia),
@@ -154,7 +215,8 @@ object PreferencesBackupManager {
             enableDownloadProgress = root.optBoolean("enableDownloadProgress", current.enableDownloadProgress),
             enableOtpQuickCopy = root.optBoolean("enableOtpQuickCopy", current.enableOtpQuickCopy),
 
-            appThemeMode = AppThemeMode.DARK,
+            appThemeMode = enumOrDefault(root.optString("appThemeMode"), current.appThemeMode),
+            useNeumorphism = root.optBoolean("useNeumorphism", current.useNeumorphism),
             hideWhenIdle = root.optBoolean("hideWhenIdle", current.hideWhenIdle),
             hideInLandscape = root.optBoolean("hideInLandscape", current.hideInLandscape),
             showOnLockScreen = root.optBoolean("showOnLockScreen", current.showOnLockScreen),
@@ -171,6 +233,8 @@ object PreferencesBackupManager {
             allowedNotificationPackages = readStringSet(root, "allowedNotificationPackages", current.allowedNotificationPackages),
 
             tapAction = enumOrDefault(root.optString("tapAction"), current.tapAction),
+            idleTapAction = enumOrDefault(root.optString("idleTapAction"), current.idleTapAction),
+            tapOutsideToCollapse = root.optBoolean("tapOutsideToCollapse", current.tapOutsideToCollapse),
             doubleTapOpensApp = root.optBoolean("doubleTapOpensApp", current.doubleTapOpensApp),
             dragRepositionEnabled = root.optBoolean("dragRepositionEnabled", current.dragRepositionEnabled),
             longPressAction = enumOrDefault(root.optString("longPressAction"), current.longPressAction),
@@ -178,6 +242,7 @@ object PreferencesBackupManager {
             swipeUpToDismissEnabled = root.optBoolean("swipeUpToDismissEnabled", current.swipeUpToDismissEnabled),
             gestureSensitivity = floatInRange(root, "gestureSensitivity", current.gestureSensitivity, 0.5f, 2.0f),
             autoHideDurationSec = root.optInt("autoHideDurationSec", current.autoHideDurationSec).coerceIn(3, 15),
+            expandedAutoCollapseSec = root.optInt("expandedAutoCollapseSec", current.expandedAutoCollapseSec).coerceIn(0, 20),
             hapticFeedback = root.optBoolean("hapticFeedback", current.hapticFeedback),
             autoStartOnBoot = root.optBoolean("autoStartOnBoot", current.autoStartOnBoot)
         )

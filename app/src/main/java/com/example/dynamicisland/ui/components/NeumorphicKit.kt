@@ -78,14 +78,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Draws a crisp opaque charcoal raised surface with a 1dp hairline border.
- * Strictly zero blur shadows, zero glass, zero translucency.
+ * Draws either a soft dual-shadow raised Neumorphic surface (when [NeumorphicColors.useNeumorphism] is true)
+ * or a crisp flat surface with a 1dp hairline border. Uses layered opaque/alpha round-rects with zero blur APIs.
  */
 @Composable
 fun Modifier.neuRaised(
     cornerRadius: Dp = 24.dp,
-    @Suppress("UNUSED_PARAMETER") elevation: Dp = 10.dp,
-    @Suppress("UNUSED_PARAMETER") offset: Dp = 5.dp,
+    elevation: Dp = 10.dp,
+    offset: Dp = 5.dp,
     baseColor: Color = MaterialTheme.neu.card,
     strokeWidth: Dp = 1.dp,
     accentRim: Color? = null,
@@ -95,49 +95,163 @@ fun Modifier.neuRaised(
     val strokePx = strokeWidth.toPx()
     val corner = CornerRadius(radiusPx, radiusPx)
     val borderColor = accentRim ?: neu.border
+    val offsetPx = offset.toPx().coerceIn(1.5f, 8.dp.toPx())
+    val spreadPx = (elevation.toPx() * 0.25f).coerceIn(1f, 3.5.dp.toPx())
+
+    val neuFillBrush = Brush.linearGradient(
+        colors = if (neu.isDark) {
+            listOf(
+                androidx.compose.ui.graphics.lerp(baseColor, Color.White, 0.045f),
+                baseColor,
+                androidx.compose.ui.graphics.lerp(baseColor, Color.Black, 0.09f)
+            )
+        } else {
+            listOf(
+                androidx.compose.ui.graphics.lerp(baseColor, Color.White, 0.35f),
+                baseColor,
+                androidx.compose.ui.graphics.lerp(baseColor, neu.castShadow, 0.14f)
+            )
+        },
+        start = Offset.Zero,
+        end = Offset(size.width, size.height)
+    )
+    val rimBrush = if (accentRim != null) {
+        null
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                neu.rimLight.copy(alpha = if (neu.isDark) 0.55f else 0.90f),
+                neu.border.copy(alpha = if (neu.isDark) 0.25f else 0.35f),
+                neu.rimDark.copy(alpha = if (neu.isDark) 0.65f else 0.55f)
+            ),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height)
+        )
+    }
 
     onDrawBehind {
-        drawRoundRect(color = baseColor, cornerRadius = corner)
+        if (neu.useNeumorphism) {
+            // Soft outer dual shadows (top-left bright highlight + bottom-right cast shadow)
+            val layers = 3
+            for (i in layers downTo 1) {
+                val frac = i / layers.toFloat()
+                val shift = offsetPx * frac * 0.9f
+                val grow = spreadPx * frac
+                val alphaLight = (if (neu.isDark) 0.18f else 0.36f) * (1f - frac * 0.55f)
+                val alphaDark = (if (neu.isDark) 0.28f else 0.22f) * (1f - frac * 0.52f)
+                val layerCorner = CornerRadius(radiusPx + grow * 0.6f)
+                drawRoundRect(
+                    color = neu.highlightShadow.copy(alpha = alphaLight),
+                    topLeft = Offset(-shift - grow * 0.3f, -shift - grow * 0.3f),
+                    size = Size(size.width + grow * 0.6f, size.height + grow * 0.6f),
+                    cornerRadius = layerCorner
+                )
+                drawRoundRect(
+                    color = neu.castShadow.copy(alpha = alphaDark),
+                    topLeft = Offset(shift - grow * 0.3f, shift - grow * 0.3f),
+                    size = Size(size.width + grow * 0.6f, size.height + grow * 0.6f),
+                    cornerRadius = layerCorner
+                )
+            }
+            drawRoundRect(brush = neuFillBrush, cornerRadius = corner)
+        } else {
+            drawRoundRect(color = baseColor, cornerRadius = corner)
+        }
+
         if (strokePx > 0f) {
             val half = strokePx / 2f
-            drawRoundRect(
-                color = borderColor,
-                topLeft = Offset(half, half),
-                size = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
-                cornerRadius = CornerRadius((radiusPx - half).coerceAtLeast(0f)),
-                style = Stroke(width = strokePx)
+            val strokeRectSize = Size(
+                (size.width - strokePx).coerceAtLeast(0f),
+                (size.height - strokePx).coerceAtLeast(0f)
             )
+            val strokeCorner = CornerRadius((radiusPx - half).coerceAtLeast(0f))
+            if (neu.useNeumorphism && rimBrush != null) {
+                drawRoundRect(
+                    brush = rimBrush,
+                    topLeft = Offset(half, half),
+                    size = strokeRectSize,
+                    cornerRadius = strokeCorner,
+                    style = Stroke(width = strokePx)
+                )
+            } else {
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset(half, half),
+                    size = strokeRectSize,
+                    cornerRadius = strokeCorner,
+                    style = Stroke(width = strokePx)
+                )
+            }
         }
     }
 }
 
 /**
- * Draws a solid opaque recessed inset surface with a crisp subtle hairline border.
- * Strictly zero blur, zero directional light gradients, zero glass.
+ * Draws either a recessed Neumorphic inset well (dark top-left bevel, bright bottom-right bevel)
+ * or a crisp flat inset container with a subtle hairline border. Zero blur APIs.
  */
 @Composable
 fun Modifier.neuInset(
     cornerRadius: Dp = 18.dp,
     fillColor: Color = MaterialTheme.neu.inset,
-    @Suppress("UNUSED_PARAMETER") depth: Dp = 6.dp,
+    depth: Dp = 6.dp,
     strokeWidth: Dp = 1.dp,
     neu: NeumorphicColors = MaterialTheme.neu
 ): Modifier = this.drawWithCache {
     val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
     val strokePx = strokeWidth.toPx()
     val corner = CornerRadius(radiusPx, radiusPx)
+    val bevelPx = (depth.toPx() * 0.35f).coerceIn(1.dp.toPx(), 2.5.dp.toPx())
+    val insetFillBrush = Brush.linearGradient(
+        colors = if (neu.isDark) {
+            listOf(
+                androidx.compose.ui.graphics.lerp(fillColor, Color.Black, 0.22f),
+                fillColor,
+                androidx.compose.ui.graphics.lerp(fillColor, Color.White, 0.04f)
+            )
+        } else {
+            listOf(
+                androidx.compose.ui.graphics.lerp(fillColor, neu.castShadow, 0.24f),
+                fillColor,
+                androidx.compose.ui.graphics.lerp(fillColor, Color.White, 0.32f)
+            )
+        },
+        start = Offset.Zero,
+        end = Offset(size.width, size.height)
+    )
+    val bevelBrush = Brush.linearGradient(
+        colors = listOf(
+            neu.castShadow.copy(alpha = if (neu.isDark) 0.58f else 0.44f),
+            neu.border.copy(alpha = 0.20f),
+            neu.rimLight.copy(alpha = if (neu.isDark) 0.42f else 0.85f)
+        ),
+        start = Offset.Zero,
+        end = Offset(size.width, size.height)
+    )
 
     onDrawBehind {
-        drawRoundRect(color = fillColor, cornerRadius = corner)
-        if (strokePx > 0f) {
-            val half = strokePx / 2f
+        if (neu.useNeumorphism) {
+            drawRoundRect(brush = insetFillBrush, cornerRadius = corner)
+            val half = bevelPx / 2f
             drawRoundRect(
-                color = neu.rimDark,
+                brush = bevelBrush,
                 topLeft = Offset(half, half),
-                size = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
+                size = Size((size.width - bevelPx).coerceAtLeast(0f), (size.height - bevelPx).coerceAtLeast(0f)),
                 cornerRadius = CornerRadius((radiusPx - half).coerceAtLeast(0f)),
-                style = Stroke(width = strokePx)
+                style = Stroke(width = bevelPx)
             )
+        } else {
+            drawRoundRect(color = fillColor, cornerRadius = corner)
+            if (strokePx > 0f) {
+                val half = strokePx / 2f
+                drawRoundRect(
+                    color = neu.rimDark,
+                    topLeft = Offset(half, half),
+                    size = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
+                    cornerRadius = CornerRadius((radiusPx - half).coerceAtLeast(0f)),
+                    style = Stroke(width = strokePx)
+                )
+            }
         }
     }
 }

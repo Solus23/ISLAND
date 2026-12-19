@@ -24,6 +24,7 @@ import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.LiquidGlassTokens
 import com.example.dynamicisland.ui.components.animatedFxBorder
+import com.example.dynamicisland.ui.island.dualRgbCircularBorder
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalCard
@@ -66,6 +67,7 @@ fun DarkGlassSurface(
     reducedMotion: Boolean = false,
     fxMode: AnimationFxMode = AnimationFxMode.BUBBLY_CLEAN,
     speedMultiplier: Float = 1.0f,
+    rgbCircularBorderEnabled: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -123,7 +125,14 @@ fun DarkGlassSurface(
                 shape = shape
             )
             .then(
-                if (showFxBorder) {
+                if (rgbCircularBorderEnabled && !reducedMotion) {
+                    Modifier.dualRgbCircularBorder(
+                        shape = shape,
+                        enabled = true,
+                        reducedMotion = false,
+                        speedMultiplier = speedMultiplier
+                    )
+                } else if (showFxBorder) {
                     Modifier.animatedFxBorder(
                         cornerRadius = cornerRadiusForGlow,
                         fxMode = fxMode,

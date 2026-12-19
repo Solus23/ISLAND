@@ -131,10 +131,12 @@ fun ExpandedIslandContent(
     accessibilityActionsAvailable: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 24f).dp
+    val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 24f) - 2f).coerceAtLeast(10f).dp
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = horizontalPad, vertical = verticalPad)
             .testTag("expanded_island_panel"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -152,6 +154,7 @@ fun ExpandedIslandContent(
                 primaryActivity = primaryActivity,
                 hasMultiple = allActivities.size > 1,
                 accessibilityActionsAvailable = accessibilityActionsAvailable,
+                prefs = prefs,
                 tokens = tokens,
                 callbacks = callbacks
             )
@@ -186,6 +189,7 @@ fun ExpandedIslandContent(
                         groupIndex = groupIdx,
                         tokens = tokens,
                         redactSensitiveContent = redactSensitiveContent,
+                        showPreview = prefs.showNotificationPreview,
                         callbacks = callbacks
                     )
                 }
@@ -307,35 +311,37 @@ private fun ExpandedMediaCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AnimatedContent(
-                targetState = media.artwork,
-                transitionSpec = { AnimationEngine.artworkTransition(prefs.reducedMotion, prefs.animationSpeed) },
-                label = "expanded_media_art"
-            ) { bmp ->
-                if (bmp != null) {
-                    val img = remember(bmp) { bmp.asImageBitmap() }
-                    Image(
-                        bitmap = img,
-                        contentDescription = media.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(accentColor.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = iconForActivity(media),
-                            contentDescription = media.appName,
-                            tint = accentColor,
-                            modifier = Modifier.size(28.dp)
+            if (prefs.showExpandedArtwork) {
+                AnimatedContent(
+                    targetState = media.artwork,
+                    transitionSpec = { AnimationEngine.artworkTransition(prefs.reducedMotion, prefs.animationSpeed) },
+                    label = "expanded_media_art"
+                ) { bmp ->
+                    if (bmp != null) {
+                        val img = remember(bmp) { bmp.asImageBitmap() }
+                        Image(
+                            bitmap = img,
+                            contentDescription = media.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(14.dp))
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accentColor.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = iconForActivity(media),
+                                contentDescription = media.appName,
+                                tint = accentColor,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -367,7 +373,7 @@ private fun ExpandedMediaCard(
                         color = accentColor,
                         style = MaterialTheme.typography.labelSmall
                     )
-                    if (!media.audioOutputLabel.isNullOrBlank()) {
+                    if (prefs.showAudioOutputChip && !media.audioOutputLabel.isNullOrBlank()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -409,7 +415,7 @@ private fun ExpandedMediaCard(
             }
         }
 
-        if (!media.lyricsLine.isNullOrBlank()) {
+        if (prefs.showMediaLyrics && !media.lyricsLine.isNullOrBlank()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -429,7 +435,7 @@ private fun ExpandedMediaCard(
             }
         }
 
-        if (media.durationMs > 0L) {
+        if (prefs.showMediaScrubber && media.durationMs > 0L) {
             var isScrubbing by remember(media.id) { mutableStateOf(false) }
             var scrubFraction by remember(media.id) { mutableFloatStateOf(0f) }
             val liveFraction = (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -545,6 +551,7 @@ private fun ExpandedNotificationCard(
     groupIndex: Int = 0,
     tokens: LiquidGlassTokens,
     redactSensitiveContent: Boolean,
+    showPreview: Boolean = true,
     callbacks: IslandInteractionCallbacks
 ) {
     val accentColor = tokens.accentColor
@@ -604,7 +611,7 @@ private fun ExpandedNotificationCard(
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1
                     )
-                } else if (alert.text.isNotBlank()) {
+                } else if (showPreview && alert.text.isNotBlank()) {
                     Text(
                         text = alert.text,
                         color = tokens.secondaryTextColor,
@@ -1272,20 +1279,88 @@ private fun ExpandedVolumeCard(
 }
 
 @Composable
+fun IdleQuickHubContent(
+    prefs: IslandPreferences,
+    tokens: LiquidGlassTokens,
+    onCopyResult: (String) -> Unit,
+    onOpenApp: () -> Unit,
+    onClose: () -> Unit
+) {
+    var showCalc by remember { mutableStateOf(false) }
+    val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 24f).dp
+    val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 24f) - 2f).coerceAtLeast(10f).dp
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPad, vertical = verticalPad)
+            .testTag("idle_quick_hub_panel"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Quick Island Hub",
+            color = tokens.primaryTextColor,
+            style = MaterialTheme.typography.titleSmall
+        )
+        if (prefs.showHubFlipClock) {
+            FlipClockGlanceChip(accentColor = tokens.accentColor)
+        }
+        if (prefs.showHubQuickCalc && showCalc) {
+            QuickCalcBar(
+                accentColor = tokens.accentColor,
+                onCopyResult = onCopyResult
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (prefs.showHubQuickCalc) {
+                FilledTonalButton(
+                    onClick = { showCalc = !showCalc },
+                    modifier = Modifier.testTag("idle_hub_calc_toggle_btn")
+                ) {
+                    Text(if (showCalc) "Hide Calc" else "Calc", maxLines = 1)
+                }
+            }
+            FilledTonalButton(onClick = onOpenApp) {
+                Text("Open App", maxLines = 1)
+            }
+            FilledTonalButton(onClick = onClose) {
+                Text("Done", maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 private fun IslandContextMenu(
     primaryActivity: IslandActivity,
     hasMultiple: Boolean,
     accessibilityActionsAvailable: Boolean,
+    prefs: IslandPreferences,
     tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
+    var showCalc by remember { mutableStateOf(false) }
+
     ActivityGlassCard(accentColor = tokens.accentColor, isLightGlass = tokens.isLightGlass) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Quick Island Actions",
+                text = "Quick Island Hub",
                 color = tokens.primaryTextColor,
                 style = MaterialTheme.typography.titleSmall
             )
+            if (prefs.showHubFlipClock) {
+                FlipClockGlanceChip(accentColor = tokens.accentColor)
+            }
+            if (prefs.showHubQuickCalc && showCalc) {
+                QuickCalcBar(
+                    accentColor = tokens.accentColor,
+                    onCopyResult = { ans -> callbacks.onCopyText("Calc", ans) }
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1297,6 +1372,14 @@ private fun IslandContextMenu(
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Switch", maxLines = 1)
+                    }
+                }
+                if (prefs.showHubQuickCalc) {
+                    FilledTonalButton(
+                        onClick = { showCalc = !showCalc },
+                        modifier = Modifier.testTag("hub_calc_toggle_btn")
+                    ) {
+                        Text(if (showCalc) "Hide Calc" else "Calc", maxLines = 1)
                     }
                 }
                 FilledTonalButton(onClick = { callbacks.onOpenSource(primaryActivity) }) {

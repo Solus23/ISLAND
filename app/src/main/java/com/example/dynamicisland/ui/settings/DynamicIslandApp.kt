@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -55,6 +56,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.R
 import androidx.compose.runtime.CompositionLocalProvider
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.ui.components.DockNavItem
 import com.example.dynamicisland.ui.components.LocalAnimationFxMode
@@ -140,7 +142,18 @@ fun DynamicIslandApp(
         }
     }
 
-    DynamicIslandTheme(darkTheme = true, accentOverride = accentOverride) {
+    val systemDark = isSystemInDarkTheme()
+    val useDarkTheme = when (prefs.appThemeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> systemDark
+    }
+
+    DynamicIslandTheme(
+        darkTheme = useDarkTheme,
+        useNeumorphism = prefs.useNeumorphism,
+        accentOverride = accentOverride
+    ) {
         val neu = MaterialTheme.neu
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route ?: DashboardDestination.HOME.route
@@ -197,8 +210,8 @@ fun DynamicIslandApp(
                     SnackbarHost(hostState = snackbarHostState) { data ->
                         Snackbar(
                             snackbarData = data,
-                            containerColor = Color(0xFF191D26),
-                            contentColor = Color(0xFFF3F5FA),
+                            containerColor = neu.card,
+                            contentColor = neu.ink,
                             actionColor = MaterialTheme.colorScheme.primary
                         )
                     }

@@ -6,11 +6,18 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.dynamicisland.data.PreferencesBackupManager
 import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.AnimationFxMode
+import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.DeviceStatusKind
+import com.example.dynamicisland.domain.model.IdleTapAction
 import com.example.dynamicisland.domain.model.IslandActivity
+import com.example.dynamicisland.domain.model.IslandAnimationFeel
+import com.example.dynamicisland.domain.model.IslandIdleStyle
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.JourneyKind
+import com.example.dynamicisland.domain.model.NotchPetStyle
+import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.StyleProfile
+import com.example.dynamicisland.ui.island.evalSimpleMath
 import com.example.dynamicisland.domain.usecase.ActivityStateEngine
 import com.example.dynamicisland.domain.usecase.IslandActivityManager
 import com.example.dynamicisland.engine.AnimationEngine
@@ -239,5 +246,93 @@ class AdvancedUpgradeFeaturesTest {
         assertNotNull(AnimationEngine.bubblyDpSpring(reducedMotion = false, speedMultiplier = 1.0f))
         assertNotNull(AnimationEngine.bubblyNavEnter(reducedMotion = false, speedMultiplier = 1.0f))
         assertNotNull(AnimationEngine.bubblyNavExit(reducedMotion = true, speedMultiplier = 1.0f))
+    }
+
+    @Test
+    fun referenceRepoFeatures_evalMathAndBackupRoundTrip() {
+        assertEquals("998", evalSimpleMath("499*2"))
+        assertEquals("12.50", evalSimpleMath("25/2"))
+        assertEquals("Err", evalSimpleMath("9/0"))
+        assertEquals("", evalSimpleMath(""))
+
+        val prefs = IslandPreferences(
+            idleStyle = IslandIdleStyle.CAMERA_ATTACHED,
+            earCurveRadiusDp = 16f,
+            notchPetStyle = NotchPetStyle.GHOST,
+            pixelMatrixEnabled = false,
+            rgbCircularBorderEnabled = true,
+            showPixelEqualizer = true
+        )
+        val json = PreferencesBackupManager.exportToJson(prefs)
+        val restored = PreferencesBackupManager.importFromJson(json, IslandPreferences()).getOrThrow()
+        assertEquals(IslandIdleStyle.CAMERA_ATTACHED, restored.idleStyle)
+        assertEquals(16f, restored.earCurveRadiusDp, 0.01f)
+        assertEquals(NotchPetStyle.GHOST, restored.notchPetStyle)
+        assertEquals(false, restored.pixelMatrixEnabled)
+        assertEquals(true, restored.rgbCircularBorderEnabled)
+        assertEquals(true, restored.showPixelEqualizer)
+    }
+
+    @Test
+    fun themeAndExpandedPillSettings_roundTripAndClamp() {
+        val custom = IslandPreferences(
+            appThemeMode = AppThemeMode.LIGHT,
+            useNeumorphism = false,
+            animationFeel = IslandAnimationFeel.BUBBLY,
+            notificationFlashEnabled = false,
+            notificationStretchEnabled = false,
+            chargingPulseEnabled = false,
+            expandedWidthPercent = 86f,
+            expandedPaddingDp = 20f,
+            expandedCornerRadiusDp = 34f,
+            expandedTopOffsetDp = 12f,
+            compactIconScale = 1.15f,
+            pillAlignment = PillAlignment.END,
+            showIdleIndicatorDot = false,
+            showExpandedArtwork = false,
+            showMediaScrubber = false,
+            showMediaLyrics = false,
+            showAudioOutputChip = false,
+            showNotificationPreview = false,
+            showHubFlipClock = false,
+            showHubQuickCalc = false,
+            idleTapAction = IdleTapAction.QUICK_HUB,
+            tapOutsideToCollapse = false,
+            expandedAutoCollapseSec = 10
+        )
+        val json = PreferencesBackupManager.exportToJson(custom)
+        val restored = PreferencesBackupManager.importFromJson(json, IslandPreferences()).getOrThrow()
+
+        assertEquals(AppThemeMode.LIGHT, restored.appThemeMode)
+        assertEquals(false, restored.useNeumorphism)
+        assertEquals(IslandAnimationFeel.BUBBLY, restored.animationFeel)
+        assertEquals(false, restored.notificationFlashEnabled)
+        assertEquals(86f, restored.expandedWidthPercent, 0.01f)
+        assertEquals(20f, restored.expandedPaddingDp, 0.01f)
+        assertEquals(34f, restored.expandedCornerRadiusDp, 0.01f)
+        assertEquals(12f, restored.expandedTopOffsetDp, 0.01f)
+        assertEquals(1.15f, restored.compactIconScale, 0.01f)
+        assertEquals(PillAlignment.END, restored.pillAlignment)
+        assertEquals(false, restored.showIdleIndicatorDot)
+        assertEquals(false, restored.showExpandedArtwork)
+        assertEquals(false, restored.showHubFlipClock)
+        assertEquals(IdleTapAction.QUICK_HUB, restored.idleTapAction)
+        assertEquals(false, restored.tapOutsideToCollapse)
+        assertEquals(10, restored.expandedAutoCollapseSec)
+
+        // StyleProfile must preserve the user's chosen appThemeMode and useNeumorphism
+        val profiled = StyleProfile.ORIGIN_OS_6.applyTo(custom)
+        assertEquals(AppThemeMode.LIGHT, profiled.appThemeMode)
+        assertEquals(false, profiled.useNeumorphism)
+
+        // Out-of-range expanded pill values clamp cleanly
+        val oobJson = """{"schemaVersion":1,"expandedWidthPercent":200,"expandedPaddingDp":1,"expandedCornerRadiusDp":99,"expandedTopOffsetDp":-5,"compactIconScale":4.0,"expandedAutoCollapseSec":99}"""
+        val clamped = PreferencesBackupManager.importFromJson(oobJson).getOrThrow()
+        assertEquals(98f, clamped.expandedWidthPercent, 0.01f)
+        assertEquals(10f, clamped.expandedPaddingDp, 0.01f)
+        assertEquals(40f, clamped.expandedCornerRadiusDp, 0.01f)
+        assertEquals(0f, clamped.expandedTopOffsetDp, 0.01f)
+        assertEquals(1.3f, clamped.compactIconScale, 0.01f)
+        assertEquals(20, clamped.expandedAutoCollapseSec)
     }
 }

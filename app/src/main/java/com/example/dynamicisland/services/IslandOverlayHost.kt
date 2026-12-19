@@ -139,6 +139,7 @@ class IslandOverlayHost(
 
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_OUTSIDE &&
+                    container.currentPreferences.tapOutsideToCollapse &&
                     container.activityManager.uiState.value.displayState == IslandDisplayState.EXPANDED
                 ) {
                     isReplyFocusedFlow.value = false
@@ -224,7 +225,19 @@ class IslandOverlayHost(
                                 redactSensitiveContent = redactSensitive,
                                 accessibilityActionsAvailable = accessibilityActive,
                                 onTapToggleExpand = {
-                                    container.activityManager.toggleExpanded(currentPrefs.autoHideDurationSec)
+                                    val delaySec = if (currentPrefs.expandedAutoCollapseSec > 0) {
+                                        currentPrefs.expandedAutoCollapseSec
+                                    } else {
+                                        currentPrefs.autoHideDurationSec
+                                    }
+                                    container.activityManager.toggleExpanded(delaySec)
+                                },
+                                onIdleTapOpenApp = {
+                                    val launch = serviceContext.packageManager.getLaunchIntentForPackage(serviceContext.packageName)
+                                    if (launch != null) {
+                                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        runCatching { serviceContext.startActivity(launch) }
+                                    }
                                 },
                                 onDoubleTapOpenSource = {
                                     if (currentPrefs.doubleTapOpensApp) {
