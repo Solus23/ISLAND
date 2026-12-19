@@ -1,34 +1,35 @@
 package com.example.dynamicisland.domain.model
 
-enum class IslandStylePreset {
-    AMOLED,
-    LIQUID_GLASS,
-    ADAPTIVE
+enum class IslandStylePreset(val displayName: String) {
+    AMOLED("AMOLED Pure"),
+    LIQUID_GLASS("Graphite Pro"),
+    ADAPTIVE("Charcoal Studio")
 }
 
 /**
- * iOS 27 Liquid Glass clarity preset: Clear (high translucency & refraction),
- * Balanced (default frosted depth), or Tinted (higher opacity for maximum legibility).
+ * Legacy clarity enum retained for DataStore/backup compatibility.
+ * All surfaces render strictly opaque (100% alpha, zero blur).
  */
 enum class GlassClarity(val label: String) {
-    CLEAR("Clear"),
+    CLEAR("Sharp"),
     BALANCED("Balanced"),
-    TINTED("Tinted")
+    TINTED("High Contrast")
 }
 
 /**
- * iOS 27 adaptive glass tone reacting to Light vs. Dark system appearance.
+ * Legacy tone enum retained for DataStore/backup compatibility.
+ * App and overlay always render in strict opaque AMOLED dark mode.
  */
 enum class GlassTone(val label: String) {
-    AUTO("Auto"),
-    DARK("Dark"),
-    LIGHT("Light")
+    AUTO("AMOLED Dark"),
+    DARK("AMOLED Dark"),
+    LIGHT("AMOLED Dark")
 }
 
 enum class AppThemeMode(val label: String) {
-    LIGHT("Soft Light"),
-    DARK("Soft Dark"),
-    SYSTEM("System")
+    LIGHT("AMOLED Dark"),
+    DARK("AMOLED Dark"),
+    SYSTEM("AMOLED Dark")
 }
 
 enum class AccentPreset(val label: String, val colorHex: Long) {
@@ -52,61 +53,79 @@ enum class LongPressAction(val label: String) {
     SWITCH_ACTIVITY("Cycle Next Activity")
 }
 
+enum class CutoutProfile(val label: String, val subtitle: String) {
+    AUTO("Auto Detect", "Reads system DisplayCutout insets"),
+    GALAXY_A14_5G("Galaxy A14 5G", "Infinity-V notch • 1080×2408 • 90Hz"),
+    CENTER_PUNCH_HOLE("Center Hole", "Standard centered camera cutout"),
+    CUSTOM("Manual", "Use custom sliders or drag position")
+}
+
+data class PerAppRule(
+    val packageName: String,
+    val notificationsEnabled: Boolean = true,
+    val priorityOffset: Int = 0,
+    val privacyHideBody: Boolean = false,
+    val customAccentHex: String? = null
+)
+
 /**
- * Built-in one-tap theme profiles inspired by iOS 27, OriginOS 6, and Material Capsule.
- * Preserves user-calibrated camera cutout dimensions and permissions when applied.
+ * Built-in one-tap opaque AMOLED theme profiles.
+ * Strictly zero glass, zero blur, zero translucency. Preserves user-calibrated cutout dimensions.
  */
 enum class StyleProfile(val label: String, val subtitle: String) {
-    IOS_27_PURE("iOS 27 Pure", "True black pill, crisp Liquid Glass"),
-    ORIGIN_OS_6("OriginOS 6", "Vibrant violet glow & twin bubbles"),
-    MATERIAL_CAPSULE("Material Capsule", "Clear adaptive light/dark capsule"),
-    MINIMAL_STEALTH("Minimal Stealth", "Compact matte pill, low glow"),
-    GAMER_COMPACT("Gamer Compact", "Snappy speed, hides in landscape");
+    IOS_27_PURE("AMOLED Pure", "Pure black pill & pure black panels"),
+    ORIGIN_OS_6("Origin Charcoal", "Charcoal panels, violet accent & twin pill"),
+    MATERIAL_CAPSULE("Graphite Pro", "Solid slate-charcoal panels & cyan ring"),
+    MINIMAL_STEALTH("Minimal Stealth", "Compact matte pill, reduced motion"),
+    GAMER_COMPACT("Gamer Compact", "Snappy morph, auto-hide in landscape");
 
     fun applyTo(prefs: IslandPreferences): IslandPreferences = when (this) {
         IOS_27_PURE -> prefs.copy(
-            stylePreset = IslandStylePreset.ADAPTIVE,
+            stylePreset = IslandStylePreset.AMOLED,
             glassClarity = GlassClarity.BALANCED,
             glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.ADAPTIVE,
             cornerRadiusDp = 30f,
-            glassOpacity = 0.80f,
+            glassOpacity = 1.0f,
             glowIntensity = 0.42f,
             animationSpeed = 1.0f,
             enableSplitBubble = true,
             enableLiveWaveform = true,
             enableArtworkTint = true,
-            enableBackdropBlur = true,
+            enableBackdropBlur = false,
+            appThemeMode = AppThemeMode.DARK,
             reducedMotion = false
         )
         ORIGIN_OS_6 -> prefs.copy(
-            stylePreset = IslandStylePreset.LIQUID_GLASS,
-            glassClarity = GlassClarity.CLEAR,
-            glassTone = GlassTone.AUTO,
+            stylePreset = IslandStylePreset.ADAPTIVE,
+            glassClarity = GlassClarity.BALANCED,
+            glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.ORIGIN_VIOLET,
             cornerRadiusDp = 28f,
-            glassOpacity = 0.72f,
-            glowIntensity = 0.82f,
-            animationSpeed = 1.15f,
+            glassOpacity = 1.0f,
+            glowIntensity = 0.78f,
+            animationSpeed = 1.1f,
             enableSplitBubble = true,
             enableLiveWaveform = true,
             enableArtworkTint = true,
-            enableBackdropBlur = true,
+            enableBackdropBlur = false,
+            appThemeMode = AppThemeMode.DARK,
             reducedMotion = false
         )
         MATERIAL_CAPSULE -> prefs.copy(
             stylePreset = IslandStylePreset.LIQUID_GLASS,
             glassClarity = GlassClarity.TINTED,
-            glassTone = GlassTone.AUTO,
+            glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.ELECTRIC_CYAN,
             cornerRadiusDp = 26f,
-            glassOpacity = 0.88f,
-            glowIntensity = 0.36f,
+            glassOpacity = 1.0f,
+            glowIntensity = 0.48f,
             animationSpeed = 1.05f,
             enableSplitBubble = false,
             enableLiveWaveform = true,
             enableArtworkTint = true,
-            enableBackdropBlur = true,
+            enableBackdropBlur = false,
+            appThemeMode = AppThemeMode.DARK,
             reducedMotion = false
         )
         MINIMAL_STEALTH -> prefs.copy(
@@ -115,13 +134,14 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.ADAPTIVE,
             cornerRadiusDp = 24f,
-            glassOpacity = 0.96f,
+            glassOpacity = 1.0f,
             glowIntensity = 0.12f,
             animationSpeed = 1.2f,
             enableSplitBubble = false,
             enableLiveWaveform = false,
             enableArtworkTint = false,
             enableBackdropBlur = false,
+            appThemeMode = AppThemeMode.DARK,
             hideWhenIdle = true,
             reducedMotion = true
         )
@@ -131,13 +151,14 @@ enum class StyleProfile(val label: String, val subtitle: String) {
             glassTone = GlassTone.DARK,
             accentPreset = AccentPreset.EMERALD,
             cornerRadiusDp = 22f,
-            glassOpacity = 0.86f,
+            glassOpacity = 1.0f,
             glowIntensity = 0.55f,
             animationSpeed = 1.45f,
             enableSplitBubble = false,
             enableLiveWaveform = false,
             enableArtworkTint = false,
             enableBackdropBlur = false,
+            appThemeMode = AppThemeMode.DARK,
             hideInLandscape = true,
             reducedMotion = false
         )
@@ -154,17 +175,18 @@ data class IslandPreferences(
     val topMarginDp: Float = 10f,
     val horizontalOffsetDp: Float = 0f,
     val cornerRadiusDp: Float = 28f,
-    val glassOpacity: Float = 0.78f,
-    val glowIntensity: Float = 0.62f,
+    val glassOpacity: Float = 1.0f,
+    val glowIntensity: Float = 0.55f,
     val animationSpeed: Float = 1.0f,
     val accentPreset: AccentPreset = AccentPreset.ADAPTIVE,
     val reducedMotion: Boolean = false,
+    val cutoutProfile: CutoutProfile = CutoutProfile.AUTO,
 
-    // iOS 27 visual enhancements
+    // Visual enhancements (strictly opaque — blur permanently disabled)
     val enableSplitBubble: Boolean = true,
     val enableLiveWaveform: Boolean = true,
     val enableArtworkTint: Boolean = true,
-    val enableBackdropBlur: Boolean = true,
+    val enableBackdropBlur: Boolean = false,
 
     // Activity toggles
     val enableNotifications: Boolean = true,
@@ -180,25 +202,27 @@ data class IslandPreferences(
     val enableRingerMode: Boolean = true,
     val enableFlashlight: Boolean = true,
     val enablePrivacyDots: Boolean = true,
+    val enableDeviceStatusIndicators: Boolean = true,
     val enableNotificationHistory: Boolean = true,
 
-    // OriginOS Atomic / Origin Island features
+    // Live Activity & Smart Drop features
     val enableSmartDrop: Boolean = true,
     val enableLiveProgress: Boolean = true,
     val enableNavigationPill: Boolean = true,
     val enableDownloadProgress: Boolean = true,
     val enableOtpQuickCopy: Boolean = true,
 
-    // Companion app theme & visibility rules
-    val appThemeMode: AppThemeMode = AppThemeMode.LIGHT,
+    // Companion app theme (locked to AMOLED dark) & visibility rules
+    val appThemeMode: AppThemeMode = AppThemeMode.DARK,
     val hideWhenIdle: Boolean = false,
     val hideInLandscape: Boolean = true,
     val showOnLockScreen: Boolean = true,
     val hideSensitiveOnLockScreen: Boolean = true,
 
-    // Per-app auto-hide rules (Accessibility package-only check)
+    // Per-app auto-hide & priority/privacy rules
     val autoHideInAppsEnabled: Boolean = true,
     val hiddenInPackages: Set<String> = emptySet(),
+    val perAppRules: Map<String, PerAppRule> = emptyMap(),
 
     // Third-party power mode
     val preferAccessibilityOverlay: Boolean = true,
@@ -210,6 +234,8 @@ data class IslandPreferences(
 
     // Gestures
     val tapAction: TapAction = TapAction.EXPAND_COLLAPSE,
+    val doubleTapOpensApp: Boolean = true,
+    val dragRepositionEnabled: Boolean = false,
     val longPressAction: LongPressAction = LongPressAction.CONTEXT_MENU,
     val swipeHorizontalEnabled: Boolean = true,
     val swipeUpToDismissEnabled: Boolean = true,

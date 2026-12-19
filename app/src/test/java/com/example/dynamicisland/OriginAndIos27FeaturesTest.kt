@@ -80,53 +80,30 @@ class OriginAndIos27FeaturesTest {
     }
 
     @Test
-    fun `liquid glass engine scales alpha by clarity, resolves tone, and respects artwork tint`() {
+    fun `surface engine enforces strict opaque amoled tokens and respects artwork tint`() {
         val base = IslandPreferences(
             stylePreset = IslandStylePreset.LIQUID_GLASS,
-            glassOpacity = 0.70f
+            glassOpacity = 0.70f,
+            enableBackdropBlur = true
         )
-        val clearAlpha = LiquidGlassEngine.resolveSurfaceAlpha(
-            IslandDisplayState.EXPANDED,
-            base.copy(glassClarity = GlassClarity.CLEAR)
-        )
-        val balancedAlpha = LiquidGlassEngine.resolveSurfaceAlpha(
-            IslandDisplayState.EXPANDED,
-            base.copy(glassClarity = GlassClarity.BALANCED)
-        )
-        val tintedAlpha = LiquidGlassEngine.resolveSurfaceAlpha(
-            IslandDisplayState.EXPANDED,
-            base.copy(glassClarity = GlassClarity.TINTED)
-        )
-        assertTrue("Expected clear < balanced < tinted", clearAlpha < balancedAlpha && balancedAlpha < tintedAlpha)
+        listOf(GlassClarity.CLEAR, GlassClarity.BALANCED, GlassClarity.TINTED).forEach { clarity ->
+            val prefs = base.copy(glassClarity = clarity)
+            assertEquals(1.0f, LiquidGlassEngine.resolveSurfaceAlpha(IslandDisplayState.EXPANDED, prefs), 0.001f)
+            assertEquals(1.0f, LiquidGlassEngine.resolveSurfaceAlpha(IslandDisplayState.COMPACT, prefs), 0.001f)
+        }
 
-        assertTrue(
-            LiquidGlassEngine.shouldUseLightGlass(
-                IslandDisplayState.EXPANDED,
-                base.copy(glassTone = GlassTone.AUTO),
-                systemDarkTheme = false
-            )
-        )
-        assertFalse(
-            LiquidGlassEngine.shouldUseLightGlass(
-                IslandDisplayState.EXPANDED,
-                base.copy(glassTone = GlassTone.AUTO),
-                systemDarkTheme = true
-            )
-        )
-        assertTrue(
-            LiquidGlassEngine.shouldUseLightGlass(
-                IslandDisplayState.EXPANDED,
-                base.copy(glassTone = GlassTone.LIGHT),
-                systemDarkTheme = true
-            )
-        )
-        assertFalse(
-            LiquidGlassEngine.shouldUseLightGlass(
-                IslandDisplayState.EXPANDED,
-                base.copy(glassTone = GlassTone.DARK),
-                systemDarkTheme = false
-            )
-        )
+        listOf(GlassTone.AUTO, GlassTone.LIGHT, GlassTone.DARK).forEach { tone ->
+            val prefs = base.copy(glassTone = tone)
+            assertFalse(LiquidGlassEngine.shouldUseLightGlass(IslandDisplayState.EXPANDED, prefs, systemDarkTheme = false))
+            assertFalse(LiquidGlassEngine.shouldUseLightGlass(IslandDisplayState.EXPANDED, prefs, systemDarkTheme = true))
+        }
+
+        val tokens = LiquidGlassEngine.resolveTokens(IslandDisplayState.EXPANDED, null, base, systemDarkTheme = false)
+        assertEquals(1.0f, tokens.surfaceAlpha, 0.001f)
+        assertFalse(tokens.isLightGlass)
+        assertEquals(0, tokens.blurRadiusPx)
+        assertEquals(0f, tokens.highlightAlpha, 0.001f)
+        assertEquals(0f, tokens.refractionIntensity, 0.001f)
 
         val customArgb = 0xFFFF5533.toInt()
         val media = IslandActivity.MediaPlayback(

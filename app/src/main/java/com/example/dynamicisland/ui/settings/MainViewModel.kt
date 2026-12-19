@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.dynamicisland.core.AppContainer
 import com.example.dynamicisland.data.PreferencesBackupManager
 import com.example.dynamicisland.domain.model.ActivityPriority
+import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.DiagnosticsReport
 import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandActivity
@@ -25,6 +26,7 @@ import com.example.dynamicisland.engine.SmartActionType
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.services.IslandAccessibilityService
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
+import com.example.dynamicisland.utils.CutoutHelper
 import com.example.dynamicisland.utils.DeviceCompatibilityInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,8 +130,16 @@ class MainViewModel(
                 container.seekMediaTo(positionMs)
             }
         }
+        override fun onMediaCustomAction(actionId: String) {
+            container.mediaIntegration.performCustomAction(actionId)
+        }
         override fun onTimerToggle() = container.timerIntegration.toggleTimer()
         override fun onTimerReset() = container.timerIntegration.resetTimer()
+        override fun onTimerToggleById(id: String) = container.timerIntegration.toggleTimer(id)
+        override fun onTimerResetById(id: String) = container.timerIntegration.resetTimer(id)
+        override fun onCycleNotificationGroup(packageName: String, direction: Int) {
+            container.activityManager.cycleNotificationInGroup(packageName, direction)
+        }
         override fun onStopwatchToggle() = container.timerIntegration.toggleStopwatch()
         override fun onStopwatchLap() = container.timerIntegration.lapStopwatch()
         override fun onStopwatchReset() = container.timerIntegration.resetStopwatch()
@@ -207,6 +217,33 @@ class MainViewModel(
     fun applyStyleProfile(profile: StyleProfile) {
         updatePreferences { profile.applyTo(it) }
         _statusBannerMessage.value = "Applied ${profile.label} style profile."
+    }
+
+    fun applyCutoutProfile(profile: CutoutProfile) {
+        val preset = when (profile) {
+            CutoutProfile.GALAXY_A14_5G -> CutoutHelper.galaxyA145gPreset()
+            CutoutProfile.CENTER_PUNCH_HOLE -> CutoutHelper.centerPunchHolePreset()
+            CutoutProfile.AUTO -> container.detectCutoutCalibration(null)
+            CutoutProfile.CUSTOM -> null
+        }
+        updatePreferences { prefs ->
+            if (preset != null) {
+                prefs.copy(
+                    cutoutProfile = profile,
+                    topMarginDp = preset.topMarginDp,
+                    horizontalOffsetDp = preset.horizontalOffsetDp,
+                    compactWidthDp = preset.compactWidthDp,
+                    compactHeightDp = preset.compactHeightDp
+                )
+            } else {
+                prefs.copy(cutoutProfile = profile)
+            }
+        }
+        _statusBannerMessage.value = if (preset != null) {
+            "Cutout profile: ${preset.summary}"
+        } else {
+            "Cutout profile set to Custom."
+        }
     }
 
     fun toggleHiddenPackage(targetPackage: String) {
@@ -373,7 +410,7 @@ class MainViewModel(
             container.activityManager.upsertActivity(
                 IslandActivity.MediaPlayback(
                     id = "preview_media_demo",
-                    title = "Midnight Glass",
+                    title = "Midnight Pulse",
                     artist = "Interactive Preview",
                     album = "Preview Stage",
                     appName = "Preview Player",

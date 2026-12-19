@@ -6,7 +6,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -55,7 +54,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.dynamicisland.domain.model.AccentPreset
-import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.ui.components.DockNavItem
 import com.example.dynamicisland.ui.components.NeumorphicDock
 import com.example.dynamicisland.ui.components.NeumorphicRail
@@ -125,12 +123,6 @@ fun DynamicIslandApp(
         viewModel.clearBannerMessage()
     }
 
-    val darkTheme = when (prefs.appThemeMode) {
-        AppThemeMode.LIGHT -> false
-        AppThemeMode.DARK -> true
-        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
-
     val accentOverride = if (prefs.accentPreset != AccentPreset.ADAPTIVE) {
         Color(prefs.accentPreset.colorHex)
     } else null
@@ -143,7 +135,7 @@ fun DynamicIslandApp(
         }
     }
 
-    DynamicIslandTheme(darkTheme = darkTheme, accentOverride = accentOverride) {
+    DynamicIslandTheme(darkTheme = true, accentOverride = accentOverride) {
         val neu = MaterialTheme.neu
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route ?: DashboardDestination.HOME.route
@@ -195,8 +187,8 @@ fun DynamicIslandApp(
                     SnackbarHost(hostState = snackbarHostState) { data ->
                         Snackbar(
                             snackbarData = data,
-                            containerColor = if (neu.isDark) Color(0xFF282E3B) else Color(0xFF1F2937),
-                            contentColor = Color.White,
+                            containerColor = Color(0xFF191D26),
+                            contentColor = Color(0xFFF3F5FA),
                             actionColor = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -297,6 +289,7 @@ fun DynamicIslandApp(
                                     callbacks = viewModel.islandCallbacks,
                                     installedApps = currentInstalledApps,
                                     onApplyStyleProfile = viewModel::applyStyleProfile,
+                                    onApplyCutoutProfile = viewModel::applyCutoutProfile,
                                     onOpenAutoHideApps = viewModel::loadInstalledApps,
                                     onToggleHiddenPackage = viewModel::toggleHiddenPackage,
                                     onUpdatePrefs = viewModel::updatePreferences,

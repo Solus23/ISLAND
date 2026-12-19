@@ -1,11 +1,9 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -13,11 +11,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
+/**
+ * Centralized opaque AMOLED surface tokens shared across companion screens and dialogs.
+ * Legacy property names are retained to preserve existing component signatures while
+ * enforcing zero glass, zero blur, and zero light surfaces everywhere.
+ */
 @Immutable
 data class NeumorphicColors(
     val isDark: Boolean,
     val base: Color,
+    val panel: Color,
+    val card: Color,
     val inset: Color,
+    val border: Color,
     val highlightShadow: Color,
     val castShadow: Color,
     val rimLight: Color,
@@ -29,106 +35,75 @@ data class NeumorphicColors(
     val danger: Color
 )
 
-val LightNeumorphicColors = NeumorphicColors(
-    isDark = false,
-    base = NeuLightBg,
-    inset = NeuLightInset,
-    highlightShadow = NeuLightHighlight.copy(alpha = 0.92f),
-    castShadow = NeuLightShadow.copy(alpha = 0.78f),
-    rimLight = Color.White.copy(alpha = 0.72f),
-    rimDark = NeuLightShadow.copy(alpha = 0.34f),
-    ink = NeuLightInk,
-    mutedInk = NeuLightMuted,
-    success = NeuLightSuccess,
-    warning = NeuLightWarning,
-    danger = NeuLightDanger
-)
-
 val DarkNeumorphicColors = NeumorphicColors(
     isDark = true,
-    base = NeuDarkBg,
-    inset = NeuDarkInset,
-    highlightShadow = NeuDarkHighlight.copy(alpha = 0.88f),
-    castShadow = NeuDarkShadow.copy(alpha = 0.92f),
-    rimLight = Color.White.copy(alpha = 0.08f),
-    rimDark = Color.Black.copy(alpha = 0.40f),
-    ink = NeuDarkInk,
-    mutedInk = NeuDarkMuted,
+    base = AmoledBlack,
+    panel = CharcoalPanel,
+    card = CharcoalCard,
+    inset = CharcoalInset,
+    border = CharcoalBorder,
+    highlightShadow = CharcoalBorder,
+    castShadow = AmoledBlack,
+    rimLight = CharcoalBorder,
+    rimDark = CharcoalBorderSubtle,
+    ink = CrystalWhite,
+    mutedInk = FrostMuted,
     success = EmeraldCharge,
     warning = AmberAlert,
     danger = CoralCall
 )
 
-val LocalNeumorphicColors = staticCompositionLocalOf { LightNeumorphicColors }
+// Strictly mapped to opaque AMOLED dark — light mode is disabled project-wide.
+val LightNeumorphicColors = DarkNeumorphicColors
+
+val LocalNeumorphicColors = staticCompositionLocalOf { DarkNeumorphicColors }
 
 val MaterialTheme.neu: NeumorphicColors
     @Composable get() = LocalNeumorphicColors.current
 
-private val DynamicIslandLightColorScheme = lightColorScheme(
-    primary = NeuLightPrimary,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD6EAF8),
-    onPrimaryContainer = Color(0xFF0C4A6E),
-    secondary = NeuLightSecondary,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE5DDF9),
-    onSecondaryContainer = Color(0xFF3B0764),
-    tertiary = NeuLightSuccess,
-    onTertiary = Color.White,
-    background = NeuLightBg,
-    onBackground = NeuLightInk,
-    surface = NeuLightSurface,
-    onSurface = NeuLightInk,
-    surfaceVariant = NeuLightInset,
-    onSurfaceVariant = NeuLightMuted,
-    outline = NeuLightShadow.copy(alpha = 0.55f),
-    error = NeuLightDanger
-)
-
-private val DynamicIslandDarkColorScheme = darkColorScheme(
+private val DynamicIslandAmoledColorScheme = darkColorScheme(
     primary = ElectricCyan,
-    onPrimary = Color(0xFF001E2B),
-    primaryContainer = Color(0xFF1A2D3D),
+    onPrimary = Color(0xFF031722),
+    primaryContainer = Color(0xFF132635),
     onPrimaryContainer = Color(0xFFBFE9FF),
     secondary = OriginViolet,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFF282040),
+    onSecondary = CrystalWhite,
+    secondaryContainer = Color(0xFF231B3B),
     onSecondaryContainer = Color(0xFFE2D9FF),
     tertiary = EmeraldCharge,
-    onTertiary = Color(0xFF002114),
-    background = NeuDarkBg,
-    onBackground = NeuDarkInk,
-    surface = NeuDarkSurface,
-    onSurface = NeuDarkInk,
-    surfaceVariant = NeuDarkInset,
-    onSurfaceVariant = NeuDarkMuted,
-    outline = Color.White.copy(alpha = 0.14f),
-    error = CoralCall
+    onTertiary = Color(0xFF042112),
+    background = AmoledBlack,
+    onBackground = CrystalWhite,
+    surface = CharcoalPanel,
+    onSurface = CrystalWhite,
+    surfaceVariant = CharcoalCard,
+    onSurfaceVariant = FrostMuted,
+    outline = CharcoalBorder,
+    outlineVariant = CharcoalBorderSubtle,
+    error = CoralCall,
+    onError = CrystalWhite
 )
 
 val DynamicIslandShapes = Shapes(
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp)
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 @Composable
 fun DynamicIslandTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = true,
     accentOverride: Color? = null,
     content: @Composable () -> Unit
 ) {
-    val baseScheme = if (darkTheme) DynamicIslandDarkColorScheme else DynamicIslandLightColorScheme
     val colorScheme = if (accentOverride != null) {
-        val adaptedAccent = if (!darkTheme) darkenForLightNeumorphism(accentOverride) else accentOverride
-        baseScheme.copy(primary = adaptedAccent)
+        DynamicIslandAmoledColorScheme.copy(primary = accentOverride)
     } else {
-        baseScheme
+        DynamicIslandAmoledColorScheme
     }
-    val neuColors = if (darkTheme) DarkNeumorphicColors else LightNeumorphicColors
 
-    CompositionLocalProvider(LocalNeumorphicColors provides neuColors) {
+    CompositionLocalProvider(LocalNeumorphicColors provides DarkNeumorphicColors) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
@@ -136,13 +111,4 @@ fun DynamicIslandTheme(
             content = content
         )
     }
-}
-
-private fun darkenForLightNeumorphism(color: Color): Color {
-    return Color(
-        red = (color.red * 0.72f).coerceIn(0f, 1f),
-        green = (color.green * 0.72f).coerceIn(0f, 1f),
-        blue = (color.blue * 0.78f).coerceIn(0f, 1f),
-        alpha = 1f
-    )
 }

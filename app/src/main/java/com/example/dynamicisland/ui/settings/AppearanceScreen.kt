@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -52,9 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.dynamicisland.domain.model.AccentPreset
-import com.example.dynamicisland.domain.model.AppThemeMode
-import com.example.dynamicisland.domain.model.GlassClarity
-import com.example.dynamicisland.domain.model.GlassTone
+import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
@@ -84,6 +81,7 @@ fun AppearanceScreen(
     callbacks: IslandInteractionCallbacks,
     installedApps: List<InstalledAppInfo> = emptyList(),
     onApplyStyleProfile: (StyleProfile) -> Unit = {},
+    onApplyCutoutProfile: (CutoutProfile) -> Unit = {},
     onOpenAutoHideApps: () -> Unit = {},
     onToggleHiddenPackage: (String) -> Unit = {},
     onUpdatePrefs: ((IslandPreferences) -> IslandPreferences) -> Unit,
@@ -107,8 +105,8 @@ fun AppearanceScreen(
     ) {
         item {
             SectionHeader(
-                title = "Style Studio",
-                subtitle = "Craft your Liquid Glass pill, app surface theme, and cutout fit"
+                title = "Opaque AMOLED Studio",
+                subtitle = "Pure black pill, solid charcoal panels, and cutout calibration"
             )
         }
 
@@ -127,40 +125,19 @@ fun AppearanceScreen(
             )
         }
 
-        // App Surface Theme Card
-        item {
-            GlassDashboardCard {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.app_theme_label),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = neu.ink
-                    )
-                    Text(
-                        text = stringResource(R.string.app_theme_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = neu.mutedInk
-                    )
-                }
-                NeumorphicSegmentBar(
-                    options = AppThemeMode.entries,
-                    selected = prefs.appThemeMode,
-                    labelProvider = { it.label },
-                    onSelect = { mode -> onUpdatePrefs { it.copy(appThemeMode = mode) } },
-                    testTagPrefix = "app_theme"
-                )
-            }
-        }
-
-        // Liquid Glass Studio Card
+        // Opaque AMOLED Studio Card
         item {
             GlassDashboardCard {
                 Text(
-                    text = "Liquid Glass Studio",
+                    text = "Surface & Style Presets",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = neu.ink
+                )
+                Text(
+                    text = "Strictly opaque AMOLED black & charcoal surfaces — zero blur, zero transparency.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -202,38 +179,12 @@ fun AppearanceScreen(
                     labelProvider = { preset ->
                         when (preset) {
                             IslandStylePreset.AMOLED -> "AMOLED"
-                            IslandStylePreset.LIQUID_GLASS -> "Liquid Glass"
+                            IslandStylePreset.LIQUID_GLASS -> "Charcoal"
                             IslandStylePreset.ADAPTIVE -> "Adaptive"
                         }
                     },
                     onSelect = { preset -> onUpdatePrefs { it.copy(stylePreset = preset) } },
                     testTagPrefix = "style_preset"
-                )
-
-                Text(
-                    text = stringResource(R.string.glass_clarity_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = neu.mutedInk
-                )
-                NeumorphicSegmentBar(
-                    options = GlassClarity.entries,
-                    selected = prefs.glassClarity,
-                    labelProvider = { it.label },
-                    onSelect = { clarity -> onUpdatePrefs { it.copy(glassClarity = clarity) } },
-                    testTagPrefix = "glass_clarity"
-                )
-
-                Text(
-                    text = stringResource(R.string.glass_tone_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = neu.mutedInk
-                )
-                NeumorphicSegmentBar(
-                    options = GlassTone.entries,
-                    selected = prefs.glassTone,
-                    labelProvider = { it.label },
-                    onSelect = { tone -> onUpdatePrefs { it.copy(glassTone = tone) } },
-                    testTagPrefix = "glass_tone"
                 )
 
                 Text(
@@ -311,6 +262,27 @@ fun AppearanceScreen(
                     fontWeight = FontWeight.Bold,
                     color = neu.ink
                 )
+
+                Text(
+                    text = stringResource(R.string.cutout_profile_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = neu.mutedInk
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CutoutProfile.entries.forEach { profile ->
+                        NeumorphicPillButton(
+                            text = profile.label,
+                            onClick = { onApplyCutoutProfile(profile) },
+                            emphasized = prefs.cutoutProfile == profile,
+                            modifier = Modifier.testTag("cutout_profile_${profile.name.lowercase()}")
+                        )
+                    }
+                }
 
                 NeumorphicPillButton(
                     text = stringResource(R.string.auto_align_cutout_btn),
@@ -409,14 +381,6 @@ fun AppearanceScreen(
                     testTag = "toggle_artwork_tint"
                 )
                 ToggleSettingRow(
-                    title = stringResource(R.string.backdrop_blur_label),
-                    subtitle = stringResource(R.string.backdrop_blur_desc),
-                    icon = Icons.Rounded.BlurOn,
-                    checked = prefs.enableBackdropBlur,
-                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableBackdropBlur = v) } },
-                    testTag = "toggle_backdrop_blur"
-                )
-                ToggleSettingRow(
                     title = stringResource(R.string.reduced_motion_label),
                     subtitle = stringResource(R.string.reduced_motion_desc),
                     icon = Icons.Rounded.SlowMotionVideo,
@@ -425,14 +389,6 @@ fun AppearanceScreen(
                     testTag = "toggle_reduced_motion"
                 )
 
-                SliderSettingRow(
-                    label = stringResource(R.string.glass_alpha_label),
-                    value = prefs.glassOpacity,
-                    valueRange = 0.32f..0.98f,
-                    valueFormatter = { "${(it * 100).roundToInt()}%" },
-                    onValueChange = { v -> onUpdatePrefs { it.copy(glassOpacity = v) } },
-                    testTag = "slider_glass_opacity"
-                )
                 SliderSettingRow(
                     label = stringResource(R.string.glow_intensity_label),
                     value = prefs.glowIntensity,

@@ -18,6 +18,32 @@ data class CutoutCalibration(
 
 object CutoutHelper {
 
+    /**
+     * Samsung Galaxy A14 5G (SM-A146B/U) Infinity-V LCD cutout profile:
+     * 1080×2408 (~400 ppi, 90Hz). The centered V-notch sits ~36dp tall inside the status bar.
+     */
+    fun galaxyA145gPreset(): CutoutCalibration = CutoutCalibration(
+        topMarginDp = 4f,
+        horizontalOffsetDp = 0f,
+        compactWidthDp = 148f,
+        compactHeightDp = 38f,
+        hasCutout = true,
+        summary = "Galaxy A14 5G Infinity-V (1080×2408 • 90Hz • centered 38dp notch)"
+    )
+
+    fun centerPunchHolePreset(): CutoutCalibration = CutoutCalibration(
+        topMarginDp = 10f,
+        horizontalOffsetDp = 0f,
+        compactWidthDp = 136f,
+        compactHeightDp = 36f,
+        hasCutout = true,
+        summary = "Centered punch-hole • 136×36 dp"
+    )
+
+    fun clampHorizontalOffsetDp(offsetDp: Float): Float = offsetDp.coerceIn(-80f, 80f)
+
+    fun clampTopMarginDp(topMarginDp: Float): Float = topMarginDp.coerceIn(0f, 48f)
+
     fun detectCalibration(
         context: Context,
         fallbackCutout: DisplayCutout? = null

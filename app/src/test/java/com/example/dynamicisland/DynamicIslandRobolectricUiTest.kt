@@ -153,10 +153,21 @@ class DynamicIslandRobolectricUiTest {
     }
 
     @Test
-    fun `liquid glass engine selects amoled for compact and translucent for expanded adaptive mode`() {
+    fun `surface engine selects pure amoled for compact and solid charcoal for expanded adaptive mode`() {
         val adaptivePrefs = IslandPreferences(stylePreset = IslandStylePreset.ADAPTIVE)
         assertTrue(LiquidGlassEngine.shouldUseTrueAmoledSurface(IslandDisplayState.COMPACT, adaptivePrefs))
+        assertTrue(LiquidGlassEngine.shouldUseTrueAmoledSurface(IslandDisplayState.IDLE, adaptivePrefs))
         assertFalse(LiquidGlassEngine.shouldUseTrueAmoledSurface(IslandDisplayState.EXPANDED, adaptivePrefs))
+
+        val expandedTokens = LiquidGlassEngine.resolveTokens(
+            displayState = IslandDisplayState.EXPANDED,
+            activity = null,
+            prefs = adaptivePrefs,
+            systemDarkTheme = true
+        )
+        assertEquals(1.0f, expandedTokens.surfaceAlpha, 0.001f)
+        assertEquals(0, expandedTokens.blurRadiusPx)
+        assertFalse(expandedTokens.isLightGlass)
 
         val amoledPrefs = IslandPreferences(stylePreset = IslandStylePreset.AMOLED)
         assertTrue(LiquidGlassEngine.shouldUseTrueAmoledSurface(IslandDisplayState.EXPANDED, amoledPrefs))

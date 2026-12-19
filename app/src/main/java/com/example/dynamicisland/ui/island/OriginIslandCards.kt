@@ -268,6 +268,7 @@ fun ExpandedLiveProgressCard(
         val subtitleKind = when {
             live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.DOWNLOAD && live.isUpload -> "Upload"
             live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.DOWNLOAD -> "Download"
+            live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.VOICE_RECORDING -> "Voice Recording"
             live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.NAVIGATION && live.navigationDirection != null ->
                 live.navigationDirection.label
             else -> live.journeyKind.label
@@ -365,7 +366,7 @@ fun ExpandedLiveProgressCard(
                             .height(7.dp)
                             .clip(RoundedCornerShape(50)),
                         color = accent,
-                        trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
+                        trackColor = tokens.insetColor
                     )
                 } else {
                     androidx.compose.material3.LinearProgressIndicator(
@@ -375,7 +376,7 @@ fun ExpandedLiveProgressCard(
                             .height(7.dp)
                             .clip(RoundedCornerShape(50)),
                         color = accent,
-                        trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
+                        trackColor = tokens.insetColor
                     )
                 }
                 Row(
@@ -389,6 +390,33 @@ fun ExpandedLiveProgressCard(
                     )
                     Text(
                         text = if (live.isIndeterminate) "In progress" else "${(animatedProgress * 100).toInt()}%",
+                        color = accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        } else if (live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.VOICE_RECORDING) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = accent,
+                    trackColor = tokens.insetColor
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Recording active",
+                        color = tokens.secondaryTextColor,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        text = live.etaLabel,
                         color = accent,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
@@ -413,7 +441,7 @@ fun ExpandedLiveProgressCard(
 
                     // Remaining dashed path
                     drawLine(
-                        color = tokens.primaryTextColor.copy(alpha = 0.22f),
+                        color = tokens.insetColor,
                         start = Offset(currentX, cy),
                         end = Offset(endX, cy),
                         strokeWidth = 3.dp.toPx(),

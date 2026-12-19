@@ -16,6 +16,7 @@ import com.example.dynamicisland.integrations.BatteryIntegration
 import com.example.dynamicisland.integrations.BluetoothIntegration
 import com.example.dynamicisland.integrations.CallIntegration
 import com.example.dynamicisland.integrations.ClipboardAndDropIntegration
+import com.example.dynamicisland.integrations.DeviceStatusMonitor
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.integrations.MediaIntegration
 import com.example.dynamicisland.integrations.PrivacyIndicatorIntegration
@@ -57,6 +58,7 @@ class AppContainer(val appContext: Context) {
     val clipboardAndDropIntegration = ClipboardAndDropIntegration(appContext, activityManager)
     val ringerAndFlashlightIntegration = RingerAndFlashlightIntegration(appContext, activityManager)
     val privacyIndicatorIntegration = PrivacyIndicatorIntegration(appContext, activityManager)
+    val deviceStatusMonitor = DeviceStatusMonitor(appContext, activityManager)
     val testNotificationHelper = TestNotificationHelper(appContext)
 
     private val _preferencesState = MutableStateFlow(IslandPreferences())
@@ -104,6 +106,7 @@ class AppContainer(val appContext: Context) {
         }
         clipboardAndDropIntegration.start()
         privacyIndicatorIntegration.start()
+        deviceStatusMonitor.start()
     }
 
     fun stopCoreIntegrations() {
@@ -115,6 +118,7 @@ class AppContainer(val appContext: Context) {
         clipboardAndDropIntegration.stop()
         ringerAndFlashlightIntegration.stop()
         privacyIndicatorIntegration.stop()
+        deviceStatusMonitor.stop()
         timerIntegration.stopAll()
     }
 
@@ -219,7 +223,7 @@ class AppContainer(val appContext: Context) {
                 IslandNotificationListenerService.dismissNotificationIfAllowed(activity)
                 activityManager.dismissCurrentActivity()
             }
-            is IslandActivity.TimerActivity -> timerIntegration.resetTimer()
+            is IslandActivity.TimerActivity -> timerIntegration.resetTimer(activity.id)
             is IslandActivity.StopwatchActivity -> timerIntegration.resetStopwatch()
             is IslandActivity.FlashlightStatus -> ringerAndFlashlightIntegration.turnOffFlashlight()
             else -> activityManager.dismissCurrentActivity()
@@ -302,6 +306,7 @@ class AppContainer(val appContext: Context) {
         callIntegration.setEnabled(prefs.enableCalls)
         clipboardAndDropIntegration.setEnabled(prefs.enableSmartDrop)
         privacyIndicatorIntegration.setEnabled(prefs.enablePrivacyDots)
+        deviceStatusMonitor.setEnabled(prefs.enableDeviceStatusIndicators)
         if (!prefs.enableNotifications) {
             activityManager.removeByType(ActivityType.NOTIFICATION)
         }

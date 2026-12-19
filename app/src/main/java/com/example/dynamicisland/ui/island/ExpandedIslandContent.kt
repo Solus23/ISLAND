@@ -4,8 +4,10 @@ import android.app.PendingIntent
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,9 +27,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -92,8 +100,12 @@ interface IslandInteractionCallbacks {
     fun onMediaNext()
     fun onMediaPrevious()
     fun onMediaSeekTo(positionMs: Long) {}
+    fun onMediaCustomAction(actionId: String) {}
     fun onTimerToggle()
     fun onTimerReset()
+    fun onTimerToggleById(id: String) {}
+    fun onTimerResetById(id: String) {}
+    fun onCycleNotificationGroup(packageName: String, direction: Int) {}
     fun onStopwatchToggle()
     fun onStopwatchLap()
     fun onStopwatchReset()
@@ -163,12 +175,20 @@ fun ExpandedIslandContent(
                     tokens = tokens,
                     callbacks = callbacks
                 )
-                is IslandActivity.NotificationAlert -> ExpandedNotificationCard(
-                    alert = primaryActivity,
-                    tokens = tokens,
-                    redactSensitiveContent = redactSensitiveContent,
-                    callbacks = callbacks
-                )
+                is IslandActivity.NotificationAlert -> {
+                    val samePkg = allActivities
+                        .filterIsInstance<IslandActivity.NotificationAlert>()
+                        .filter { it.packageName == primaryActivity.packageName }
+                    val groupIdx = samePkg.indexOfFirst { it.id == primaryActivity.id }.coerceAtLeast(0)
+                    ExpandedNotificationCard(
+                        alert = primaryActivity,
+                        groupCount = samePkg.size,
+                        groupIndex = groupIdx,
+                        tokens = tokens,
+                        redactSensitiveContent = redactSensitiveContent,
+                        callbacks = callbacks
+                    )
+                }
                 is IslandActivity.TimerActivity -> ExpandedTimerCard(
                     timer = primaryActivity,
                     prefs = prefs,
@@ -207,6 +227,11 @@ fun ExpandedIslandContent(
                 )
                 is IslandActivity.FlashlightStatus -> ExpandedFlashlightCard(
                     flashlight = primaryActivity,
+                    tokens = tokens,
+                    callbacks = callbacks
+                )
+                is IslandActivity.DeviceStatusActivity -> ExpandedDeviceStatusCard(
+                    status = primaryActivity,
                     tokens = tokens,
                     callbacks = callbacks
                 )
@@ -333,11 +358,42 @@ private fun ExpandedMediaCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = media.appName,
-                    color = accentColor,
-                    style = MaterialTheme.typography.labelSmall
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = media.appName,
+                        color = accentColor,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    if (!media.audioOutputLabel.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(tokens.insetColor)
+                                .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(50))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("media_output_chip")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Headphones,
+                                contentDescription = "Audio output",
+                                tint = tokens.secondaryTextColor,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = media.audioOutputLabel,
+                                color = tokens.secondaryTextColor,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
 
             IconButton(
@@ -349,6 +405,26 @@ private fun ExpandedMediaCard(
                     contentDescription = "Open media app",
                     tint = tokens.secondaryTextColor,
                     modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        if (!media.lyricsLine.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.insetColor)
+                    .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("media_lyrics_line")
+            ) {
+                Text(
+                    text = media.lyricsLine,
+                    color = tokens.secondaryTextColor,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -374,7 +450,7 @@ private fun ExpandedMediaCard(
                     colors = SliderDefaults.colors(
                         thumbColor = accentColor,
                         activeTrackColor = accentColor,
-                        inactiveTrackColor = tokens.primaryTextColor.copy(alpha = 0.16f)
+                        inactiveTrackColor = tokens.insetColor
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -403,6 +479,21 @@ private fun ExpandedMediaCard(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val customActionId = media.customActionId
+            if (!customActionId.isNullOrBlank()) {
+                IconButton(
+                    onClick = { callbacks.onMediaCustomAction(customActionId) },
+                    modifier = Modifier.testTag("media_custom_action_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FavoriteBorder,
+                        contentDescription = media.customActionLabel ?: "Favorite",
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
             IconButton(
                 onClick = callbacks::onMediaPrevious,
                 modifier = Modifier.testTag("media_prev_btn")
@@ -450,6 +541,8 @@ private fun ExpandedMediaCard(
 @Composable
 private fun ExpandedNotificationCard(
     alert: IslandActivity.NotificationAlert,
+    groupCount: Int = 1,
+    groupIndex: Int = 0,
     tokens: LiquidGlassTokens,
     redactSensitiveContent: Boolean,
     callbacks: IslandInteractionCallbacks
@@ -474,11 +567,29 @@ private fun ExpandedNotificationCard(
             )
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = alert.appName,
-                    color = accentColor,
-                    style = MaterialTheme.typography.labelSmall
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = alert.appName,
+                        color = accentColor,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    if (groupCount > 1) {
+                        Text(
+                            text = "${groupIndex + 1}/$groupCount",
+                            color = tokens.secondaryTextColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(tokens.insetColor)
+                                .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(50))
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .testTag("notif_group_badge")
+                        )
+                    }
+                }
                 Text(
                     text = if (redactSensitiveContent) "New notification" else alert.title,
                     color = tokens.primaryTextColor,
@@ -613,7 +724,8 @@ private fun ExpandedNotificationCard(
                         Text("Open", maxLines = 1)
                     }
 
-                    alert.actions.take(2).forEach { action ->
+                    alert.actions.take(3).forEach { action ->
+                        val isMarkRead = action.isMarkAsRead
                         FilledTonalButton(
                             onClick = {
                                 if (action.remoteInput != null) {
@@ -624,8 +736,11 @@ private fun ExpandedNotificationCard(
                                 }
                             },
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = tokens.chipContainerColor,
-                                contentColor = tokens.primaryTextColor
+                                containerColor = if (isMarkRead) tokens.insetColor else tokens.chipContainerColor,
+                                contentColor = if (isMarkRead) accentColor else tokens.primaryTextColor
+                            ),
+                            modifier = Modifier.testTag(
+                                if (isMarkRead) "notif_mark_read_btn" else "notif_action_btn"
                             )
                         ) {
                             if (action.remoteInput != null) {
@@ -635,8 +750,38 @@ private fun ExpandedNotificationCard(
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(Modifier.width(4.dp))
+                            } else if (isMarkRead) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DoneAll,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
                             }
                             Text(action.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    if (groupCount > 1) {
+                        IconButton(
+                            onClick = { callbacks.onCycleNotificationGroup(alert.packageName, -1) },
+                            modifier = Modifier.testTag("notif_group_prev_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronLeft,
+                                contentDescription = "Previous notification in app group",
+                                tint = tokens.secondaryTextColor
+                            )
+                        }
+                        IconButton(
+                            onClick = { callbacks.onCycleNotificationGroup(alert.packageName, 1) },
+                            modifier = Modifier.testTag("notif_group_next_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Next notification in app group",
+                                tint = tokens.secondaryTextColor
+                            )
                         }
                     }
                 }
@@ -703,7 +848,7 @@ private fun ExpandedTimerCard(
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 IconButton(
-                    onClick = callbacks::onTimerToggle,
+                    onClick = { callbacks.onTimerToggleById(timer.id) },
                     modifier = Modifier.testTag("timer_toggle_btn")
                 ) {
                     Icon(
@@ -714,7 +859,7 @@ private fun ExpandedTimerCard(
                     )
                 }
                 IconButton(
-                    onClick = callbacks::onTimerReset,
+                    onClick = { callbacks.onTimerResetById(timer.id) },
                     modifier = Modifier.testTag("timer_reset_btn")
                 ) {
                     Icon(
@@ -734,7 +879,7 @@ private fun ExpandedTimerCard(
                 .height(5.dp)
                 .clip(RoundedCornerShape(50)),
             color = accentColor,
-            trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
+            trackColor = tokens.insetColor
         )
     }
 }
@@ -942,39 +1087,68 @@ private fun ExpandedBatteryCard(
                 .height(6.dp)
                 .clip(RoundedCornerShape(50)),
             color = accentColor,
-            trackColor = tokens.primaryTextColor.copy(alpha = 0.14f)
+            trackColor = tokens.insetColor
         )
 
-        if (prefs.enableChargingTelemetry) {
-            val chips = buildList {
+        val telemetryChips = if (prefs.enableChargingTelemetry) {
+            buildList {
                 battery.chargingWatts?.let { add(String.format("%.1f W", it)) }
                 battery.currentMa?.let { add("$it mA") }
                 battery.voltageVolts?.let { add(String.format("%.2f V", it)) }
                 battery.temperatureC?.let { add(String.format("%.1f °C", it)) }
             }
-            if (chips.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .testTag("battery_telemetry_row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    chips.forEach { label ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(tokens.primaryTextColor.copy(alpha = 0.10f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = tokens.secondaryTextColor,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+        } else {
+            emptyList()
+        }
+        val showSaverChip = battery.isBatterySaver
+        if (showSaverChip || telemetryChips.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("battery_telemetry_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showSaverChip) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(tokens.insetColor)
+                            .border(BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .testTag("battery_saver_chip")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BatterySaver,
+                            contentDescription = "Battery Saver active",
+                            tint = accentColor,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "Battery Saver",
+                            color = accentColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                telemetryChips.forEach { label ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(tokens.insetColor)
+                            .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            color = tokens.secondaryTextColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
@@ -1092,7 +1266,7 @@ private fun ExpandedVolumeCard(
                 .height(6.dp)
                 .clip(RoundedCornerShape(50)),
             color = accentColor,
-            trackColor = tokens.primaryTextColor.copy(alpha = 0.16f)
+            trackColor = tokens.insetColor
         )
     }
 }

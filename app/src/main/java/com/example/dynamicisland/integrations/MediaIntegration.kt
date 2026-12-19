@@ -3,6 +3,8 @@ package com.example.dynamicisland.integrations
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -28,6 +30,8 @@ class MediaIntegration(
 ) {
     private val mediaSessionManager =
         context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+    private val audioManager =
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val listenerComponent =
         ComponentName(context, IslandNotificationListenerService::class.java)
 
@@ -121,6 +125,13 @@ class MediaIntegration(
         activeController?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
     }
 
+    fun performCustomAction(actionId: String) {
+        if (actionId.isBlank()) return
+        runCatching {
+            activeController?.transportControls?.sendCustomAction(actionId, null)
+        }
+    }
+
     fun openMediaApp() {
         val pkg = activeController?.packageName ?: return
         val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
@@ -188,6 +199,17 @@ class MediaIntegration(
         val pkg = controller.packageName
         val appName = resolveAppLabel(pkg)
         val position = computeCurrentPosition(playbackState, duration)
+        val audioOutput = resolveAudioOutputLabel()
+        val favoriteAction = playbackState?.customActions?.firstOrNull { ca ->
+            val n = "${ca.action} ${ca.name}".lowercase()
+            n.contains("fav") || n.contains("like") || n.contains("heart") || n.contains("save") || n.contains("thumb")
+        }
+        // Only display lyrics if explicitly supplied in standard metadata extras — never fabricate or scrape.
+        val lyricsLine = metadata?.getString("android.media.metadata.LYRICS")
+            ?.lineSequence()
+            ?.firstOrNull { it.isNotBlank() }
+            ?.trim()
+            ?.take(80)
 
         activityManager.upsertActivity(
             IslandActivity.MediaPlayback(
@@ -202,6 +224,10 @@ class MediaIntegration(
                 positionMs = position,
                 artwork = artwork,
                 accentColorArgb = accentArgb,
+                audioOutputLabel = audioOutput,
+                customActionLabel = favoriteAction?.name?.toString(),
+                customActionId = favoriteAction?.action,
+                lyricsLine = lyricsLine,
                 priority = if (isPlaying) ActivityPriority.MEDIUM_HIGH else ActivityPriority.MEDIUM
             )
         )
@@ -252,6 +278,31 @@ class MediaIntegration(
             val appInfo = pm.getApplicationInfo(packageName, 0)
             pm.getApplicationLabel(appInfo).toString()
         }.getOrDefault(packageName)
+    }
+
+    private fun resolveAudioOutputLabel(): String? {
+        val devices = runCatching {
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        }.getOrNull() ?: return null
+        val external = devices.firstOrNull { dev ->
+            when (dev.type) {
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_USB_DEVICE -> true
+                else -> false
+            }
+        }
+        return when {
+            external == null -> "Phone Speaker"
+            !external.productName.isNullOrBlank() -> external.productName.toString().take(24)
+            external.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || external.type == AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth Audio"
+            else -> "Headphones"
+        }
     }
 
     companion object {

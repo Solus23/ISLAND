@@ -6,7 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.dynamicisland.data.NotificationHistoryRepository
 import com.example.dynamicisland.data.PreferencesBackupManager
 import com.example.dynamicisland.domain.model.AccentPreset
+import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.GlassClarity
+import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.JourneyKind
@@ -49,9 +51,8 @@ class PlayStoreUpgradeFeaturesTest {
 
         val parsed = NotificationParser.parse(notification, "Maps")
         assertNotNull(parsed)
-        val live = parsed!!.liveProgress
-        assertNotNull(live)
-        assertEquals(JourneyKind.NAVIGATION, live!!.journeyKind)
+        val live = requireNotNull(parsed?.liveProgress)
+        assertEquals(JourneyKind.NAVIGATION, live.journeyKind)
         assertEquals(NavigationDirection.RIGHT, live.navigationDirection)
         assertEquals("350 m", live.distanceLabel)
         assertEquals("8 min", live.etaLabel)
@@ -80,11 +81,11 @@ class PlayStoreUpgradeFeaturesTest {
             .build()
 
         val parsedUpload = NotificationParser.parse(uploadNotif, "Photos")
-        assertNotNull(parsedUpload?.liveProgress)
-        assertEquals(JourneyKind.DOWNLOAD, parsedUpload!!.liveProgress!!.journeyKind)
-        assertTrue(parsedUpload.liveProgress!!.isUpload)
-        assertEquals(0.6f, parsedUpload.liveProgress!!.progress, 0.01f)
-        assertEquals("60%", parsedUpload.liveProgress!!.etaLabel)
+        val uploadLive = requireNotNull(parsedUpload?.liveProgress)
+        assertEquals(JourneyKind.DOWNLOAD, uploadLive.journeyKind)
+        assertTrue(uploadLive.isUpload)
+        assertEquals(0.6f, uploadLive.progress, 0.01f)
+        assertEquals("60%", uploadLive.etaLabel)
 
         val downloadNotif = Notification.Builder(context, "test")
             .setSmallIcon(android.R.drawable.stat_sys_download)
@@ -95,9 +96,9 @@ class PlayStoreUpgradeFeaturesTest {
             .build()
 
         val parsedDownload = NotificationParser.parse(downloadNotif, "Files")
-        assertNotNull(parsedDownload?.liveProgress)
-        assertFalse(parsedDownload!!.liveProgress!!.isUpload)
-        assertEquals(0.35f, parsedDownload.liveProgress!!.progress, 0.01f)
+        val downloadLive = requireNotNull(parsedDownload?.liveProgress)
+        assertFalse(downloadLive.isUpload)
+        assertEquals(0.35f, downloadLive.progress, 0.01f)
     }
 
     @Test
@@ -199,12 +200,15 @@ class PlayStoreUpgradeFeaturesTest {
         assertFalse(imported.enableNavigationPill)
         assertEquals(setOf("com.game.one", "com.camera.two"), imported.hiddenInPackages)
 
-        // Clamps out-of-range numeric values safely
-        val outOfRange = """{"schemaVersion":1,"compactWidthDp":999,"autoHideDurationSec":120,"glassOpacity":5.0}"""
-        val clamped = PreferencesBackupManager.importFromJson(outOfRange).getOrThrow()
+        // Clamps out-of-range numeric values & coerces legacy glass/light settings to opaque AMOLED
+        val legacyPayload = """{"schemaVersion":1,"compactWidthDp":999,"autoHideDurationSec":120,"glassOpacity":0.42,"enableBackdropBlur":true,"appThemeMode":"LIGHT","glassTone":"LIGHT"}"""
+        val clamped = PreferencesBackupManager.importFromJson(legacyPayload).getOrThrow()
         assertEquals(220f, clamped.compactWidthDp, 0.01f)
         assertEquals(15, clamped.autoHideDurationSec)
-        assertEquals(0.98f, clamped.glassOpacity, 0.01f)
+        assertEquals(1.0f, clamped.glassOpacity, 0.001f)
+        assertFalse(clamped.enableBackdropBlur)
+        assertEquals(AppThemeMode.DARK, clamped.appThemeMode)
+        assertEquals(GlassTone.DARK, clamped.glassTone)
 
         // Rejects unsupported schemaVersion
         val badSchema = PreferencesBackupManager.importFromJson("""{"schemaVersion":99}""")

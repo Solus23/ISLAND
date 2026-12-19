@@ -83,17 +83,22 @@ object NotificationParser {
                 val intent = action.actionIntent
                 if (!label.isNullOrBlank() && intent != null) {
                     val freeFormInput = action.remoteInputs?.firstOrNull { it.allowFreeFormInput }
+                    val isMarkAsRead = (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P &&
+                        action.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) ||
+                        label.contains("mark as read", ignoreCase = true) ||
+                        label.equals("read", ignoreCase = true)
                     NotificationActionItem(
                         title = label,
                         actionIndex = idx,
                         pendingIntent = intent,
-                        remoteInput = freeFormInput
+                        remoteInput = freeFormInput,
+                        isMarkAsRead = isMarkAsRead
                     )
                 } else {
                     null
                 }
             }
-            ?.take(3)
+            ?.take(4)
             ?: emptyList()
 
         val otpCode = SmartIntentRecognizer.extractOtpFromNotification(finalTitle, finalText)
@@ -143,6 +148,8 @@ object NotificationParser {
                 JourneyKind.RIDE
             lower.containsAny("boarding", "gate ", "flight ", "departing", "landing in") ->
                 JourneyKind.FLIGHT
+            isOngoing && lower.containsAny("voice recording", "recording audio", "recording in progress", "voice memo", "recorder") ->
+                JourneyKind.VOICE_RECORDING
             category == Notification.CATEGORY_NAVIGATION ||
                 lower.containsAny(
                     "turn left", "turn right", "slight left", "slight right",
@@ -197,10 +204,12 @@ object NotificationParser {
             detectedKind == JourneyKind.FLIGHT && lower.contains("boarding") -> "Boarding"
             detectedKind == JourneyKind.DOWNLOAD && isUpload -> "Uploading"
             detectedKind == JourneyKind.DOWNLOAD -> "Downloading"
+            detectedKind == JourneyKind.VOICE_RECORDING -> "Recording"
             else -> detectedKind.label
         }
 
-        val isActuallyIndeterminate = !hasProgressBar && detectedKind == JourneyKind.GENERIC || (hasProgressBar && indeterminate)
+        val isActuallyIndeterminate = (!hasProgressBar && (detectedKind == JourneyKind.GENERIC || detectedKind == JourneyKind.VOICE_RECORDING)) ||
+            (hasProgressBar && indeterminate)
 
         return ParsedProgress(
             journeyKind = detectedKind,
@@ -381,20 +390,29 @@ class IslandNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        val resolvedOtp = if (prefs.enableOtpQuickCopy) parsed.otpCode else null
+        val appRule = prefs.perAppRules[sbn.packageName]
+        if (appRule != null && !appRule.notificationsEnabled) {
+            return
+        }
+
+        val resolvedOtp = if (prefs.enableOtpQuickCopy && appRule?.privacyHideBody != true) parsed.otpCode else null
+        val displayBody = if (appRule?.privacyHideBody == true) "Hidden by per-app privacy rule" else parsed.text
         val activity = IslandActivity.NotificationAlert(
             id = activityIdFor(sbn.key),
             notificationKey = sbn.key,
             packageName = sbn.packageName,
             appName = appLabel,
             title = parsed.title,
-            text = parsed.text,
+            text = displayBody,
             timestampMs = sbn.postTime,
             appIcon = iconBitmap,
             contentIntent = notification.contentIntent,
             actions = parsed.actions,
             isClearable = sbn.isClearable,
             otpCode = resolvedOtp,
+            groupKey = sbn.groupKey,
+            customAccentHex = appRule?.customAccentHex,
+            priorityOffset = appRule?.priorityOffset ?: 0,
             priority = ActivityPriority.HIGH
         )
 

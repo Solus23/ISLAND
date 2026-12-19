@@ -44,11 +44,11 @@ import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.NotificationActionItem
 import com.example.dynamicisland.domain.model.PinnedDropItem
-import com.example.dynamicisland.engine.LiquidGlassEngine
 import com.example.dynamicisland.engine.SmartActionOption
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.ui.island.DynamicIslandView
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
+import com.example.dynamicisland.utils.CutoutHelper
 import com.example.ui.theme.DynamicIslandTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -56,13 +56,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import java.util.function.Consumer
 
 /**
  * Shared floating-window host used by both [IslandOverlayService] (TYPE_APPLICATION_OVERLAY)
- * and [IslandAccessibilityService] (TYPE_ACCESSIBILITY_OVERLAY). Ensures a single renderer,
- * dynamic keyboard focus for inline notification replies, Android 12+ cross-window blur,
- * cross-app DragEvent drops, and lock-screen / landscape / idle visibility rules.
+ * and [IslandAccessibilityService] (TYPE_ACCESSIBILITY_OVERLAY). Strictly opaque AMOLED surface
+ * with zero window blur, dynamic keyboard focus for inline replies, cross-app DragEvent drops,
+ * drag-to-reposition safe clamping, and lock-screen / landscape / idle visibility rules.
  */
 class IslandOverlayHost(
     private val serviceContext: Context,
@@ -82,8 +81,6 @@ class IslandOverlayHost(
     private var collapseShrinkJob: Job? = null
     private var lastWasWide: Boolean = false
 
-    private var crossWindowBlurEnabled: Boolean = false
-    private var blurEnabledListener: Consumer<Boolean>? = null
     private var screenReceiverRegistered: Boolean = false
 
     private val isReplyFocusedFlow = MutableStateFlow(false)
@@ -223,11 +220,19 @@ class IslandOverlayHost(
                                 uiState = uiState,
                                 prefs = currentPrefs,
                                 callbacks = callbacks,
-                                systemDarkTheme = isSystemDark,
+                                systemDarkTheme = true,
                                 redactSensitiveContent = redactSensitive,
                                 accessibilityActionsAvailable = accessibilityActive,
                                 onTapToggleExpand = {
                                     container.activityManager.toggleExpanded(currentPrefs.autoHideDurationSec)
+                                },
+                                onDoubleTapOpenSource = {
+                                    if (currentPrefs.doubleTapOpensApp) {
+                                        uiState.primaryActivity?.let { primary ->
+                                            container.activityManager.collapse()
+                                            container.openActivitySource(primary)
+                                        }
+                                    }
                                 },
                                 onLongPressContextMenu = {
                                     container.activityManager.setContextMenuVisible(!uiState.showContextMenu)
@@ -237,6 +242,22 @@ class IslandOverlayHost(
                                 },
                                 onSwipeDismiss = {
                                     uiState.primaryActivity?.let { container.handleDismissActivity(it) }
+                                },
+                                onDragRepositionEnd = { deltaXDp, deltaYDp ->
+                                    if (currentPrefs.dragRepositionEnabled) {
+                                        scope.launch {
+                                            container.preferencesRepository.updatePreferences { p ->
+                                                p.copy(
+                                                    horizontalOffsetDp = CutoutHelper.clampHorizontalOffsetDp(
+                                                        p.horizontalOffsetDp + deltaXDp
+                                                    ),
+                                                    topMarginDp = CutoutHelper.clampTopMarginDp(
+                                                        p.topMarginDp + deltaYDp
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -300,15 +321,6 @@ class IslandOverlayHost(
     }
 
     private fun registerSystemObservers() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurEnabledListener == null) {
-            crossWindowBlurEnabled = runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
-            val listener = Consumer<Boolean> { enabled ->
-                crossWindowBlurEnabled = enabled
-                refreshLayoutParams()
-            }
-            blurEnabledListener = listener
-            runCatching { windowManager.addCrossWindowBlurEnabledListener(serviceContext.mainExecutor, listener) }
-        }
         if (!screenReceiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -328,12 +340,6 @@ class IslandOverlayHost(
     }
 
     private fun unregisterSystemObservers() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            blurEnabledListener?.let { listener ->
-                runCatching { windowManager.removeCrossWindowBlurEnabledListener(listener) }
-            }
-            blurEnabledListener = null
-        }
         if (screenReceiverRegistered) {
             runCatching { serviceContext.unregisterReceiver(screenReceiver) }
             screenReceiverRegistered = false
@@ -477,7 +483,6 @@ class IslandOverlayHost(
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            applyBackdropBlur(this, prefs, isExpanded)
         }
     }
 
@@ -504,7 +509,6 @@ class IslandOverlayHost(
         } else {
             WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
         }
-        applyBackdropBlur(params, prefs, isExpanded)
         runCatching {
             windowManager.updateViewLayout(view, params)
         }
@@ -521,38 +525,6 @@ class IslandOverlayHost(
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         return flags
-    }
-
-    private fun applyBackdropBlur(
-        params: WindowManager.LayoutParams,
-        prefs: IslandPreferences,
-        isExpanded: Boolean
-    ) {
-        val shouldBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            isExpanded &&
-            prefs.enableBackdropBlur &&
-            prefs.stylePreset != IslandStylePreset.AMOLED &&
-            crossWindowBlurEnabled
-
-        if (shouldBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val isSystemDark = (serviceContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-            val tokens = LiquidGlassEngine.resolveTokens(
-                displayState = IslandDisplayState.EXPANDED,
-                activity = container.activityManager.uiState.value.primaryActivity,
-                prefs = prefs,
-                systemDarkTheme = isSystemDark
-            )
-            @Suppress("DEPRECATION")
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            params.blurBehindRadius = tokens.blurRadiusPx.coerceIn(0, 36)
-        } else {
-            @Suppress("DEPRECATION")
-            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                params.blurBehindRadius = 0
-            }
-        }
     }
 
     private fun readKeyguardLocked(): Boolean {
@@ -605,8 +577,16 @@ class IslandOverlayHost(
         override fun onMediaNext() = container.mediaIntegration.skipToNext()
         override fun onMediaPrevious() = container.mediaIntegration.skipToPrevious()
         override fun onMediaSeekTo(positionMs: Long) = container.seekMediaTo(positionMs)
+        override fun onMediaCustomAction(actionId: String) {
+            container.mediaIntegration.performCustomAction(actionId)
+        }
         override fun onTimerToggle() = container.timerIntegration.toggleTimer()
         override fun onTimerReset() = container.timerIntegration.resetTimer()
+        override fun onTimerToggleById(id: String) = container.timerIntegration.toggleTimer(id)
+        override fun onTimerResetById(id: String) = container.timerIntegration.resetTimer(id)
+        override fun onCycleNotificationGroup(packageName: String, direction: Int) {
+            container.activityManager.cycleNotificationInGroup(packageName, direction)
+        }
         override fun onStopwatchToggle() = container.timerIntegration.toggleStopwatch()
         override fun onStopwatchLap() = container.timerIntegration.lapStopwatch()
         override fun onStopwatchReset() = container.timerIntegration.resetStopwatch()

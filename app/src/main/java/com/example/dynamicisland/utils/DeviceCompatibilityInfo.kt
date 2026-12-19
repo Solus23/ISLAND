@@ -15,12 +15,23 @@ object DeviceCompatibilityInfo {
     val apiLevel: Int
         get() = Build.VERSION.SDK_INT
 
+    val isGalaxyA14: Boolean
+        get() {
+            val m = model.uppercase()
+            return m.contains("A146") || m.contains("A145") || m.contains("A14")
+        }
+
     val supportsRenderEffectBlur: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        get() = false // Blur intentionally disabled under strict opaque AMOLED mandate
+
+    val supportsScreenRecordingCallback: Boolean
+        get() = Build.VERSION.SDK_INT >= 35
 
     fun getOemGuidance(): String {
         val mfg = manufacturer.lowercase()
         return when {
+            mfg.contains("samsung") && isGalaxyA14 ->
+                "Samsung Galaxy A14 5G (One UI • 90Hz): Use the Infinity-V cutout preset, set Battery to Unrestricted, and remove Dynamic Island from Sleeping Apps so notifications morph smoothly."
             mfg.contains("samsung") ->
                 "Samsung One UI: Set Battery to Unrestricted in App Info and exclude Dynamic Island from Sleeping Apps to keep notifications instantaneous."
             mfg.contains("vivo") || mfg.contains("iqoo") ->

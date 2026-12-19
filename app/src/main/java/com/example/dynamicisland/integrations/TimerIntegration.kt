@@ -11,22 +11,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/**
+ * Manages multiple concurrent app-owned countdown timers plus one stopwatch with lap recording.
+ * Zero-argument timer methods operate on the most recently updated timer for backward compatibility.
+ */
 class TimerIntegration(
     private val activityManager: IslandActivityManager,
     private val scope: CoroutineScope,
     private val elapsedTimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
+    private data class TimerSlot(
+        val id: String,
+        val label: String,
+        val totalMs: Long,
+        var remainingMs: Long,
+        var endElapsedMs: Long,
+        var isRunning: Boolean,
+        var isFinished: Boolean = false,
+        var job: Job? = null
+    )
+
     private var timerEnabled = true
     private var stopwatchEnabled = true
 
-    private var timerJob: Job? = null
+    private val timers = linkedMapOf<String, TimerSlot>()
+    private var timerCounter = 0
     private var stopwatchJob: Job? = null
-
-    private var timerTotalMs: Long = 0L
-    private var timerRemainingMs: Long = 0L
-    private var timerEndElapsedMs: Long = 0L
-    private var timerRunning: Boolean = false
-    private var timerLabel: String = "Timer"
 
     private var stopwatchAccumulatedMs: Long = 0L
     private var stopwatchStartedAtMs: Long = 0L
@@ -34,57 +44,82 @@ class TimerIntegration(
     private var stopwatchLapCount: Int = 0
     private var stopwatchLastLapMs: Long = 0L
 
+    val activeTimerCount: Int
+        get() = timers.size
+
     fun updatePreferences(timerEnabled: Boolean, stopwatchEnabled: Boolean) {
         this.timerEnabled = timerEnabled
         this.stopwatchEnabled = stopwatchEnabled
         if (!timerEnabled) {
-            resetTimer()
+            resetAllTimers()
         }
         if (!stopwatchEnabled) {
             resetStopwatch()
         }
     }
 
-    fun startTimer(durationMs: Long, label: String = "Timer") {
-        if (!timerEnabled || durationMs <= 0L) return
+    fun startTimer(durationMs: Long, label: String = "Timer", timerId: String? = null): String? {
+        if (!timerEnabled || durationMs <= 0L) return null
+        val id = timerId ?: run {
+            if (timers.isEmpty()) "timer_primary" else "timer_${++timerCounter}"
+        }
+        timers[id]?.job?.cancel()
         val now = elapsedTimeProvider()
-        timerTotalMs = durationMs
-        timerRemainingMs = durationMs
-        timerEndElapsedMs = now + durationMs
-        timerLabel = label
-        timerRunning = true
-        publishTimerState(now)
-        startTimerTicker()
+        val slot = TimerSlot(
+            id = id,
+            label = label,
+            totalMs = durationMs,
+            remainingMs = durationMs,
+            endElapsedMs = now + durationMs,
+            isRunning = true
+        )
+        timers[id] = slot
+        publishTimerState(slot, now)
+        startTimerTicker(slot)
+        return id
     }
 
-    fun pauseTimer() {
-        if (!timerRunning) return
+    fun pauseTimer(timerId: String? = null) {
+        val slot = resolveSlot(timerId) ?: return
+        if (!slot.isRunning) return
         val now = elapsedTimeProvider()
-        timerRemainingMs = computeRemainingMs(timerEndElapsedMs, now)
-        timerRunning = false
-        timerJob?.cancel()
-        publishTimerState(now)
+        slot.remainingMs = computeRemainingMs(slot.endElapsedMs, now)
+        slot.isRunning = false
+        slot.job?.cancel()
+        publishTimerState(slot, now)
     }
 
-    fun resumeTimer() {
-        if (!timerEnabled || timerRunning || timerRemainingMs <= 0L) return
+    fun resumeTimer(timerId: String? = null) {
+        if (!timerEnabled) return
+        val slot = resolveSlot(timerId) ?: return
+        if (slot.isRunning || slot.remainingMs <= 0L) return
         val now = elapsedTimeProvider()
-        timerEndElapsedMs = now + timerRemainingMs
-        timerRunning = true
-        publishTimerState(now)
-        startTimerTicker()
+        slot.endElapsedMs = now + slot.remainingMs
+        slot.isRunning = true
+        slot.isFinished = false
+        publishTimerState(slot, now)
+        startTimerTicker(slot)
     }
 
-    fun toggleTimer() {
-        if (timerRunning) pauseTimer() else resumeTimer()
+    fun toggleTimer(timerId: String? = null) {
+        val slot = resolveSlot(timerId) ?: return
+        if (slot.isRunning) pauseTimer(slot.id) else resumeTimer(slot.id)
     }
 
-    fun resetTimer() {
-        timerJob?.cancel()
-        timerRunning = false
-        timerTotalMs = 0L
-        timerRemainingMs = 0L
-        timerEndElapsedMs = 0L
+    fun resetTimer(timerId: String? = null) {
+        val targetId = timerId ?: resolveSlot(null)?.id
+        if (targetId == null) {
+            resetAllTimers()
+            return
+        }
+        val slot = timers.remove(targetId)
+        slot?.job?.cancel()
+        activityManager.removeActivity(targetId)
+    }
+
+    fun resetAllTimers() {
+        timers.values.forEach { it.job?.cancel() }
+        timers.clear()
         activityManager.removeByType(ActivityType.TIMER)
     }
 
@@ -146,23 +181,31 @@ class TimerIntegration(
     }
 
     fun stopAll() {
-        timerJob?.cancel()
+        timers.values.forEach { it.job?.cancel() }
         stopwatchJob?.cancel()
     }
 
-    private fun startTimerTicker() {
-        timerJob?.cancel()
-        timerJob = scope.launch {
-            while (isActive && timerRunning) {
+    private fun resolveSlot(timerId: String?): TimerSlot? {
+        if (timerId != null) return timers[timerId]
+        val selected = activityManager.uiState.value.selectedActivityId
+        if (selected != null && timers.containsKey(selected)) return timers[selected]
+        return timers.values.firstOrNull()
+    }
+
+    private fun startTimerTicker(slot: TimerSlot) {
+        slot.job?.cancel()
+        slot.job = scope.launch {
+            while (isActive && slot.isRunning) {
                 val now = elapsedTimeProvider()
-                val remaining = computeRemainingMs(timerEndElapsedMs, now)
-                timerRemainingMs = remaining
+                val remaining = computeRemainingMs(slot.endElapsedMs, now)
+                slot.remainingMs = remaining
                 if (remaining <= 0L) {
-                    timerRunning = false
-                    publishTimerFinished()
+                    slot.isRunning = false
+                    slot.isFinished = true
+                    publishTimerFinished(slot)
                     break
                 } else {
-                    publishTimerState(now)
+                    publishTimerState(slot, now)
                 }
                 delay(250L)
             }
@@ -179,30 +222,32 @@ class TimerIntegration(
         }
     }
 
-    private fun publishTimerState(nowElapsed: Long) {
-        val remaining = if (timerRunning) {
-            computeRemainingMs(timerEndElapsedMs, nowElapsed)
+    private fun publishTimerState(slot: TimerSlot, nowElapsed: Long) {
+        val remaining = if (slot.isRunning) {
+            computeRemainingMs(slot.endElapsedMs, nowElapsed)
         } else {
-            timerRemainingMs
+            slot.remainingMs
         }
         activityManager.upsertActivity(
             IslandActivity.TimerActivity(
-                label = timerLabel,
-                totalDurationMs = timerTotalMs,
+                id = slot.id,
+                label = slot.label,
+                totalDurationMs = slot.totalMs,
                 remainingMs = remaining,
-                isRunning = timerRunning,
-                endElapsedMs = timerEndElapsedMs,
+                isRunning = slot.isRunning,
+                endElapsedMs = slot.endElapsedMs,
                 isFinished = false,
                 priority = ActivityPriority.HIGH
             )
         )
     }
 
-    private fun publishTimerFinished() {
+    private fun publishTimerFinished(slot: TimerSlot) {
         activityManager.upsertActivity(
             IslandActivity.TimerActivity(
-                label = "$timerLabel Done",
-                totalDurationMs = timerTotalMs,
+                id = slot.id,
+                label = "${slot.label} Done",
+                totalDurationMs = slot.totalMs,
                 remainingMs = 0L,
                 isRunning = false,
                 endElapsedMs = 0L,

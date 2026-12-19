@@ -22,7 +22,7 @@
 
     <!-- Home -->
     <string name="home_headline">Dynamic Island</string>
-    <string name="home_subtitle">Liquid Glass &amp; Origin Island</string>
+    <string name="home_subtitle">Opaque AMOLED &amp; Origin Island</string>
     <string name="island_enabled_title">Enable Floating Island</string>
     <string name="island_enabled_subtitle">Display an adaptive pill near the camera cutout</string>
     <string name="service_status_active">Overlay Active</string>
@@ -61,19 +61,20 @@
 
     <!-- Appearance -->
     <string name="app_theme_label">App Surface Theme</string>
-    <string name="app_theme_subtitle">Switch the companion app between Soft Light and Velvet Dark while keeping your floating pill adaptive</string>
+    <string name="app_theme_subtitle">Locked to strict opaque AMOLED dark everywhere</string>
     <string name="style_preset_title">Surface Preset</string>
     <string name="style_amoled">AMOLED</string>
-    <string name="style_liquid_glass">Liquid Glass</string>
+    <string name="style_liquid_glass">Charcoal</string>
     <string name="style_adaptive">Adaptive</string>
+    <string name="cutout_profile_label">Camera Cutout Preset</string>
     <string name="auto_align_cutout_btn">Auto-Align to Camera Cutout</string>
     <string name="pill_width_label">Compact Pill Width</string>
     <string name="pill_height_label">Compact Pill Height</string>
     <string name="pill_offset_y_label">Top Margin Offset</string>
     <string name="pill_offset_x_label">Horizontal Alignment Offset</string>
     <string name="corner_radius_label">Corner Radius</string>
-    <string name="glass_alpha_label">Glass Opacity</string>
-    <string name="glow_intensity_label">Rim Glow Intensity</string>
+    <string name="glass_alpha_label">Surface Opacity</string>
+    <string name="glow_intensity_label">Accent Border Glow</string>
     <string name="anim_speed_label">Animation Speed</string>
     <string name="accent_color_label">Accent Lighting</string>
     <string name="reduced_motion_label">Reduced Motion</string>
@@ -116,6 +117,10 @@
     <!-- Gestures -->
     <string name="tap_action_label">Single Tap Behavior</string>
     <string name="long_press_action_label">Long Press Behavior</string>
+    <string name="double_tap_open_app_label">Double-Tap Opens Source App</string>
+    <string name="double_tap_open_app_desc">Jump straight into the active notification, media, or call app</string>
+    <string name="drag_reposition_label">Drag to Reposition Pill</string>
+    <string name="drag_reposition_desc">Drag the compact pill to fine-tune its horizontal and vertical offset</string>
     <string name="swipe_horizontal_label">Swipe Left / Right to Switch</string>
     <string name="swipe_up_dismiss_label">Swipe Up to Dismiss</string>
     <string name="gesture_sensitivity_label">Gesture Sensitivity</string>
@@ -143,16 +148,16 @@
     <string name="reset_preferences">Reset All Preferences</string>
     <string name="app_version_label">Version 1.2 • Third-Party Power Build</string>
     <string name="share_to_island_label">Drop to Origin Island</string>
-    <string name="glass_clarity_label">Liquid Glass Clarity</string>
-    <string name="glass_tone_label">Glass Tone</string>
+    <string name="glass_clarity_label">Surface Contrast</string>
+    <string name="glass_tone_label">Surface Tone</string>
     <string name="split_bubble_label">Twin-Pill Split Bubble</string>
     <string name="split_bubble_desc">Detach a secondary activity into its own floating mini-bubble beside the pill</string>
     <string name="live_waveform_label">Animated Audio Waveform</string>
     <string name="live_waveform_desc">Live multi-bar equalizer motion while music is playing</string>
-    <string name="artwork_tint_label">Album Art Glass Tint</string>
-    <string name="artwork_tint_desc">Adapt the refractive rim glow to the current track artwork</string>
-    <string name="backdrop_blur_label">Native Backdrop Blur</string>
-    <string name="backdrop_blur_desc">Blur content behind the expanded glass card on Android 12+</string>
+    <string name="artwork_tint_label">Album Art Accent Tint</string>
+    <string name="artwork_tint_desc">Adapt the border highlight to the current track artwork</string>
+    <string name="backdrop_blur_label">Backdrop Blur (Disabled)</string>
+    <string name="backdrop_blur_desc">Strict opaque AMOLED mode keeps blur disabled across all screens</string>
     <string name="activity_smart_drop">Origin Super Drop &amp; Share</string>
     <string name="activity_smart_drop_desc">Drag, share, or paste links, OTPs, addresses, phones, and images for instant actions</string>
     <string name="activity_live_progress">Live Journey &amp; Order Tracker</string>
@@ -178,6 +183,10 @@
     <string name="activity_notification_history">Notification History (Last 40)</string>
     <string name="activity_notification_history_desc">Keep a local-only ring buffer of recent alerts with OTP copy and search</string>
     <string name="view_history_btn">View Notification History</string>
+    <string name="activity_device_status">Device Status Indicators</string>
+    <string name="activity_device_status_desc">Wi-Fi, Airplane Mode, DND, Battery Saver, Rotation Lock, USB, and API 35+ screen recording</string>
+    <string name="api_limits_title">Real OS API Limits</string>
+    <string name="api_limits_body">\u2022 Lyrics appear only when a media app supplies metadata.\n\u2022 Screen recording callback requires Android 15 (API 35+).\n\u2022 Camera/mic privacy dots cannot show which app owns the sensor.\n\u2022 Wi-Fi network names require Location permission, so only connection state is shown.\n\u2022 Charging wattage depends on OEM BatteryManager reporting.\n\u2022 Media favorite, direct reply, and mark-as-read depend on what each app exposes.</string>
     <string name="backup_section_title">Backup &amp; Restore</string>
     <string name="backup_section_desc">Export or import all Dynamic Island preferences as a local JSON file with zero storage permissions</string>
     <string name="export_backup_btn">Export Settings</string>

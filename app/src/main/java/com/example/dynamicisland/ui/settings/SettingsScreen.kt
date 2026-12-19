@@ -565,11 +565,26 @@ fun SettingsScreen(
                     DiagnosticRow("Accessibility", if (diagnostics.accessibilityEnabled) "Enabled" else "Off")
                     DiagnosticRow("Battery", if (diagnostics.ignoringBatteryOptimizations) "Unrestricted" else "Optimized")
                     DiagnosticRow("Secure Settings", if (diagnostics.writeSecureSettingsGranted) "Granted" else "Locked")
-                    DiagnosticRow("Backdrop Blur", if (diagnostics.supportsRenderEffectBlur) "Supported" else "Fallback")
+                    DiagnosticRow("Surface Mode", "Opaque AMOLED (0 blur)")
                     DiagnosticRow("Active Pills", "${diagnostics.activeActivityCount} (${diagnostics.activePrimaryType})")
                     if (!diagnostics.lastError.isNullOrBlank()) {
                         DiagnosticRow("Last Error", diagnostics.lastError)
                     }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.api_limits_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                NeumorphicInsetPanel(contentPadding = 12.dp, verticalSpacing = 4.dp) {
+                    Text(
+                        text = stringResource(R.string.api_limits_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
+                    )
                 }
 
                 Spacer(Modifier.height(2.dp))

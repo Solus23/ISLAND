@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.SwipeUp
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TouchApp
@@ -95,6 +97,7 @@ fun GesturesScreen(
                 GestureMapTile(
                     gesture = "Swipe",
                     summary = when {
+                        prefs.dragRepositionEnabled -> "Drag / Switch"
                         prefs.swipeHorizontalEnabled && prefs.swipeUpToDismissEnabled -> "Switch / Hide"
                         prefs.swipeHorizontalEnabled -> "Switch"
                         prefs.swipeUpToDismissEnabled -> "Dismiss Up"
@@ -165,6 +168,22 @@ fun GesturesScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = neu.ink
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.double_tap_open_app_label),
+                    subtitle = stringResource(R.string.double_tap_open_app_desc),
+                    icon = Icons.Rounded.OpenInNew,
+                    checked = prefs.doubleTapOpensApp,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(doubleTapOpensApp = v) } },
+                    testTag = "toggle_double_tap_open_app"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.drag_reposition_label),
+                    subtitle = stringResource(R.string.drag_reposition_desc),
+                    icon = Icons.Rounded.OpenWith,
+                    checked = prefs.dragRepositionEnabled,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(dragRepositionEnabled = v) } },
+                    testTag = "toggle_drag_reposition"
                 )
                 ToggleSettingRow(
                     title = stringResource(R.string.swipe_horizontal_label),

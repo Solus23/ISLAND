@@ -73,87 +73,30 @@ import com.example.ui.theme.NeumorphicColors
 import com.example.ui.theme.neu
 
 /**
- * Draws a tactile dual-shadow raised soft-neumorphic surface behind the composable.
- * Apply BEFORE any [clip] modifier and leave outer padding so soft shadows are not clipped.
+ * Draws a crisp opaque charcoal raised surface with a 1dp hairline border.
+ * Strictly zero blur shadows, zero glass, zero translucency.
  */
 @Composable
 fun Modifier.neuRaised(
     cornerRadius: Dp = 24.dp,
-    elevation: Dp = 10.dp,
-    offset: Dp = 5.dp,
-    baseColor: Color = MaterialTheme.neu.base,
-    strokeWidth: Dp = 0.85.dp,
+    @Suppress("UNUSED_PARAMETER") elevation: Dp = 10.dp,
+    @Suppress("UNUSED_PARAMETER") offset: Dp = 5.dp,
+    baseColor: Color = MaterialTheme.neu.card,
+    strokeWidth: Dp = 1.dp,
     accentRim: Color? = null,
     neu: NeumorphicColors = MaterialTheme.neu
 ): Modifier = this.drawWithCache {
     val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
-    val blurPx = elevation.toPx().coerceAtLeast(0.5f)
-    val offPx = offset.toPx()
     val strokePx = strokeWidth.toPx()
     val corner = CornerRadius(radiusPx, radiusPx)
-    val baseArgb = baseColor.toArgb()
-    val lightArgb = neu.highlightShadow.toArgb()
-    val darkArgb = neu.castShadow.toArgb()
-
-    val rimBrush = if (accentRim != null) {
-        Brush.linearGradient(
-            colors = listOf(accentRim.copy(alpha = 0.55f), accentRim.copy(alpha = 0.14f), neu.rimDark),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height)
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(neu.rimLight, Color.Transparent, neu.rimDark),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height)
-        )
-    }
-
-    val shadowPaint = Paint().apply {
-        asFrameworkPaint().isAntiAlias = true
-    }
+    val borderColor = accentRim ?: neu.border
 
     onDrawBehind {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            drawIntoCanvas { canvas ->
-                val fw = shadowPaint.asFrameworkPaint()
-                fw.color = baseArgb
-                fw.setShadowLayer(blurPx, -offPx, -offPx, lightArgb)
-                canvas.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, shadowPaint)
-
-                fw.setShadowLayer(blurPx, offPx, offPx, darkArgb)
-                canvas.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, shadowPaint)
-
-                fw.clearShadowLayer()
-                canvas.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, shadowPaint)
-            }
-        } else {
-            // Smooth multi-pass layered shadow fallback for API 26-27
-            val steps = 3
-            for (i in steps downTo 1) {
-                val frac = i / steps.toFloat()
-                val alphaScale = (1f - frac * 0.65f) * 0.36f
-                val spread = offPx * frac
-                drawRoundRect(
-                    color = neu.highlightShadow.copy(alpha = neu.highlightShadow.alpha * alphaScale),
-                    topLeft = Offset(-spread, -spread),
-                    size = size,
-                    cornerRadius = corner
-                )
-                drawRoundRect(
-                    color = neu.castShadow.copy(alpha = neu.castShadow.alpha * alphaScale),
-                    topLeft = Offset(spread, spread),
-                    size = size,
-                    cornerRadius = corner
-                )
-            }
-            drawRoundRect(color = baseColor, cornerRadius = corner)
-        }
-
+        drawRoundRect(color = baseColor, cornerRadius = corner)
         if (strokePx > 0f) {
             val half = strokePx / 2f
             drawRoundRect(
-                brush = rimBrush,
+                color = borderColor,
                 topLeft = Offset(half, half),
                 size = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
                 cornerRadius = CornerRadius((radiusPx - half).coerceAtLeast(0f)),
@@ -164,75 +107,33 @@ fun Modifier.neuRaised(
 }
 
 /**
- * Draws a softly recessed/pressed soft-neumorphic surface behind the composable using
- * hardware-accelerated directional inner gradients (no software layer required).
+ * Draws a solid opaque recessed inset surface with a crisp subtle hairline border.
+ * Strictly zero blur, zero directional light gradients, zero glass.
  */
 @Composable
 fun Modifier.neuInset(
     cornerRadius: Dp = 18.dp,
     fillColor: Color = MaterialTheme.neu.inset,
-    depth: Dp = 6.dp,
+    @Suppress("UNUSED_PARAMETER") depth: Dp = 6.dp,
     strokeWidth: Dp = 1.dp,
     neu: NeumorphicColors = MaterialTheme.neu
 ): Modifier = this.drawWithCache {
     val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
-    val depthPx = depth.toPx().coerceAtLeast(2f)
     val strokePx = strokeWidth.toPx()
     val corner = CornerRadius(radiusPx, radiusPx)
-    val clipRoundPath = Path().apply {
-        addRoundRect(RoundRect(Rect(Offset.Zero, size), corner))
-    }
-
-    val topShadow = Brush.verticalGradient(
-        colors = listOf(neu.castShadow.copy(alpha = if (neu.isDark) 0.62f else 0.46f), Color.Transparent),
-        startY = 0f,
-        endY = depthPx * 1.9f
-    )
-    val leftShadow = Brush.horizontalGradient(
-        colors = listOf(neu.castShadow.copy(alpha = if (neu.isDark) 0.50f else 0.36f), Color.Transparent),
-        startX = 0f,
-        endX = depthPx * 1.8f
-    )
-    val bottomLight = Brush.verticalGradient(
-        colors = listOf(Color.Transparent, neu.highlightShadow.copy(alpha = if (neu.isDark) 0.42f else 0.68f)),
-        startY = (size.height - depthPx * 1.7f).coerceAtLeast(0f),
-        endY = size.height
-    )
-    val rightLight = Brush.horizontalGradient(
-        colors = listOf(Color.Transparent, neu.highlightShadow.copy(alpha = if (neu.isDark) 0.34f else 0.56f)),
-        startX = (size.width - depthPx * 1.6f).coerceAtLeast(0f),
-        endX = size.width
-    )
-    val innerRim = Brush.linearGradient(
-        colors = listOf(neu.rimDark, Color.Transparent, neu.rimLight),
-        start = Offset.Zero,
-        end = Offset(size.width, size.height)
-    )
 
     onDrawBehind {
         drawRoundRect(color = fillColor, cornerRadius = corner)
-        clipPath(clipRoundPath) {
-            drawRect(brush = topShadow, size = Size(size.width, depthPx * 1.9f))
-            drawRect(brush = leftShadow, size = Size(depthPx * 1.8f, size.height))
-            drawRect(
-                brush = bottomLight,
-                topLeft = Offset(0f, (size.height - depthPx * 1.7f).coerceAtLeast(0f)),
-                size = Size(size.width, depthPx * 1.7f)
-            )
-            drawRect(
-                brush = rightLight,
-                topLeft = Offset((size.width - depthPx * 1.6f).coerceAtLeast(0f), 0f),
-                size = Size(depthPx * 1.6f, size.height)
+        if (strokePx > 0f) {
+            val half = strokePx / 2f
+            drawRoundRect(
+                color = neu.rimDark,
+                topLeft = Offset(half, half),
+                size = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius((radiusPx - half).coerceAtLeast(0f)),
+                style = Stroke(width = strokePx)
             )
         }
-        val half = strokePx / 2f
-        drawRoundRect(
-            brush = innerRim,
-            topLeft = Offset(half, half),
-            size = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
-            cornerRadius = CornerRadius((radiusPx - half).coerceAtLeast(0f)),
-            style = Stroke(width = strokePx)
-        )
     }
 }
 
@@ -314,8 +215,8 @@ fun NeumorphicSwitch(
 ) {
     val neu = MaterialTheme.neu
     val trackColor by animateColorAsState(
-        targetValue = if (checked && enabled) accentColor.copy(alpha = if (neu.isDark) 0.30f else 0.22f) else neu.inset,
-        animationSpec = tween(200),
+        targetValue = if (checked && enabled) androidx.compose.ui.graphics.lerp(neu.inset, accentColor, 0.28f) else neu.inset,
+        animationSpec = tween(180),
         label = "neu_switch_track"
     )
     val thumbOffset by animateDpAsState(
@@ -383,9 +284,9 @@ fun NeumorphicPillButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val containerColor = if (emphasized && enabled) {
-        if (neu.isDark) tint.copy(alpha = 0.22f) else tint.copy(alpha = 0.14f)
+        androidx.compose.ui.graphics.lerp(neu.card, tint, 0.20f)
     } else {
-        neu.base
+        neu.card
     }
     val contentColor = if (emphasized || tint != MaterialTheme.colorScheme.primary) tint else neu.ink
     val depthModifier = if (pressed && enabled) {
@@ -751,7 +652,7 @@ fun NeumorphicDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
-                .neuRaised(cornerRadius = 32.dp, elevation = 14.dp, offset = 6.dp)
+                .neuRaised(cornerRadius = 32.dp, baseColor = neu.panel)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -821,7 +722,7 @@ fun NeumorphicRail(
             .fillMaxHeight()
             .padding(start = 12.dp, top = 24.dp, bottom = 24.dp, end = 8.dp)
             .width(84.dp)
-            .neuRaised(cornerRadius = 32.dp, elevation = 12.dp, offset = 5.dp)
+            .neuRaised(cornerRadius = 32.dp, baseColor = neu.panel)
             .padding(vertical = 14.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally

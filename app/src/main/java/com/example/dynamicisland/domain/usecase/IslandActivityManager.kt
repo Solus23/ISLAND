@@ -170,6 +170,35 @@ class IslandActivityManager(
         }
     }
 
+    /**
+     * Returns all active notifications grouped by originating package name, newest first.
+     */
+    fun notificationsForPackage(packageName: String): List<IslandActivity.NotificationAlert> {
+        synchronized(lock) {
+            return activeMap.values
+                .filterIsInstance<IslandActivity.NotificationAlert>()
+                .filter { it.packageName == packageName }
+                .sortedByDescending { it.updatedAtMs }
+        }
+    }
+
+    /**
+     * Cycles through active notifications belonging to the same app group without leaving the card.
+     */
+    fun cycleNotificationInGroup(packageName: String, direction: Int) {
+        synchronized(lock) {
+            val group = activeMap.values
+                .filterIsInstance<IslandActivity.NotificationAlert>()
+                .filter { it.packageName == packageName }
+                .sortedByDescending { it.updatedAtMs }
+            if (group.size <= 1) return
+            val currentId = _uiState.value.selectedActivityId
+            val currentIndex = group.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+            val nextIndex = ((currentIndex + direction) % group.size + group.size) % group.size
+            _uiState.update { it.copy(selectedActivityId = group[nextIndex].id) }
+        }
+    }
+
     fun dismissCurrentActivity() {
         val targetId = synchronized(lock) {
             val primary = _uiState.value.primaryActivity ?: return
@@ -278,9 +307,14 @@ class IslandActivityManager(
 
     private fun sortedActivitiesLocked(): List<IslandActivity> {
         return activeMap.values.sortedWith(
-            compareByDescending<IslandActivity> { it.priority.weight }
+            compareByDescending<IslandActivity> { effectivePriorityWeight(it) }
                 .thenByDescending { it.updatedAtMs }
         )
+    }
+
+    private fun effectivePriorityWeight(activity: IslandActivity): Int {
+        val offset = if (activity is IslandActivity.NotificationAlert) activity.priorityOffset else 0
+        return activity.priority.weight + offset
     }
 
     private fun scheduleTransientDismiss(activityId: String, delayMs: Long) {

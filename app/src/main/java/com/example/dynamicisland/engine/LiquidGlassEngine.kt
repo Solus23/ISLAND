@@ -3,8 +3,6 @@ package com.example.dynamicisland.engine
 import androidx.compose.ui.graphics.Color
 import com.example.dynamicisland.domain.model.AccentPreset
 import com.example.dynamicisland.domain.model.ActivityType
-import com.example.dynamicisland.domain.model.GlassClarity
-import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
@@ -12,21 +10,33 @@ import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.JourneyKind
 import com.example.dynamicisland.domain.model.RingerModeState
 import com.example.ui.theme.AmberAlert
+import com.example.ui.theme.AmoledBlack
+import com.example.ui.theme.CharcoalBorder
+import com.example.ui.theme.CharcoalBorderSubtle
+import com.example.ui.theme.CharcoalCard
+import com.example.ui.theme.CharcoalInset
+import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.CoralCall
 import com.example.ui.theme.CrystalWhite
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldCharge
 import com.example.ui.theme.FrostMuted
 import com.example.ui.theme.OriginViolet
-import com.example.ui.theme.SlateInk
-import com.example.ui.theme.SlateMuted
 
+/**
+ * Resolved opaque AMOLED surface tokens for the Dynamic Island pill and expanded panels.
+ * Strictly prohibits transparency, blur, glass reflection, and light-glass rendering.
+ * Legacy field names remain intact to avoid breaking callers and architecture.
+ */
 data class LiquidGlassTokens(
     val isTrueAmoled: Boolean,
     val isLightGlass: Boolean,
     val surfaceAlpha: Float,
     val surfaceTopColor: Color,
     val surfaceBottomColor: Color,
+    val borderColor: Color,
+    val cardColor: Color,
+    val insetColor: Color,
     val primaryTextColor: Color,
     val secondaryTextColor: Color,
     val chipContainerColor: Color,
@@ -44,6 +54,9 @@ object LiquidGlassEngine {
     ): Color {
         if (prefs.accentPreset != AccentPreset.ADAPTIVE) {
             return Color(prefs.accentPreset.colorHex)
+        }
+        if (activity is IslandActivity.NotificationAlert && !activity.customAccentHex.isNullOrBlank()) {
+            parseHexColor(activity.customAccentHex)?.let { return it }
         }
         return when (activity) {
             is IslandActivity.CallStatus -> if (activity.isOngoing) EmeraldCharge else CoralCall
@@ -63,6 +76,7 @@ object LiquidGlassEngine {
                 JourneyKind.FLIGHT -> ElectricCyan
                 JourneyKind.NAVIGATION -> ElectricCyan
                 JourneyKind.DOWNLOAD -> OriginViolet
+                JourneyKind.VOICE_RECORDING -> CoralCall
                 JourneyKind.GENERIC -> ElectricCyan
             }
             is IslandActivity.TimerActivity -> if (activity.isFinished) CoralCall else AmberAlert
@@ -90,95 +104,90 @@ object LiquidGlassEngine {
             }
             is IslandActivity.FlashlightStatus -> AmberAlert
             is IslandActivity.VolumeStatus -> ElectricCyan
+            is IslandActivity.DeviceStatusActivity -> when (activity.kind) {
+                com.example.dynamicisland.domain.model.DeviceStatusKind.WIFI -> EmeraldCharge
+                com.example.dynamicisland.domain.model.DeviceStatusKind.AIRPLANE -> AmberAlert
+                com.example.dynamicisland.domain.model.DeviceStatusKind.DND -> OriginViolet
+                com.example.dynamicisland.domain.model.DeviceStatusKind.BATTERY_SAVER -> AmberAlert
+                com.example.dynamicisland.domain.model.DeviceStatusKind.ROTATION -> ElectricCyan
+                com.example.dynamicisland.domain.model.DeviceStatusKind.USB -> ElectricCyan
+                com.example.dynamicisland.domain.model.DeviceStatusKind.SCREEN_RECORDING -> CoralCall
+            }
             null -> ElectricCyan
         }
     }
 
+    /**
+     * Compact and idle pills are always pure `#000000` AMOLED.
+     * In [IslandStylePreset.AMOLED] expanded panels are also pure black; other opaque presets
+     * use solid opaque charcoal panels with crisp borders — never translucent glass.
+     */
     fun shouldUseTrueAmoledSurface(
         displayState: IslandDisplayState,
         prefs: IslandPreferences
     ): Boolean {
-        return when (prefs.stylePreset) {
-            IslandStylePreset.AMOLED -> true
-            IslandStylePreset.LIQUID_GLASS -> false
-            IslandStylePreset.ADAPTIVE -> displayState == IslandDisplayState.COMPACT ||
-                displayState == IslandDisplayState.IDLE
+        if (displayState == IslandDisplayState.COMPACT ||
+            displayState == IslandDisplayState.IDLE ||
+            displayState == IslandDisplayState.HIDDEN
+        ) {
+            return true
         }
+        return prefs.stylePreset == IslandStylePreset.AMOLED
     }
 
+    /** Light glass is strictly prohibited project-wide. */
     fun shouldUseLightGlass(
         displayState: IslandDisplayState,
         prefs: IslandPreferences,
         systemDarkTheme: Boolean
-    ): Boolean {
-        if (shouldUseTrueAmoledSurface(displayState, prefs)) return false
-        return when (prefs.glassTone) {
-            GlassTone.DARK -> false
-            GlassTone.LIGHT -> true
-            GlassTone.AUTO -> !systemDarkTheme
-        }
-    }
+    ): Boolean = false
 
+    /** Every surface in the app is strictly 100% opaque. */
     fun resolveSurfaceAlpha(
         displayState: IslandDisplayState,
         prefs: IslandPreferences
-    ): Float {
-        if (shouldUseTrueAmoledSurface(displayState, prefs)) return 1.0f
-        val base = prefs.glassOpacity.coerceIn(0.32f, 0.98f)
-        val clarityFactor = when (prefs.glassClarity) {
-            GlassClarity.CLEAR -> 0.66f
-            GlassClarity.BALANCED -> 0.90f
-            GlassClarity.TINTED -> 1.14f
-        }
-        return (base * clarityFactor).coerceIn(0.28f, 0.96f)
-    }
+    ): Float = 1.0f
 
     fun resolveTokens(
         displayState: IslandDisplayState,
         activity: IslandActivity?,
         prefs: IslandPreferences,
-        systemDarkTheme: Boolean
+        @Suppress("UNUSED_PARAMETER") systemDarkTheme: Boolean
     ): LiquidGlassTokens {
-        val isAmoled = shouldUseTrueAmoledSurface(displayState, prefs)
-        val isLight = shouldUseLightGlass(displayState, prefs, systemDarkTheme)
-        val alpha = resolveSurfaceAlpha(displayState, prefs)
+        val isCompactOrIdle = displayState == IslandDisplayState.COMPACT ||
+            displayState == IslandDisplayState.IDLE ||
+            displayState == IslandDisplayState.HIDDEN
+        val isPureBlack = isCompactOrIdle || prefs.stylePreset == IslandStylePreset.AMOLED
         val accent = resolveAccentColor(activity, prefs)
 
-        val (highlightAlpha, refraction, blurRadius) = when (prefs.glassClarity) {
-            GlassClarity.CLEAR -> Triple(0.46f, 1.0f, 36)
-            GlassClarity.BALANCED -> Triple(0.32f, 0.78f, 26)
-            GlassClarity.TINTED -> Triple(0.20f, 0.55f, 18)
-        }
-
-        val (topColor, bottomColor) = when {
-            isAmoled -> Color.Black to Color.Black
-            isLight -> Color(0xFFF6F9FF).copy(alpha = (alpha + 0.08f).coerceAtMost(0.95f)) to
-                Color(0xFFDCE6F7).copy(alpha = alpha)
-            else -> Color(0xFF141A2B).copy(alpha = (alpha + 0.04f).coerceAtMost(0.96f)) to
-                Color(0xFF070A12).copy(alpha = alpha)
-        }
-
-        val primaryText = if (isLight) SlateInk else CrystalWhite
-        val secondaryText = if (isLight) SlateMuted else FrostMuted
-        val chipContainer = if (isLight) {
-            Color(0xFF0F172A).copy(alpha = 0.09f)
-        } else {
-            Color.White.copy(alpha = 0.11f)
+        val (panelColor, borderColor, cardColor, insetColor) = when {
+            isCompactOrIdle -> Quad(AmoledBlack, CharcoalBorderSubtle, CharcoalCard, CharcoalInset)
+            prefs.stylePreset == IslandStylePreset.AMOLED ->
+                Quad(AmoledBlack, Color(0xFF232734), Color(0xFF101218), Color(0xFF0A0B0F))
+            prefs.stylePreset == IslandStylePreset.LIQUID_GLASS ->
+                // Legacy enum key mapped to Graphite Pro opaque charcoal
+                Quad(Color(0xFF161922), Color(0xFF30374A), Color(0xFF1D2230), Color(0xFF0E1017))
+            else ->
+                // Adaptive -> solid charcoal panel
+                Quad(CharcoalPanel, CharcoalBorder, CharcoalCard, CharcoalInset)
         }
 
         return LiquidGlassTokens(
-            isTrueAmoled = isAmoled,
-            isLightGlass = isLight,
-            surfaceAlpha = alpha,
-            surfaceTopColor = topColor,
-            surfaceBottomColor = bottomColor,
-            primaryTextColor = primaryText,
-            secondaryTextColor = secondaryText,
-            chipContainerColor = chipContainer,
+            isTrueAmoled = isPureBlack,
+            isLightGlass = false,
+            surfaceAlpha = 1.0f,
+            surfaceTopColor = panelColor,
+            surfaceBottomColor = panelColor,
+            borderColor = borderColor,
+            cardColor = cardColor,
+            insetColor = insetColor,
+            primaryTextColor = CrystalWhite,
+            secondaryTextColor = FrostMuted,
+            chipContainerColor = cardColor,
             accentColor = accent,
-            highlightAlpha = if (isAmoled) 0.14f else highlightAlpha,
-            refractionIntensity = if (isAmoled) 0.25f else refraction,
-            blurRadiusPx = if (isAmoled || !prefs.enableBackdropBlur) 0 else blurRadius
+            highlightAlpha = 0f,
+            refractionIntensity = 0f,
+            blurRadiusPx = 0
         )
     }
 
@@ -208,6 +217,21 @@ object LiquidGlassEngine {
             ActivityType.BLUETOOTH -> ElectricCyan
             ActivityType.BATTERY -> EmeraldCharge
             ActivityType.VOLUME -> ElectricCyan
+            ActivityType.DEVICE_STATUS -> ElectricCyan
         }
     }
+
+    private fun parseHexColor(hex: String): Color? {
+        return runCatching {
+            val cleaned = hex.trim().removePrefix("#")
+            val argb = when (cleaned.length) {
+                6 -> 0xFF000000L or cleaned.toLong(16)
+                8 -> cleaned.toLong(16)
+                else -> return null
+            }
+            Color(argb.toInt())
+        }.getOrNull()
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 }

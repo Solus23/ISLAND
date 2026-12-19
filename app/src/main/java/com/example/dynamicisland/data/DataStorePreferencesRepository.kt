@@ -12,15 +12,18 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.dynamicisland.domain.model.AccentPreset
 import com.example.dynamicisland.domain.model.AppThemeMode
+import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.GlassClarity
 import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.LongPressAction
+import com.example.dynamicisland.domain.model.PerAppRule
 import com.example.dynamicisland.domain.model.TapAction
 import com.example.dynamicisland.domain.repository.PreferencesRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.islandDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "dynamic_island_prefs"
@@ -93,6 +96,11 @@ class DataStorePreferencesRepository(
         val AUTO_HIDE_DURATION_SEC = intPreferencesKey("auto_hide_duration_sec")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
+        val CUTOUT_PROFILE = stringPreferencesKey("cutout_profile")
+        val ENABLE_DEVICE_STATUS = booleanPreferencesKey("enable_device_status_indicators")
+        val DOUBLE_TAP_OPENS_APP = booleanPreferencesKey("double_tap_opens_app")
+        val DRAG_REPOSITION_ENABLED = booleanPreferencesKey("drag_reposition_enabled")
+        val PER_APP_RULES_JSON = stringPreferencesKey("per_app_rules_json")
     }
 
     override val preferences: Flow<IslandPreferences> = context.islandDataStore.data.map(::mapPreferences)
@@ -110,15 +118,16 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.TOP_MARGIN_DP] = updated.topMarginDp
             mutablePrefs[Keys.HORIZONTAL_OFFSET_DP] = updated.horizontalOffsetDp
             mutablePrefs[Keys.CORNER_RADIUS_DP] = updated.cornerRadiusDp
-            mutablePrefs[Keys.GLASS_OPACITY] = updated.glassOpacity
+            mutablePrefs[Keys.GLASS_OPACITY] = 1.0f
             mutablePrefs[Keys.GLOW_INTENSITY] = updated.glowIntensity
             mutablePrefs[Keys.ANIMATION_SPEED] = updated.animationSpeed
             mutablePrefs[Keys.ACCENT_PRESET] = updated.accentPreset.name
             mutablePrefs[Keys.REDUCED_MOTION] = updated.reducedMotion
+            mutablePrefs[Keys.CUTOUT_PROFILE] = updated.cutoutProfile.name
             mutablePrefs[Keys.ENABLE_SPLIT_BUBBLE] = updated.enableSplitBubble
             mutablePrefs[Keys.ENABLE_LIVE_WAVEFORM] = updated.enableLiveWaveform
             mutablePrefs[Keys.ENABLE_ARTWORK_TINT] = updated.enableArtworkTint
-            mutablePrefs[Keys.ENABLE_BACKDROP_BLUR] = updated.enableBackdropBlur
+            mutablePrefs[Keys.ENABLE_BACKDROP_BLUR] = false
             mutablePrefs[Keys.ENABLE_NOTIFICATIONS] = updated.enableNotifications
             mutablePrefs[Keys.ENABLE_MEDIA] = updated.enableMedia
             mutablePrefs[Keys.ENABLE_CHARGING] = updated.enableCharging
@@ -132,24 +141,28 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.ENABLE_RINGER_MODE] = updated.enableRingerMode
             mutablePrefs[Keys.ENABLE_FLASHLIGHT] = updated.enableFlashlight
             mutablePrefs[Keys.ENABLE_PRIVACY_DOTS] = updated.enablePrivacyDots
+            mutablePrefs[Keys.ENABLE_DEVICE_STATUS] = updated.enableDeviceStatusIndicators
             mutablePrefs[Keys.ENABLE_NOTIFICATION_HISTORY] = updated.enableNotificationHistory
             mutablePrefs[Keys.ENABLE_SMART_DROP] = updated.enableSmartDrop
             mutablePrefs[Keys.ENABLE_LIVE_PROGRESS] = updated.enableLiveProgress
             mutablePrefs[Keys.ENABLE_NAVIGATION_PILL] = updated.enableNavigationPill
             mutablePrefs[Keys.ENABLE_DOWNLOAD_PROGRESS] = updated.enableDownloadProgress
             mutablePrefs[Keys.ENABLE_OTP_QUICK_COPY] = updated.enableOtpQuickCopy
-            mutablePrefs[Keys.APP_THEME_MODE] = updated.appThemeMode.name
+            mutablePrefs[Keys.APP_THEME_MODE] = AppThemeMode.DARK.name
             mutablePrefs[Keys.HIDE_WHEN_IDLE] = updated.hideWhenIdle
             mutablePrefs[Keys.HIDE_IN_LANDSCAPE] = updated.hideInLandscape
             mutablePrefs[Keys.SHOW_ON_LOCK_SCREEN] = updated.showOnLockScreen
             mutablePrefs[Keys.HIDE_SENSITIVE_LOCK_SCREEN] = updated.hideSensitiveOnLockScreen
             mutablePrefs[Keys.AUTO_HIDE_IN_APPS_ENABLED] = updated.autoHideInAppsEnabled
             mutablePrefs[Keys.HIDDEN_IN_PACKAGES] = updated.hiddenInPackages
+            mutablePrefs[Keys.PER_APP_RULES_JSON] = encodePerAppRules(updated.perAppRules)
             mutablePrefs[Keys.PREFER_ACCESSIBILITY_OVERLAY] = updated.preferAccessibilityOverlay
             mutablePrefs[Keys.SUPPRESS_SYSTEM_HEADS_UP] = updated.suppressSystemHeadsUp
             mutablePrefs[Keys.FILTER_ALL_APPS] = updated.filterAllApps
             mutablePrefs[Keys.ALLOWED_PACKAGES] = updated.allowedNotificationPackages
             mutablePrefs[Keys.TAP_ACTION] = updated.tapAction.name
+            mutablePrefs[Keys.DOUBLE_TAP_OPENS_APP] = updated.doubleTapOpensApp
+            mutablePrefs[Keys.DRAG_REPOSITION_ENABLED] = updated.dragRepositionEnabled
             mutablePrefs[Keys.LONG_PRESS_ACTION] = updated.longPressAction.name
             mutablePrefs[Keys.SWIPE_HORIZONTAL] = updated.swipeHorizontalEnabled
             mutablePrefs[Keys.SWIPE_UP_DISMISS] = updated.swipeUpToDismissEnabled
@@ -171,23 +184,24 @@ class DataStorePreferencesRepository(
                 ?: IslandStylePreset.ADAPTIVE,
             glassClarity = prefs[Keys.GLASS_CLARITY]?.let { runCatching { GlassClarity.valueOf(it) }.getOrNull() }
                 ?: GlassClarity.BALANCED,
-            glassTone = prefs[Keys.GLASS_TONE]?.let { runCatching { GlassTone.valueOf(it) }.getOrNull() }
-                ?: GlassTone.DARK,
+            glassTone = GlassTone.DARK,
             compactWidthDp = prefs[Keys.COMPACT_WIDTH_DP] ?: 136f,
             compactHeightDp = prefs[Keys.COMPACT_HEIGHT_DP] ?: 36f,
             topMarginDp = prefs[Keys.TOP_MARGIN_DP] ?: 10f,
             horizontalOffsetDp = prefs[Keys.HORIZONTAL_OFFSET_DP] ?: 0f,
             cornerRadiusDp = prefs[Keys.CORNER_RADIUS_DP] ?: 28f,
-            glassOpacity = prefs[Keys.GLASS_OPACITY] ?: 0.78f,
-            glowIntensity = prefs[Keys.GLOW_INTENSITY] ?: 0.62f,
+            glassOpacity = 1.0f,
+            glowIntensity = prefs[Keys.GLOW_INTENSITY] ?: 0.55f,
             animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
             accentPreset = prefs[Keys.ACCENT_PRESET]?.let { runCatching { AccentPreset.valueOf(it) }.getOrNull() }
                 ?: AccentPreset.ADAPTIVE,
             reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
+            cutoutProfile = prefs[Keys.CUTOUT_PROFILE]?.let { runCatching { CutoutProfile.valueOf(it) }.getOrNull() }
+                ?: CutoutProfile.AUTO,
             enableSplitBubble = prefs[Keys.ENABLE_SPLIT_BUBBLE] ?: true,
             enableLiveWaveform = prefs[Keys.ENABLE_LIVE_WAVEFORM] ?: true,
             enableArtworkTint = prefs[Keys.ENABLE_ARTWORK_TINT] ?: true,
-            enableBackdropBlur = prefs[Keys.ENABLE_BACKDROP_BLUR] ?: true,
+            enableBackdropBlur = false,
             enableNotifications = prefs[Keys.ENABLE_NOTIFICATIONS] ?: true,
             enableMedia = prefs[Keys.ENABLE_MEDIA] ?: true,
             enableCharging = prefs[Keys.ENABLE_CHARGING] ?: true,
@@ -201,26 +215,29 @@ class DataStorePreferencesRepository(
             enableRingerMode = prefs[Keys.ENABLE_RINGER_MODE] ?: true,
             enableFlashlight = prefs[Keys.ENABLE_FLASHLIGHT] ?: true,
             enablePrivacyDots = prefs[Keys.ENABLE_PRIVACY_DOTS] ?: true,
+            enableDeviceStatusIndicators = prefs[Keys.ENABLE_DEVICE_STATUS] ?: true,
             enableNotificationHistory = prefs[Keys.ENABLE_NOTIFICATION_HISTORY] ?: true,
             enableSmartDrop = prefs[Keys.ENABLE_SMART_DROP] ?: true,
             enableLiveProgress = prefs[Keys.ENABLE_LIVE_PROGRESS] ?: true,
             enableNavigationPill = prefs[Keys.ENABLE_NAVIGATION_PILL] ?: true,
             enableDownloadProgress = prefs[Keys.ENABLE_DOWNLOAD_PROGRESS] ?: true,
             enableOtpQuickCopy = prefs[Keys.ENABLE_OTP_QUICK_COPY] ?: true,
-            appThemeMode = prefs[Keys.APP_THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
-                ?: AppThemeMode.LIGHT,
+            appThemeMode = AppThemeMode.DARK,
             hideWhenIdle = prefs[Keys.HIDE_WHEN_IDLE] ?: false,
             hideInLandscape = prefs[Keys.HIDE_IN_LANDSCAPE] ?: true,
             showOnLockScreen = prefs[Keys.SHOW_ON_LOCK_SCREEN] ?: true,
             hideSensitiveOnLockScreen = prefs[Keys.HIDE_SENSITIVE_LOCK_SCREEN] ?: true,
             autoHideInAppsEnabled = prefs[Keys.AUTO_HIDE_IN_APPS_ENABLED] ?: true,
             hiddenInPackages = prefs[Keys.HIDDEN_IN_PACKAGES] ?: emptySet(),
+            perAppRules = decodePerAppRules(prefs[Keys.PER_APP_RULES_JSON]),
             preferAccessibilityOverlay = prefs[Keys.PREFER_ACCESSIBILITY_OVERLAY] ?: true,
             suppressSystemHeadsUp = prefs[Keys.SUPPRESS_SYSTEM_HEADS_UP] ?: false,
             filterAllApps = prefs[Keys.FILTER_ALL_APPS] ?: true,
             allowedNotificationPackages = prefs[Keys.ALLOWED_PACKAGES] ?: emptySet(),
             tapAction = prefs[Keys.TAP_ACTION]?.let { runCatching { TapAction.valueOf(it) }.getOrNull() }
                 ?: TapAction.EXPAND_COLLAPSE,
+            doubleTapOpensApp = prefs[Keys.DOUBLE_TAP_OPENS_APP] ?: true,
+            dragRepositionEnabled = prefs[Keys.DRAG_REPOSITION_ENABLED] ?: false,
             longPressAction = prefs[Keys.LONG_PRESS_ACTION]?.let { runCatching { LongPressAction.valueOf(it) }.getOrNull() }
                 ?: LongPressAction.CONTEXT_MENU,
             swipeHorizontalEnabled = prefs[Keys.SWIPE_HORIZONTAL] ?: true,
@@ -230,5 +247,47 @@ class DataStorePreferencesRepository(
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false
         )
+    }
+
+    private fun encodePerAppRules(rules: Map<String, PerAppRule>): String {
+        val obj = JSONObject()
+        rules.forEach { (pkg, rule) ->
+            obj.put(
+                pkg,
+                JSONObject().apply {
+                    put("notificationsEnabled", rule.notificationsEnabled)
+                    put("priorityOffset", rule.priorityOffset)
+                    put("privacyHideBody", rule.privacyHideBody)
+                    if (!rule.customAccentHex.isNullOrBlank()) {
+                        put("customAccentHex", rule.customAccentHex)
+                    }
+                }
+            )
+        }
+        return obj.toString()
+    }
+
+    private fun decodePerAppRules(raw: String?): Map<String, PerAppRule> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val pkg = keys.next()
+                    val item = obj.optJSONObject(pkg) ?: continue
+                    put(
+                        pkg,
+                        PerAppRule(
+                            packageName = pkg,
+                            notificationsEnabled = item.optBoolean("notificationsEnabled", true),
+                            priorityOffset = item.optInt("priorityOffset", 0).coerceIn(-30, 30),
+                            privacyHideBody = item.optBoolean("privacyHideBody", false),
+                            customAccentHex = item.optString("customAccentHex").takeIf { it.isNotBlank() }
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyMap())
     }
 }

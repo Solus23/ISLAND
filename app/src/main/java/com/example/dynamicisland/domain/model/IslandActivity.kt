@@ -18,7 +18,18 @@ enum class ActivityType {
     RINGER,
     BLUETOOTH,
     BATTERY,
-    VOLUME
+    VOLUME,
+    DEVICE_STATUS
+}
+
+enum class DeviceStatusKind(val label: String) {
+    WIFI("Wi-Fi"),
+    AIRPLANE("Airplane Mode"),
+    DND("Do Not Disturb"),
+    BATTERY_SAVER("Battery Saver"),
+    ROTATION("Rotation"),
+    USB("USB Connected"),
+    SCREEN_RECORDING("Screen Recording")
 }
 
 enum class ActivityPriority(val weight: Int) {
@@ -52,6 +63,7 @@ enum class JourneyKind(val label: String) {
     FLIGHT("Flight"),
     NAVIGATION("Navigation"),
     DOWNLOAD("Progress"),
+    VOICE_RECORDING("Voice Recorder"),
     GENERIC("Live Update")
 }
 
@@ -94,7 +106,8 @@ data class NotificationActionItem(
     val title: String,
     val actionIndex: Int,
     val pendingIntent: PendingIntent? = null,
-    val remoteInput: RemoteInput? = null
+    val remoteInput: RemoteInput? = null,
+    val isMarkAsRead: Boolean = false
 )
 
 data class PinnedDropItem(
@@ -215,6 +228,10 @@ sealed class IslandActivity {
         val positionMs: Long,
         val artwork: Bitmap? = null,
         val accentColorArgb: Int? = null,
+        val audioOutputLabel: String? = null,
+        val customActionLabel: String? = null,
+        val customActionId: String? = null,
+        val lyricsLine: String? = null,
         override val priority: ActivityPriority = ActivityPriority.MEDIUM,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = false
@@ -235,6 +252,9 @@ sealed class IslandActivity {
         val actions: List<NotificationActionItem> = emptyList(),
         val isClearable: Boolean = true,
         val otpCode: String? = null,
+        val groupKey: String? = null,
+        val customAccentHex: String? = null,
+        val priorityOffset: Int = 0,
         override val priority: ActivityPriority = ActivityPriority.HIGH,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = true
@@ -266,6 +286,7 @@ sealed class IslandActivity {
         val currentMa: Int? = null,
         val voltageVolts: Float? = null,
         val temperatureC: Float? = null,
+        val isBatterySaver: Boolean = false,
         override val priority: ActivityPriority = ActivityPriority.LOW,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = true
@@ -305,6 +326,24 @@ sealed class IslandActivity {
         override val autoCollapseEligible: Boolean = false
     ) : IslandActivity() {
         override val type: ActivityType = ActivityType.FLASHLIGHT
+    }
+
+    /**
+     * Real OS hardware/system status indicator (Wi-Fi, Airplane Mode, DND, Battery Saver,
+     * Auto-Rotate lock, USB connection, and API 35+ Screen Recording).
+     */
+    data class DeviceStatusActivity(
+        override val id: String,
+        val kind: DeviceStatusKind,
+        val title: String,
+        val subtitle: String,
+        val isActive: Boolean,
+        val isApiLimited: Boolean = false,
+        override val priority: ActivityPriority = ActivityPriority.MEDIUM,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = true
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.DEVICE_STATUS
     }
 }
 

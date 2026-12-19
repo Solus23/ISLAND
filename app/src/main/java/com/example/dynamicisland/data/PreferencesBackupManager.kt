@@ -2,11 +2,13 @@ package com.example.dynamicisland.data
 
 import com.example.dynamicisland.domain.model.AccentPreset
 import com.example.dynamicisland.domain.model.AppThemeMode
+import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.GlassClarity
 import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.LongPressAction
+import com.example.dynamicisland.domain.model.PerAppRule
 import com.example.dynamicisland.domain.model.TapAction
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,16 +32,17 @@ object PreferencesBackupManager {
             put("topMarginDp", prefs.topMarginDp.toDouble())
             put("horizontalOffsetDp", prefs.horizontalOffsetDp.toDouble())
             put("cornerRadiusDp", prefs.cornerRadiusDp.toDouble())
-            put("glassOpacity", prefs.glassOpacity.toDouble())
+            put("glassOpacity", 1.0)
             put("glowIntensity", prefs.glowIntensity.toDouble())
             put("animationSpeed", prefs.animationSpeed.toDouble())
             put("accentPreset", prefs.accentPreset.name)
             put("reducedMotion", prefs.reducedMotion)
+            put("cutoutProfile", prefs.cutoutProfile.name)
 
             put("enableSplitBubble", prefs.enableSplitBubble)
             put("enableLiveWaveform", prefs.enableLiveWaveform)
             put("enableArtworkTint", prefs.enableArtworkTint)
-            put("enableBackdropBlur", prefs.enableBackdropBlur)
+            put("enableBackdropBlur", false)
 
             put("enableNotifications", prefs.enableNotifications)
             put("enableMedia", prefs.enableMedia)
@@ -54,6 +57,7 @@ object PreferencesBackupManager {
             put("enableRingerMode", prefs.enableRingerMode)
             put("enableFlashlight", prefs.enableFlashlight)
             put("enablePrivacyDots", prefs.enablePrivacyDots)
+            put("enableDeviceStatusIndicators", prefs.enableDeviceStatusIndicators)
             put("enableNotificationHistory", prefs.enableNotificationHistory)
 
             put("enableSmartDrop", prefs.enableSmartDrop)
@@ -62,7 +66,7 @@ object PreferencesBackupManager {
             put("enableDownloadProgress", prefs.enableDownloadProgress)
             put("enableOtpQuickCopy", prefs.enableOtpQuickCopy)
 
-            put("appThemeMode", prefs.appThemeMode.name)
+            put("appThemeMode", AppThemeMode.DARK.name)
             put("hideWhenIdle", prefs.hideWhenIdle)
             put("hideInLandscape", prefs.hideInLandscape)
             put("showOnLockScreen", prefs.showOnLockScreen)
@@ -70,6 +74,7 @@ object PreferencesBackupManager {
 
             put("autoHideInAppsEnabled", prefs.autoHideInAppsEnabled)
             put("hiddenInPackages", JSONArray(prefs.hiddenInPackages.sorted()))
+            put("perAppRules", encodePerAppRules(prefs.perAppRules))
 
             put("preferAccessibilityOverlay", prefs.preferAccessibilityOverlay)
             put("suppressSystemHeadsUp", prefs.suppressSystemHeadsUp)
@@ -78,6 +83,8 @@ object PreferencesBackupManager {
             put("allowedNotificationPackages", JSONArray(prefs.allowedNotificationPackages.sorted()))
 
             put("tapAction", prefs.tapAction.name)
+            put("doubleTapOpensApp", prefs.doubleTapOpensApp)
+            put("dragRepositionEnabled", prefs.dragRepositionEnabled)
             put("longPressAction", prefs.longPressAction.name)
             put("swipeHorizontalEnabled", prefs.swipeHorizontalEnabled)
             put("swipeUpToDismissEnabled", prefs.swipeUpToDismissEnabled)
@@ -104,22 +111,23 @@ object PreferencesBackupManager {
             islandEnabled = current.islandEnabled,
             stylePreset = enumOrDefault(root.optString("stylePreset"), current.stylePreset),
             glassClarity = enumOrDefault(root.optString("glassClarity"), current.glassClarity),
-            glassTone = enumOrDefault(root.optString("glassTone"), current.glassTone),
+            glassTone = GlassTone.DARK,
             compactWidthDp = floatInRange(root, "compactWidthDp", current.compactWidthDp, 104f, 220f),
             compactHeightDp = floatInRange(root, "compactHeightDp", current.compactHeightDp, 28f, 48f),
             topMarginDp = floatInRange(root, "topMarginDp", current.topMarginDp, 0f, 48f),
             horizontalOffsetDp = floatInRange(root, "horizontalOffsetDp", current.horizontalOffsetDp, -80f, 80f),
             cornerRadiusDp = floatInRange(root, "cornerRadiusDp", current.cornerRadiusDp, 16f, 38f),
-            glassOpacity = floatInRange(root, "glassOpacity", current.glassOpacity, 0.32f, 0.98f),
+            glassOpacity = 1.0f,
             glowIntensity = floatInRange(root, "glowIntensity", current.glowIntensity, 0f, 1f),
             animationSpeed = floatInRange(root, "animationSpeed", current.animationSpeed, 0.6f, 1.6f),
             accentPreset = enumOrDefault(root.optString("accentPreset"), current.accentPreset),
             reducedMotion = root.optBoolean("reducedMotion", current.reducedMotion),
+            cutoutProfile = enumOrDefault(root.optString("cutoutProfile"), current.cutoutProfile),
 
             enableSplitBubble = root.optBoolean("enableSplitBubble", current.enableSplitBubble),
             enableLiveWaveform = root.optBoolean("enableLiveWaveform", current.enableLiveWaveform),
             enableArtworkTint = root.optBoolean("enableArtworkTint", current.enableArtworkTint),
-            enableBackdropBlur = root.optBoolean("enableBackdropBlur", current.enableBackdropBlur),
+            enableBackdropBlur = false,
 
             enableNotifications = root.optBoolean("enableNotifications", current.enableNotifications),
             enableMedia = root.optBoolean("enableMedia", current.enableMedia),
@@ -134,6 +142,7 @@ object PreferencesBackupManager {
             enableRingerMode = root.optBoolean("enableRingerMode", current.enableRingerMode),
             enableFlashlight = root.optBoolean("enableFlashlight", current.enableFlashlight),
             enablePrivacyDots = root.optBoolean("enablePrivacyDots", current.enablePrivacyDots),
+            enableDeviceStatusIndicators = root.optBoolean("enableDeviceStatusIndicators", current.enableDeviceStatusIndicators),
             enableNotificationHistory = root.optBoolean("enableNotificationHistory", current.enableNotificationHistory),
 
             enableSmartDrop = root.optBoolean("enableSmartDrop", current.enableSmartDrop),
@@ -142,7 +151,7 @@ object PreferencesBackupManager {
             enableDownloadProgress = root.optBoolean("enableDownloadProgress", current.enableDownloadProgress),
             enableOtpQuickCopy = root.optBoolean("enableOtpQuickCopy", current.enableOtpQuickCopy),
 
-            appThemeMode = enumOrDefault(root.optString("appThemeMode"), current.appThemeMode),
+            appThemeMode = AppThemeMode.DARK,
             hideWhenIdle = root.optBoolean("hideWhenIdle", current.hideWhenIdle),
             hideInLandscape = root.optBoolean("hideInLandscape", current.hideInLandscape),
             showOnLockScreen = root.optBoolean("showOnLockScreen", current.showOnLockScreen),
@@ -150,6 +159,7 @@ object PreferencesBackupManager {
 
             autoHideInAppsEnabled = root.optBoolean("autoHideInAppsEnabled", current.autoHideInAppsEnabled),
             hiddenInPackages = readStringSet(root, "hiddenInPackages", current.hiddenInPackages),
+            perAppRules = readPerAppRules(root, "perAppRules", current.perAppRules),
 
             preferAccessibilityOverlay = root.optBoolean("preferAccessibilityOverlay", current.preferAccessibilityOverlay),
             suppressSystemHeadsUp = root.optBoolean("suppressSystemHeadsUp", current.suppressSystemHeadsUp),
@@ -158,6 +168,8 @@ object PreferencesBackupManager {
             allowedNotificationPackages = readStringSet(root, "allowedNotificationPackages", current.allowedNotificationPackages),
 
             tapAction = enumOrDefault(root.optString("tapAction"), current.tapAction),
+            doubleTapOpensApp = root.optBoolean("doubleTapOpensApp", current.doubleTapOpensApp),
+            dragRepositionEnabled = root.optBoolean("dragRepositionEnabled", current.dragRepositionEnabled),
             longPressAction = enumOrDefault(root.optString("longPressAction"), current.longPressAction),
             swipeHorizontalEnabled = root.optBoolean("swipeHorizontalEnabled", current.swipeHorizontalEnabled),
             swipeUpToDismissEnabled = root.optBoolean("swipeUpToDismissEnabled", current.swipeUpToDismissEnabled),
@@ -166,6 +178,49 @@ object PreferencesBackupManager {
             hapticFeedback = root.optBoolean("hapticFeedback", current.hapticFeedback),
             autoStartOnBoot = root.optBoolean("autoStartOnBoot", current.autoStartOnBoot)
         )
+    }
+
+    private fun encodePerAppRules(rules: Map<String, PerAppRule>): JSONObject {
+        val obj = JSONObject()
+        rules.forEach { (pkg, rule) ->
+            obj.put(
+                pkg,
+                JSONObject().apply {
+                    put("notificationsEnabled", rule.notificationsEnabled)
+                    put("priorityOffset", rule.priorityOffset)
+                    put("privacyHideBody", rule.privacyHideBody)
+                    if (!rule.customAccentHex.isNullOrBlank()) {
+                        put("customAccentHex", rule.customAccentHex)
+                    }
+                }
+            )
+        }
+        return obj
+    }
+
+    private fun readPerAppRules(
+        root: JSONObject,
+        key: String,
+        fallback: Map<String, PerAppRule>
+    ): Map<String, PerAppRule> {
+        val obj = root.optJSONObject(key) ?: return fallback
+        return buildMap {
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val pkg = keys.next()
+                val item = obj.optJSONObject(pkg) ?: continue
+                put(
+                    pkg,
+                    PerAppRule(
+                        packageName = pkg,
+                        notificationsEnabled = item.optBoolean("notificationsEnabled", true),
+                        priorityOffset = item.optInt("priorityOffset", 0).coerceIn(-30, 30),
+                        privacyHideBody = item.optBoolean("privacyHideBody", false),
+                        customAccentHex = item.optString("customAccentHex").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
     }
 
     private fun floatInRange(

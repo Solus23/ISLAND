@@ -27,15 +27,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FlashlightOn
@@ -46,12 +49,15 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalTaxi
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.RoundaboutRight
+import androidx.compose.material.icons.rounded.ScreenLockRotation
+import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Straight
 import androidx.compose.material.icons.rounded.Timer
@@ -61,8 +67,10 @@ import androidx.compose.material.icons.rounded.TurnSlightLeft
 import androidx.compose.material.icons.rounded.TurnSlightRight
 import androidx.compose.material.icons.rounded.UTurnLeft
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -85,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dynamicisland.domain.model.BluetoothCategory
+import com.example.dynamicisland.domain.model.DeviceStatusKind
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.JourneyKind
@@ -170,6 +179,7 @@ fun CompactIslandContent(
             secondaryActivity = if (showInlineSecondaryBadge) secondaryActivity else null,
             accentColor = accentColor,
             textColor = textColor,
+            insetColor = tokens.insetColor,
             prefs = prefs,
             redactSensitiveContent = redactSensitiveContent,
             privacyDots = if (showPrivacyDots) privacyDots else PrivacyDotState()
@@ -391,6 +401,7 @@ private fun CompactCenterSummary(
         is IslandActivity.BluetoothDeviceActivity -> activity.deviceName
         is IslandActivity.BatteryStatus -> activity.sourceLabel
         is IslandActivity.VolumeStatus -> activity.streamLabel
+        is IslandActivity.DeviceStatusActivity -> activity.title
     }
 
     Text(
@@ -409,6 +420,7 @@ private fun CompactTrailingIndicator(
     secondaryActivity: IslandActivity?,
     accentColor: Color,
     textColor: Color,
+    insetColor: Color,
     prefs: IslandPreferences,
     redactSensitiveContent: Boolean,
     privacyDots: PrivacyDotState = PrivacyDotState()
@@ -507,7 +519,7 @@ private fun CompactTrailingIndicator(
                         .width(34.dp)
                         .height(5.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(textColor.copy(alpha = 0.16f))
+                        .background(insetColor)
                 ) {
                     Box(
                         modifier = Modifier
@@ -557,6 +569,14 @@ private fun CompactTrailingIndicator(
                             .background(accentColor)
                     )
                 }
+            }
+            is IslandActivity.DeviceStatusActivity -> {
+                Text(
+                    text = if (activity.isActive) "ON" else "OFF",
+                    color = accentColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
 
@@ -717,6 +737,7 @@ fun iconForActivity(activity: IslandActivity): ImageVector {
             JourneyKind.FLIGHT -> Icons.Rounded.Flight
             JourneyKind.NAVIGATION -> navigationIconFor(activity.navigationDirection)
             JourneyKind.DOWNLOAD -> if (activity.isUpload) Icons.Rounded.Upload else Icons.Rounded.Download
+            JourneyKind.VOICE_RECORDING -> Icons.Rounded.Mic
             JourneyKind.GENERIC -> Icons.Rounded.AutoAwesome
         }
         is IslandActivity.TimerActivity -> Icons.Rounded.Timer
@@ -746,6 +767,15 @@ fun iconForActivity(activity: IslandActivity): ImageVector {
             Icons.AutoMirrored.Rounded.VolumeOff
         } else {
             Icons.AutoMirrored.Rounded.VolumeUp
+        }
+        is IslandActivity.DeviceStatusActivity -> when (activity.kind) {
+            DeviceStatusKind.WIFI -> Icons.Rounded.Wifi
+            DeviceStatusKind.AIRPLANE -> Icons.Rounded.AirplanemodeActive
+            DeviceStatusKind.DND -> Icons.Rounded.DoNotDisturbOn
+            DeviceStatusKind.BATTERY_SAVER -> Icons.Rounded.BatterySaver
+            DeviceStatusKind.ROTATION -> Icons.Rounded.ScreenLockRotation
+            DeviceStatusKind.USB -> Icons.Rounded.Usb
+            DeviceStatusKind.SCREEN_RECORDING -> Icons.Rounded.ScreenShare
         }
     }
 }

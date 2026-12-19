@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.PowerManager
 import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
@@ -24,6 +25,7 @@ class BatteryIntegration(
     private val activityManager: IslandActivityManager
 ) {
     private val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private var registered = false
     private var enableCharging: Boolean = true
     private var enableBatteryAlerts: Boolean = true
@@ -99,6 +101,7 @@ class BatteryIntegration(
         val chargingTransition = lastChargingState != null && lastChargingState != isCharging
         lastChargingState = isCharging
 
+        val batterySaver = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
         if (isCharging && enableCharging && (chargingTransition || !isFull)) {
             lastLowNotified = false
             val priority = if (chargingTransition) ActivityPriority.HIGH else ActivityPriority.LOW
@@ -112,7 +115,8 @@ class BatteryIntegration(
                     chargingWatts = resolvedTelemetry.chargingWatts,
                     currentMa = resolvedTelemetry.currentMa,
                     voltageVolts = resolvedTelemetry.voltageVolts,
-                    temperatureC = resolvedTelemetry.temperatureC
+                    temperatureC = resolvedTelemetry.temperatureC,
+                    isBatterySaver = batterySaver
                 ).copy(priority = priority),
                 autoDismissAfterMs = if (chargingTransition) 5000L else 6000L
             )
@@ -155,6 +159,7 @@ class BatteryIntegration(
                     sourceLabel = "Low Battery",
                     voltageVolts = resolvedTelemetry.voltageVolts,
                     temperatureC = resolvedTelemetry.temperatureC,
+                    isBatterySaver = batterySaver,
                     priority = ActivityPriority.HIGH
                 ),
                 autoDismissAfterMs = 6000L

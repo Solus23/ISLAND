@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FlashlightOn
@@ -138,12 +139,22 @@ fun ActivitiesScreen(
                         modifier = Modifier.weight(1f).testTag("quick_timer_5m")
                     )
                     NeumorphicPillButton(
+                        text = "10m",
+                        onClick = { onStartTimerSeconds(600) },
+                        modifier = Modifier.weight(1f).testTag("quick_timer_10m")
+                    )
+                    NeumorphicPillButton(
                         text = "Watch",
                         onClick = onStartStopwatch,
                         emphasized = true,
                         modifier = Modifier.weight(1.25f).testTag("quick_stopwatch_btn")
                     )
                 }
+                Text(
+                    text = "Launch multiple timers concurrently — swipe the pill to switch between them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
             }
         }
 
@@ -375,6 +386,15 @@ fun ActivitiesScreen(
                     onCheckedChange = { v -> onUpdatePrefs { it.copy(enableStopwatch = v) } },
                     accentColor = secondary,
                     testTag = "toggle_stopwatch"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.activity_device_status),
+                    subtitle = stringResource(R.string.activity_device_status_desc),
+                    icon = Icons.Rounded.Devices,
+                    checked = prefs.enableDeviceStatusIndicators,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(enableDeviceStatusIndicators = v) } },
+                    accentColor = primary,
+                    testTag = "toggle_device_status_indicators"
                 )
                 ToggleSettingRow(
                     title = stringResource(R.string.activity_calls),
