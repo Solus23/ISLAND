@@ -4,9 +4,12 @@ import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
+import android.telecom.TelecomManager
 import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -14,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
+import com.example.dynamicisland.domain.model.NotificationActionItem
 import com.example.dynamicisland.domain.usecase.IslandActivityManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -28,13 +32,18 @@ class CallIntegration(
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    private val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
 
     private var enabled = false
     private var started = false
     private var callStartElapsedMs: Long = 0L
     private var activeCallerName: String = "Active Call"
+    private var activeStateLabel: String = "Active Call"
+    private var activeIsOngoing: Boolean = false
     private var activePackage: String? = null
+    private var activeAppIcon: Bitmap? = null
     private var activeContentIntent: PendingIntent? = null
+    private var activeActions: List<NotificationActionItem> = emptyList()
     private var durationJob: Job? = null
 
     private var modeChangedListener: AudioManager.OnModeChangedListener? = null
@@ -71,18 +80,108 @@ class CallIntegration(
         stateLabel: String,
         isOngoing: Boolean,
         packageName: String?,
-        contentIntent: PendingIntent?
+        contentIntent: PendingIntent?,
+        appIcon: Bitmap? = null,
+        actions: List<NotificationActionItem> = emptyList()
     ) {
         if (!enabled) return
         activeCallerName = callerName.ifBlank { "Active Call" }
+        activeStateLabel = stateLabel
+        activeIsOngoing = isOngoing
         activePackage = packageName
+        activeAppIcon = appIcon ?: packageName?.let { IslandNotificationListenerService.resolveAppIcon(context, it) }
         activeContentIntent = contentIntent
+        activeActions = actions
         if (callStartElapsedMs == 0L) {
             callStartElapsedMs = SystemClock.elapsedRealtime()
         }
         publishCallState(stateLabel, isOngoing)
         if (isOngoing) startDurationTicker(stateLabel) else durationJob?.cancel()
     }
+
+    fun answerCall(): Boolean {
+        val action = activeActions.firstOrNull { a ->
+            val t = a.title.lowercase()
+            t.contains("answer") || t.contains("accept") || t.contains("pick") || t.contains("join")
+        }
+        if (action?.pendingIntent != null) {
+            return runCatching { action.pendingIntent.send(); true }.getOrDefault(false)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            @Suppress("DEPRECATION")
+            return runCatching { telecomManager?.acceptRingingCall(); true }.getOrDefault(false)
+        }
+        activeContentIntent?.let {
+            return runCatching { it.send(); true }.getOrDefault(false)
+        }
+        return false
+    }
+
+    fun endOrDeclineCall(): Boolean {
+        val action = activeActions.firstOrNull { a ->
+            val t = a.title.lowercase()
+            t.contains("decline") || t.contains("reject") || t.contains("hang") ||
+                t.contains("end") || t.contains("leave") || t.contains("dismiss")
+        }
+        if (action?.pendingIntent != null) {
+            return runCatching { action.pendingIntent.send(); true }.getOrDefault(false)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            @Suppress("DEPRECATION")
+            return runCatching { telecomManager?.endCall() == true }.getOrDefault(false)
+        }
+        activeContentIntent?.let {
+            return runCatching { it.send(); true }.getOrDefault(false)
+        }
+        return false
+    }
+
+    fun toggleSpeaker(): Boolean {
+        val next = !isSpeakerActive()
+        val ok = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (next) {
+                    val speaker = audioManager.availableCommunicationDevices
+                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                    if (speaker != null) audioManager.setCommunicationDevice(speaker)
+                } else {
+                    audioManager.clearCommunicationDevice()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = next
+            }
+            true
+        }.getOrDefault(false)
+        publishCallState(activeStateLabel, activeIsOngoing)
+        return ok
+    }
+
+    fun toggleMute(): Boolean {
+        val ok = runCatching {
+            audioManager.isMicrophoneMute = !audioManager.isMicrophoneMute
+            true
+        }.getOrDefault(false)
+        publishCallState(activeStateLabel, activeIsOngoing)
+        return ok
+    }
+
+    private fun isSpeakerActive(): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn
+        }
+    }.getOrDefault(false)
+
+    private fun isMicMuted(): Boolean = runCatching {
+        audioManager.isMicrophoneMute
+    }.getOrDefault(false)
 
     fun onCallNotificationRemoved() {
         if (audioManager.mode != AudioManager.MODE_IN_CALL &&
@@ -201,6 +300,8 @@ class CallIntegration(
     }
 
     private fun publishCallState(stateLabel: String, isOngoing: Boolean) {
+        activeStateLabel = stateLabel
+        activeIsOngoing = isOngoing
         activityManager.upsertActivity(
             IslandActivity.CallStatus(
                 callerName = activeCallerName,
@@ -208,7 +309,11 @@ class CallIntegration(
                 startedAtElapsedMs = callStartElapsedMs,
                 isOngoing = isOngoing,
                 packageName = activePackage,
+                appIcon = activeAppIcon,
                 contentIntent = activeContentIntent,
+                actions = activeActions,
+                isSpeakerOn = isSpeakerActive(),
+                isMuted = isMicMuted(),
                 priority = ActivityPriority.CRITICAL
             )
         )
@@ -218,8 +323,12 @@ class CallIntegration(
         durationJob?.cancel()
         callStartElapsedMs = 0L
         activeCallerName = "Active Call"
+        activeStateLabel = "Active Call"
+        activeIsOngoing = false
         activePackage = null
+        activeAppIcon = null
         activeContentIntent = null
+        activeActions = emptyList()
         activityManager.removeByType(ActivityType.CALL)
     }
 }

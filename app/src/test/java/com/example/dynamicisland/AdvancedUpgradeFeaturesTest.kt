@@ -51,6 +51,9 @@ class AdvancedUpgradeFeaturesTest {
         assertTrue(AnimationEngine.MAIN_EXPAND_MS in 160..220)
         assertTrue(AnimationEngine.CONTENT_TRANSITION_MS in 120..180)
         assertTrue(AnimationEngine.FINAL_SETTLE_MS in 70..120)
+        assertEquals(1.0f, IslandAnimationFeel.FLUID.damping, 0.001f)
+        assertEquals(1.0f, IslandAnimationFeel.SNAPPY.damping, 0.001f)
+        assertEquals(1.0f, IslandAnimationFeel.SOFT.damping, 0.001f)
 
         // Small drag with high upward velocity still collapses/dismisses
         assertEquals(
@@ -334,5 +337,60 @@ class AdvancedUpgradeFeaturesTest {
         assertEquals(0f, clamped.expandedTopOffsetDp, 0.01f)
         assertEquals(1.3f, clamped.compactIconScale, 0.01f)
         assertEquals(20, clamped.expandedAutoCollapseSec)
+    }
+
+    @Test
+    fun borderCustomizerAndLiveIcon_roundTripAndClamp() {
+        val prefs = IslandPreferences(
+            borderWidthPx = 7f,
+            customBorderColorHex = "#FF2A85",
+            customBorderSecondaryHex = "#06B6D4",
+            borderGradientEnabled = true,
+            customAccentColorHex = "#A855F7",
+            showLiveAppIconBadge = true,
+            liveAppIconInMiniPill = false
+        )
+        val json = PreferencesBackupManager.exportToJson(prefs)
+        val restored = PreferencesBackupManager.importFromJson(json).getOrThrow()
+        assertEquals(7f, restored.borderWidthPx, 0.01f)
+        assertEquals("#FF2A85", restored.customBorderColorHex)
+        assertEquals("#06B6D4", restored.customBorderSecondaryHex)
+        assertEquals(true, restored.borderGradientEnabled)
+        assertEquals("#A855F7", restored.customAccentColorHex)
+        assertEquals(true, restored.showLiveAppIconBadge)
+        assertEquals(false, restored.liveAppIconInMiniPill)
+
+        // Clamp borderWidthPx to 0..10 and ignore malformed hex
+        val oobJson = """{"schemaVersion":1,"borderWidthPx":42,"customBorderColorHex":"not_hex","customAccentColorHex":"#123456"}"""
+        val clamped = PreferencesBackupManager.importFromJson(oobJson, IslandPreferences(customBorderColorHex = "#ABCDEF")).getOrThrow()
+        assertEquals(10f, clamped.borderWidthPx, 0.01f)
+        assertEquals("#ABCDEF", clamped.customBorderColorHex)
+        assertEquals("#123456", clamped.customAccentColorHex)
+
+        val zeroBorderJson = """{"schemaVersion":1,"borderWidthPx":-4}"""
+        val zeroed = PreferencesBackupManager.importFromJson(zeroBorderJson).getOrThrow()
+        assertEquals(0f, zeroed.borderWidthPx, 0.01f)
+    }
+
+    @Test
+    fun autoTimeoutAndAutoExpand_roundTripAndDefaults() {
+        val defaults = IslandPreferences()
+        assertEquals(5, defaults.autoHideDurationSec)
+        assertEquals(5, defaults.expandedAutoCollapseSec)
+        assertEquals(true, defaults.showAutoTimeoutBar)
+        assertEquals(false, defaults.autoExpandOnAlert)
+
+        val custom = defaults.copy(
+            autoHideDurationSec = 12,
+            expandedAutoCollapseSec = 8,
+            showAutoTimeoutBar = false,
+            autoExpandOnAlert = true
+        )
+        val json = PreferencesBackupManager.exportToJson(custom)
+        val restored = PreferencesBackupManager.importFromJson(json, defaults).getOrThrow()
+        assertEquals(12, restored.autoHideDurationSec)
+        assertEquals(8, restored.expandedAutoCollapseSec)
+        assertEquals(false, restored.showAutoTimeoutBar)
+        assertEquals(true, restored.autoExpandOnAlert)
     }
 }

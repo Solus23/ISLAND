@@ -167,4 +167,64 @@ class ActivityStateEngineAndManagerTest {
         val current = manager.uiState.value.primaryActivity as IslandActivity.BatteryStatus
         assertEquals(90, current.percentage)
     }
+
+    @Test
+    fun `stacked activities start empty, cycle LTR and RTL with wrap, and keep selection across ticks`() {
+        val manager = IslandActivityManager()
+        assertTrue(manager.uiState.value.activities.isEmpty())
+        assertEquals(IslandDisplayState.IDLE, manager.uiState.value.displayState)
+
+        val call = IslandActivity.CallStatus(
+            id = "call_1",
+            callerName = "Sam",
+            callStateLabel = "On Call",
+            startedAtElapsedMs = 1000L,
+            isOngoing = true,
+            priority = ActivityPriority.CRITICAL,
+            updatedAtMs = 100L
+        )
+        val timer = IslandActivity.TimerActivity(
+            id = "timer_1",
+            totalDurationMs = 60_000L,
+            remainingMs = 45_000L,
+            isRunning = true,
+            endElapsedMs = 50_000L,
+            priority = ActivityPriority.HIGH,
+            updatedAtMs = 200L
+        )
+        val media = IslandActivity.MediaPlayback(
+            id = "media_1",
+            title = "Real Song",
+            artist = "Artist",
+            appName = "Music",
+            packageName = "com.music",
+            isPlaying = true,
+            durationMs = 180_000L,
+            positionMs = 10_000L,
+            priority = ActivityPriority.MEDIUM_HIGH,
+            updatedAtMs = 300L
+        )
+
+        manager.upsertActivity(call)
+        manager.upsertActivity(timer)
+        manager.upsertActivity(media)
+        assertEquals("call_1", manager.uiState.value.primaryActivity?.id)
+
+        // RTL swipe (+1) advances through all 3 stacked activities and wraps
+        manager.switchActivity(1)
+        assertEquals("timer_1", manager.uiState.value.primaryActivity?.id)
+
+        // Background tick on call (existing activity) must NOT snap selection back away from timer
+        manager.upsertActivity(call.copy(updatedAtMs = 400L))
+        assertEquals("timer_1", manager.uiState.value.primaryActivity?.id)
+
+        manager.switchActivity(1)
+        assertEquals("media_1", manager.uiState.value.primaryActivity?.id)
+        manager.switchActivity(1)
+        assertEquals("call_1", manager.uiState.value.primaryActivity?.id)
+
+        // LTR swipe (-1) wraps backward cleanly
+        manager.switchActivity(-1)
+        assertEquals("media_1", manager.uiState.value.primaryActivity?.id)
+    }
 }

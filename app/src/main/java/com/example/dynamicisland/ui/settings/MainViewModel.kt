@@ -166,6 +166,30 @@ class MainViewModel(
             container.copyText(label, text)
             _statusBannerMessage.value = "Copied to clipboard."
         }
+        override fun onCallAnswer(call: IslandActivity.CallStatus) {
+            val ok = container.callIntegration.answerCall()
+            if (!ok) _statusBannerMessage.value = "Open the phone app to answer (no call action exposed)."
+        }
+        override fun onCallEndOrDecline(call: IslandActivity.CallStatus) {
+            val ok = container.callIntegration.endOrDeclineCall()
+            if (!ok) _statusBannerMessage.value = "Open the phone app to end (no call action exposed)."
+        }
+        override fun onCallToggleSpeaker() {
+            container.callIntegration.toggleSpeaker()
+        }
+        override fun onCallToggleMute() {
+            container.callIntegration.toggleMute()
+        }
+        override fun onMuteApp(packageName: String) {
+            container.mutePackageNotifications(packageName)
+            _statusBannerMessage.value = "Muted notifications for this app."
+        }
+        override fun onVolumeStep(delta: Int) {
+            container.adjustVolumeStep(delta)
+        }
+        override fun onVolumeToggleMute() {
+            container.toggleVolumeMute()
+        }
         override fun onSmartDropAction(action: SmartActionOption, activity: IslandActivity.SmartDropActivity) {
             container.clipboardAndDropIntegration.executeAction(action, activity)
             when (action.type) {
@@ -485,7 +509,7 @@ class MainViewModel(
     }
 
     fun toggleIslandExpanded() {
-        container.activityManager.toggleExpanded(preferences.value.autoHideDurationSec)
+        container.activityManager.toggleExpanded(preferences.value.expandedAutoCollapseSec)
     }
 
     fun collapseIsland() {

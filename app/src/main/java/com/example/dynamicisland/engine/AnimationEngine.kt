@@ -52,54 +52,94 @@ object AnimationEngine {
     fun <T> iosSpring(
         reducedMotion: Boolean,
         speedMultiplier: Float = 1.0f,
-        dampingRatio: Float = 0.86f,
-        baseStiffness: Float = 420f
+        dampingRatio: Float = Spring.DampingRatioNoBouncy,
+        baseStiffness: Float = 360f
     ) = if (reducedMotion) {
         tween<T>(durationMillis = 120, easing = FastOutSlowInEasing)
     } else {
         val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
         spring<T>(
-            dampingRatio = dampingRatio,
+            dampingRatio = dampingRatio.coerceIn(0.55f, Spring.DampingRatioNoBouncy),
             stiffness = baseStiffness * clampedSpeed
         )
     }
 
     fun dpMorphSpec(
         reducedMotion: Boolean,
-        speedMultiplier: Float = 1.0f
-    ) = iosSpring<Dp>(
-        reducedMotion = reducedMotion,
-        speedMultiplier = speedMultiplier,
-        dampingRatio = 0.86f,
-        baseStiffness = 410f
-    )
+        speedMultiplier: Float = 1.0f,
+        dampingRatio: Float = Spring.DampingRatioNoBouncy,
+        baseStiffness: Float = 360f,
+        isExpanding: Boolean = true
+    ) = if (reducedMotion) {
+        tween<Dp>(durationMillis = 120, easing = FastOutSlowInEasing)
+    } else {
+        val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
+        if (dampingRatio >= 0.99f) {
+            val baseMs = if (isExpanding) (MAIN_EXPAND_MS + 110) else (MAIN_EXPAND_MS + 65)
+            tween<Dp>(
+                durationMillis = (baseMs / clampedSpeed).toInt().coerceAtLeast(160),
+                easing = IosSmoothEasing
+            )
+        } else {
+            iosSpring<Dp>(
+                reducedMotion = false,
+                speedMultiplier = clampedSpeed,
+                dampingRatio = dampingRatio,
+                baseStiffness = baseStiffness
+            )
+        }
+    }
 
     /**
      * Center-anchored overlapping size morph:
-     * - Expanding: width leads slightly, height follows seamlessly into a crisp settle.
-     * - Collapsing: height contracts rapidly while width pulls back cleanly toward center.
+     * - Expanding: silky iOS cubic deceleration outward from top center with zero overshoot.
+     * - Collapsing: smooth crisp contraction straight back to compact center pill.
      */
     fun intSizeMorphSpec(
         reducedMotion: Boolean,
         speedMultiplier: Float = 1.0f,
         isExpanding: Boolean = true,
-        dampingRatio: Float = 0.86f,
-        baseStiffness: Float = 410f
+        dampingRatio: Float = Spring.DampingRatioNoBouncy,
+        baseStiffness: Float = 360f
     ) = if (reducedMotion) {
         tween<IntSize>(durationMillis = 120, easing = FastOutSlowInEasing)
     } else {
         val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
-        if (isExpanding) {
+        val noBounce = dampingRatio >= 0.99f
+        if (noBounce) {
+            val baseMs = if (isExpanding) (MAIN_EXPAND_MS + 110) else (MAIN_EXPAND_MS + 65)
+            tween<IntSize>(
+                durationMillis = (baseMs / clampedSpeed).toInt().coerceAtLeast(160),
+                easing = IosSmoothEasing
+            )
+        } else if (isExpanding) {
             spring<IntSize>(
-                dampingRatio = dampingRatio.coerceIn(0.45f, 1.0f),
+                dampingRatio = dampingRatio.coerceIn(0.55f, 1.0f),
                 stiffness = baseStiffness * clampedSpeed
             )
         } else {
             spring<IntSize>(
-                dampingRatio = (dampingRatio + 0.04f).coerceIn(0.55f, 1.0f),
-                stiffness = (baseStiffness + 60f) * clampedSpeed
+                dampingRatio = (dampingRatio + 0.06f).coerceIn(0.65f, 1.0f),
+                stiffness = (baseStiffness + 50f) * clampedSpeed
             )
         }
+    }
+
+    /** Crisp smooth icon/label morph for play/pause, mute, speaker, favorite, and copy toggles. */
+    fun iosIconSwapTransform(reducedMotion: Boolean = false): ContentTransform = if (reducedMotion) {
+        fadeIn(tween(80)) togetherWith fadeOut(tween(60))
+    } else {
+        (fadeIn(tween(150, easing = IosSmoothEasing)) +
+            scaleIn(initialScale = 0.78f, animationSpec = tween(170, easing = IosSmoothEasing))) togetherWith
+            (fadeOut(tween(100, easing = FastOutSlowInEasing)) +
+                scaleOut(targetScale = 0.80f, animationSpec = tween(100, easing = FastOutSlowInEasing)))
+    }
+
+    /** Critically damped button press feedback with silky iOS release. */
+    fun iosPressScaleSpec(reducedMotion: Boolean = false) = if (reducedMotion) {
+        tween<Float>(durationMillis = 60)
+    } else {
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 560f)
     }
 
     fun accentColorSpec(
@@ -167,8 +207,8 @@ object AnimationEngine {
         isExpanding: Boolean,
         reducedMotion: Boolean,
         speedMultiplier: Float = 1.0f,
-        dampingRatio: Float = 0.86f,
-        baseStiffness: Float = 410f
+        dampingRatio: Float = Spring.DampingRatioNoBouncy,
+        baseStiffness: Float = 360f
     ): ContentTransform {
         val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
         val sizeSpec = intSizeMorphSpec(reducedMotion, clampedSpeed, isExpanding, dampingRatio, baseStiffness)
@@ -180,28 +220,15 @@ object AnimationEngine {
             )
         }
 
-        val enterDuration = ((if (isExpanding) CONTENT_TRANSITION_MS + 40 else CONTENT_TRANSITION_MS) / clampedSpeed).toInt()
-        val exitDuration = ((if (isExpanding) 90 else 85) / clampedSpeed).toInt()
-        val enterDelay = ((if (isExpanding) ANTICIPATION_MS else 25) / clampedSpeed).toInt()
+        val enterDuration = ((if (isExpanding) MAIN_EXPAND_MS + 60 else CONTENT_TRANSITION_MS) / clampedSpeed).toInt()
+        val exitDuration = ((if (isExpanding) 70 else 65) / clampedSpeed).toInt()
+        val enterDelay = ((if (isExpanding) 40 else 16) / clampedSpeed).toInt()
 
+        // Pure opacity cross-fade for content (zero scale/pop/bounce while the pill container morphs smoothly).
         val enter = fadeIn(
-            animationSpec = tween(durationMillis = enterDuration, delayMillis = enterDelay, easing = CrispSettleEasing)
-        ) + scaleIn(
-            initialScale = if (isExpanding) 0.93f else 1.03f,
-            transformOrigin = TopCenterOrigin,
-            animationSpec = iosSpring(
-                reducedMotion = false,
-                speedMultiplier = clampedSpeed,
-                dampingRatio = 0.88f,
-                baseStiffness = 430f
-            )
+            animationSpec = tween(durationMillis = enterDuration, delayMillis = enterDelay, easing = IosSmoothEasing)
         )
-
         val exit = fadeOut(
-            animationSpec = tween(durationMillis = exitDuration, easing = FastOutSlowInEasing)
-        ) + scaleOut(
-            targetScale = if (isExpanding) 1.02f else 0.94f,
-            transformOrigin = TopCenterOrigin,
             animationSpec = tween(durationMillis = exitDuration, easing = FastOutSlowInEasing)
         )
 
@@ -328,8 +355,7 @@ object AnimationEngine {
         speedMultiplier: Float = 1.0f
     ): ContentTransform {
         val duration = if (reducedMotion) 90 else (CONTENT_TRANSITION_MS / speedMultiplier.coerceIn(0.6f, 1.8f)).toInt()
-        return (fadeIn(tween(duration)) + scaleIn(initialScale = 0.94f, animationSpec = tween(duration))) togetherWith
-            fadeOut(tween(duration))
+        return fadeIn(tween(duration, easing = IosSmoothEasing)) togetherWith fadeOut(tween(duration))
     }
 
     fun gestureSnapSpring() = spring<Float>(

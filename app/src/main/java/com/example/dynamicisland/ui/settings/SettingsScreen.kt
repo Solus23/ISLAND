@@ -1,5 +1,6 @@
 package com.example.dynamicisland.ui.settings
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,12 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.LinearScale
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeveloperMode
@@ -34,6 +39,7 @@ import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,8 +71,10 @@ import com.example.dynamicisland.ui.components.NeumorphicPillButton
 import com.example.dynamicisland.ui.components.NeumorphicScoreRing
 import com.example.dynamicisland.ui.components.PermissionRowCard
 import com.example.dynamicisland.ui.components.SectionHeader
+import com.example.dynamicisland.ui.components.SliderSettingRow
 import com.example.dynamicisland.ui.components.StatusBadgePill
 import com.example.dynamicisland.ui.components.ToggleSettingRow
+import com.example.dynamicisland.ui.components.roundToIntStep
 import com.example.dynamicisland.utils.AdbCommandHelper
 import com.example.ui.theme.neu
 
@@ -194,6 +202,115 @@ fun SettingsScreen(
                     icon = Icons.Rounded.SettingsApplications,
                     onClick = onOpenAppInfo,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // Default Auto-Timer Out Pill Card
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = stringResource(R.string.auto_timer_out_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = stringResource(R.string.auto_timer_out_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+                SliderSettingRow(
+                    label = stringResource(R.string.compact_auto_hide_label),
+                    value = prefs.autoHideDurationSec.toFloat(),
+                    valueRange = 3f..15f,
+                    steps = 11,
+                    valueFormatter = { "${it.roundToIntStep()} sec" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(autoHideDurationSec = v.roundToIntStep().coerceIn(3, 15)) } },
+                    testTag = "settings_slider_auto_hide"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(3, 5, 8, 12, 15).forEach { sec ->
+                        NeumorphicPillButton(
+                            text = "${sec}s",
+                            emphasized = prefs.autoHideDurationSec == sec,
+                            onClick = { onUpdatePrefs { it.copy(autoHideDurationSec = sec) } },
+                            modifier = Modifier.testTag("settings_compact_timeout_chip_${sec}s")
+                        )
+                    }
+                }
+                SliderSettingRow(
+                    label = stringResource(R.string.expanded_timeout_label),
+                    value = prefs.expandedAutoCollapseSec.toFloat(),
+                    valueRange = 0f..20f,
+                    steps = 19,
+                    valueFormatter = {
+                        val s = it.roundToIntStep()
+                        if (s == 0) "Off" else "$s sec"
+                    },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(expandedAutoCollapseSec = v.roundToIntStep().coerceIn(0, 20)) } },
+                    testTag = "settings_slider_expanded_timeout"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0, 3, 5, 8, 12, 15, 20).forEach { sec ->
+                        NeumorphicPillButton(
+                            text = if (sec == 0) "Off" else "${sec}s",
+                            emphasized = prefs.expandedAutoCollapseSec == sec,
+                            onClick = { onUpdatePrefs { it.copy(expandedAutoCollapseSec = sec) } },
+                            modifier = Modifier.testTag("settings_expanded_timeout_chip_${sec}s")
+                        )
+                    }
+                }
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_timeout_bar_label),
+                    subtitle = stringResource(R.string.show_timeout_bar_desc),
+                    icon = Icons.Rounded.LinearScale,
+                    checked = prefs.showAutoTimeoutBar,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showAutoTimeoutBar = v) } },
+                    testTag = "settings_toggle_timeout_bar"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.auto_expand_alert_label),
+                    subtitle = stringResource(R.string.auto_expand_alert_desc),
+                    icon = Icons.Rounded.OpenInFull,
+                    checked = prefs.autoExpandOnAlert,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(autoExpandOnAlert = v) } },
+                    testTag = "settings_toggle_auto_expand_alert"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.hide_when_idle_label),
+                    subtitle = stringResource(R.string.hide_when_idle_desc),
+                    icon = Icons.Rounded.VisibilityOff,
+                    checked = prefs.hideWhenIdle,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(hideWhenIdle = v) } },
+                    testTag = "settings_toggle_hide_when_idle"
+                )
+                NeumorphicPillButton(
+                    text = stringResource(R.string.reset_timeout_defaults_btn),
+                    icon = Icons.Rounded.Schedule,
+                    onClick = {
+                        onUpdatePrefs {
+                            it.copy(
+                                autoHideDurationSec = 5,
+                                expandedAutoCollapseSec = 5,
+                                showAutoTimeoutBar = true,
+                                autoExpandOnAlert = false
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_reset_timeout_defaults_btn")
                 )
             }
         }

@@ -45,7 +45,7 @@ class IslandActivityManager(
             val resolvedSelected = when {
                 selectImmediately -> activity.id
                 currentSelected != null && sorted.any { it.id == currentSelected } &&
-                    prev.displayState == IslandDisplayState.EXPANDED -> currentSelected
+                    (prev.displayState == IslandDisplayState.EXPANDED || existing != null) -> currentSelected
                 else -> sorted.firstOrNull()?.id
             }
 

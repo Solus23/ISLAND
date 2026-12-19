@@ -198,6 +198,7 @@ class MediaIntegration(
         val isPlaying = stateCode == PlaybackState.STATE_PLAYING
         val pkg = controller.packageName
         val appName = resolveAppLabel(pkg)
+        val appIcon = IslandNotificationListenerService.resolveAppIcon(context, pkg)
         val position = computeCurrentPosition(playbackState, duration)
         val audioOutput = resolveAudioOutputLabel()
         val favoriteAction = playbackState?.customActions?.firstOrNull { ca ->
@@ -223,6 +224,7 @@ class MediaIntegration(
                 durationMs = duration,
                 positionMs = position,
                 artwork = artwork,
+                appIcon = appIcon,
                 accentColorArgb = accentArgb,
                 audioOutputLabel = audioOutput,
                 customActionLabel = favoriteAction?.name?.toString(),

@@ -3,13 +3,26 @@ package com.example.dynamicisland.ui.island
 import android.app.PendingIntent
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,13 +34,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -37,13 +58,18 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -113,10 +139,19 @@ interface IslandInteractionCallbacks {
     fun onPerformSystemAction(action: String) {}
     fun onCloseContextMenu()
     fun onCopyText(label: String, text: String) {}
+    fun onCallAnswer(call: IslandActivity.CallStatus) {}
+    fun onCallEndOrDecline(call: IslandActivity.CallStatus) {}
+    fun onCallToggleSpeaker() {}
+    fun onCallToggleMute() {}
+    fun onMuteApp(packageName: String) {}
+    fun onVolumeStep(delta: Int) {}
+    fun onVolumeToggleMute() {}
     fun onSmartDropAction(action: SmartActionOption, activity: IslandActivity.SmartDropActivity) {}
     fun onReopenPinnedDrop(item: PinnedDropItem) {}
     fun onRemovePinnedDrop(id: String) {}
 }
+
+val FIXED_EXPANDED_HEIGHT_DP = 192.dp
 
 @Composable
 fun ExpandedIslandContent(
@@ -129,169 +164,262 @@ fun ExpandedIslandContent(
     callbacks: IslandInteractionCallbacks,
     redactSensitiveContent: Boolean = false,
     accessibilityActionsAvailable: Boolean = false,
+    onSwitchDirection: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 24f).dp
-    val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 24f) - 2f).coerceAtLeast(10f).dp
+    val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 20f).dp
+    val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 16f) - 4f).coerceIn(4f, 8f).dp
+    val currentIndex = allActivities.indexOfFirst { it.id == primaryActivity.id }.coerceAtLeast(0)
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .height(FIXED_EXPANDED_HEIGHT_DP)
             .padding(horizontal = horizontalPad, vertical = verticalPad)
             .testTag("expanded_island_panel"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
-        if (allActivities.size > 1) {
-            MultiActivitySwitcherRow(
-                activities = allActivities,
-                selectedId = primaryActivity.id,
-                tokens = tokens,
-                onSelect = callbacks::onSelectActivity
-            )
-        }
+        StackedActivityHeaderBar(
+            primaryActivity = primaryActivity,
+            activities = allActivities,
+            currentIndex = currentIndex,
+            tokens = tokens,
+            onSelectDirection = { direction ->
+                if (allActivities.size > 1) {
+                    val nextIndex = ((currentIndex + direction) % allActivities.size + allActivities.size) % allActivities.size
+                    onSwitchDirection(direction)
+                    callbacks.onSelectActivity(allActivities[nextIndex].id)
+                }
+            },
+            onDismissCurrent = { callbacks.onDismiss(primaryActivity) }
+        )
 
-        if (showContextMenu) {
-            IslandContextMenu(
-                primaryActivity = primaryActivity,
-                hasMultiple = allActivities.size > 1,
-                accessibilityActionsAvailable = accessibilityActionsAvailable,
-                prefs = prefs,
-                tokens = tokens,
-                callbacks = callbacks
-            )
-        } else {
-            when (primaryActivity) {
-                is IslandActivity.SmartDropActivity -> ExpandedSmartDropCard(
-                    drop = primaryActivity,
-                    pinnedDrops = pinnedDrops,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
-                is IslandActivity.LiveProgressActivity -> ExpandedLiveProgressCard(
-                    live = primaryActivity,
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.Center
+        ) {
+            if (showContextMenu) {
+                IslandContextMenu(
+                    primaryActivity = primaryActivity,
+                    hasMultiple = allActivities.size > 1,
+                    accessibilityActionsAvailable = accessibilityActionsAvailable,
                     prefs = prefs,
                     tokens = tokens,
                     callbacks = callbacks
                 )
-                is IslandActivity.MediaPlayback -> ExpandedMediaCard(
-                    media = primaryActivity,
-                    prefs = prefs,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
-                is IslandActivity.NotificationAlert -> {
-                    val samePkg = allActivities
-                        .filterIsInstance<IslandActivity.NotificationAlert>()
-                        .filter { it.packageName == primaryActivity.packageName }
-                    val groupIdx = samePkg.indexOfFirst { it.id == primaryActivity.id }.coerceAtLeast(0)
-                    ExpandedNotificationCard(
-                        alert = primaryActivity,
-                        groupCount = samePkg.size,
-                        groupIndex = groupIdx,
+            } else {
+                when (primaryActivity) {
+                    is IslandActivity.SmartDropActivity -> ExpandedSmartDropCard(
+                        drop = primaryActivity,
+                        pinnedDrops = pinnedDrops,
                         tokens = tokens,
-                        redactSensitiveContent = redactSensitiveContent,
-                        showPreview = prefs.showNotificationPreview,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.LiveProgressActivity -> ExpandedLiveProgressCard(
+                        live = primaryActivity,
+                        prefs = prefs,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.MediaPlayback -> ExpandedMediaCard(
+                        media = primaryActivity,
+                        prefs = prefs,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.NotificationAlert -> {
+                        val samePkg = allActivities
+                            .filterIsInstance<IslandActivity.NotificationAlert>()
+                            .filter { it.packageName == primaryActivity.packageName }
+                        val groupIdx = samePkg.indexOfFirst { it.id == primaryActivity.id }.coerceAtLeast(0)
+                        ExpandedNotificationCard(
+                            alert = primaryActivity,
+                            groupCount = samePkg.size,
+                            groupIndex = groupIdx,
+                            tokens = tokens,
+                            redactSensitiveContent = redactSensitiveContent,
+                            showPreview = prefs.showNotificationPreview,
+                            callbacks = callbacks
+                        )
+                    }
+                    is IslandActivity.TimerActivity -> ExpandedTimerCard(
+                        timer = primaryActivity,
+                        prefs = prefs,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.StopwatchActivity -> ExpandedStopwatchCard(
+                        stopwatch = primaryActivity,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.CallStatus -> ExpandedCallCard(
+                        call = primaryActivity,
+                        prefs = prefs,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.BatteryStatus -> ExpandedBatteryCard(
+                        battery = primaryActivity,
+                        prefs = prefs,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.BluetoothDeviceActivity -> ExpandedBluetoothCard(
+                        device = primaryActivity,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.VolumeStatus -> ExpandedVolumeCard(
+                        volume = primaryActivity,
+                        prefs = prefs,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.RingerStatus -> ExpandedRingerCard(
+                        ringer = primaryActivity,
+                        tokens = tokens
+                    )
+                    is IslandActivity.FlashlightStatus -> ExpandedFlashlightCard(
+                        flashlight = primaryActivity,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
+                    is IslandActivity.DeviceStatusActivity -> ExpandedDeviceStatusCard(
+                        status = primaryActivity,
+                        tokens = tokens,
                         callbacks = callbacks
                     )
                 }
-                is IslandActivity.TimerActivity -> ExpandedTimerCard(
-                    timer = primaryActivity,
-                    prefs = prefs,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
-                is IslandActivity.StopwatchActivity -> ExpandedStopwatchCard(
-                    stopwatch = primaryActivity,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
-                is IslandActivity.CallStatus -> ExpandedCallCard(
-                    call = primaryActivity,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
-                is IslandActivity.BatteryStatus -> ExpandedBatteryCard(
-                    battery = primaryActivity,
-                    prefs = prefs,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
-                is IslandActivity.BluetoothDeviceActivity -> ExpandedBluetoothCard(
-                    device = primaryActivity,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
-                is IslandActivity.VolumeStatus -> ExpandedVolumeCard(
-                    volume = primaryActivity,
-                    prefs = prefs,
-                    tokens = tokens
-                )
-                is IslandActivity.RingerStatus -> ExpandedRingerCard(
-                    ringer = primaryActivity,
-                    tokens = tokens
-                )
-                is IslandActivity.FlashlightStatus -> ExpandedFlashlightCard(
-                    flashlight = primaryActivity,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
-                is IslandActivity.DeviceStatusActivity -> ExpandedDeviceStatusCard(
-                    status = primaryActivity,
-                    tokens = tokens,
-                    callbacks = callbacks
-                )
             }
         }
     }
 }
 
 @Composable
-private fun MultiActivitySwitcherRow(
+private fun StackedActivityHeaderBar(
+    primaryActivity: IslandActivity,
     activities: List<IslandActivity>,
-    selectedId: String,
+    currentIndex: Int,
     tokens: LiquidGlassTokens,
-    onSelect: (String) -> Unit
+    onSelectDirection: (Int) -> Unit,
+    onDismissCurrent: () -> Unit
 ) {
+    val label = primaryActivity.type.name.replace('_', ' ').lowercase()
+        .replaceFirstChar { it.uppercase() }
+    val hasMultiple = activities.size > 1
+    val accent = tokens.accentColor
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .height(44.dp)
             .testTag("multi_activity_switcher"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        activities.take(5).forEach { item ->
-            val selected = item.id == selectedId
-            val tint = LiquidGlassEngine.activityTint(item.type)
-            val label = item.type.name.replace('_', ' ').lowercase()
-                .replaceFirstChar { it.uppercase() }
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (selected) tint.copy(alpha = 0.28f)
-                        else tokens.chipContainerColor
-                    )
-                    .clickable { onSelect(item.id) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+        if (hasMultiple) {
+            IconButton(
+                onClick = { onSelectDirection(-1) },
+                modifier = Modifier.testTag("activity_prev_btn")
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = "Previous active activity",
+                    tint = tokens.secondaryTextColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = if (hasMultiple) 2.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (hasMultiple) Arrangement.Center else Arrangement.Start
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(tokens.insetColor)
+                    .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(50))
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Icon(
+                    imageVector = iconForActivity(primaryActivity),
+                    contentDescription = label,
+                    tint = accent,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = if (hasMultiple) "$label • ${currentIndex + 1}/${activities.size}" else label,
+                    color = tokens.primaryTextColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (hasMultiple) {
+                Spacer(Modifier.width(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    val maxDots = activities.size.coerceAtMost(6)
+                    val dotOffset = if (activities.size > 6 && currentIndex >= 5) {
+                        (currentIndex - 5).coerceAtMost(activities.size - 6)
+                    } else 0
+                    for (i in 0 until maxDots) {
+                        val realIndex = dotOffset + i
+                        val selected = realIndex == currentIndex
+                        val dotTint = if (selected) {
+                            LiquidGlassEngine.activityTint(activities[realIndex].type)
+                        } else {
+                            tokens.secondaryTextColor.copy(alpha = 0.35f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(if (selected) 12.dp else 5.dp)
+                                .height(5.dp)
+                                .clip(CircleShape)
+                                .background(dotTint)
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (hasMultiple) {
+                IconButton(
+                    onClick = { onSelectDirection(1) },
+                    modifier = Modifier.testTag("activity_next_btn")
                 ) {
                     Icon(
-                        imageVector = iconForActivity(item),
-                        contentDescription = label,
-                        tint = if (selected) tint else tokens.secondaryTextColor,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        text = label,
-                        color = if (selected) tokens.primaryTextColor else tokens.secondaryTextColor,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Next active activity",
+                        tint = tokens.secondaryTextColor,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+            IconButton(
+                onClick = onDismissCurrent,
+                modifier = Modifier.testTag("activity_remove_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Remove activity from pill",
+                    tint = tokens.secondaryTextColor,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
@@ -305,11 +433,11 @@ private fun ExpandedMediaCard(
     callbacks: IslandInteractionCallbacks
 ) {
     val accentColor = tokens.accentColor
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (prefs.showExpandedArtwork) {
                 AnimatedContent(
@@ -324,14 +452,14 @@ private fun ExpandedMediaCard(
                             contentDescription = media.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(accentColor.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -339,7 +467,7 @@ private fun ExpandedMediaCard(
                                 imageVector = iconForActivity(media),
                                 contentDescription = media.appName,
                                 tint = accentColor,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -350,28 +478,23 @@ private fun ExpandedMediaCard(
                 Text(
                     text = media.title,
                     color = tokens.primaryTextColor,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (media.artist.isNotBlank()) {
-                    Text(
-                        text = media.artist,
-                        color = tokens.secondaryTextColor,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val subtitle = if (media.artist.isNotBlank()) "${media.artist} • ${media.appName}" else media.appName
                     Text(
-                        text = media.appName,
-                        color = accentColor,
-                        style = MaterialTheme.typography.labelSmall
+                        text = subtitle,
+                        color = tokens.secondaryTextColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (prefs.showAudioOutputChip && !media.audioOutputLabel.isNullOrBlank()) {
                         Row(
@@ -381,14 +504,14 @@ private fun ExpandedMediaCard(
                                 .clip(RoundedCornerShape(50))
                                 .background(tokens.insetColor)
                                 .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(50))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
                                 .testTag("media_output_chip")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Headphones,
                                 contentDescription = "Audio output",
                                 tint = tokens.secondaryTextColor,
-                                modifier = Modifier.size(11.dp)
+                                modifier = Modifier.size(10.dp)
                             )
                             Text(
                                 text = media.audioOutputLabel,
@@ -410,7 +533,7 @@ private fun ExpandedMediaCard(
                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = "Open media app",
                     tint = tokens.secondaryTextColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -419,16 +542,16 @@ private fun ExpandedMediaCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(tokens.insetColor)
-                    .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
                     .testTag("media_lyrics_line")
             ) {
                 Text(
                     text = media.lyricsLine,
                     color = tokens.secondaryTextColor,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -442,7 +565,17 @@ private fun ExpandedMediaCard(
             val displayedFraction = if (isScrubbing) scrubFraction else liveFraction
             val displayedPosMs = (displayedFraction * media.durationMs).toLong()
 
-            Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = TimeFormatter.formatDurationMs(displayedPosMs),
+                    color = tokens.secondaryTextColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
                 Slider(
                     value = displayedFraction,
                     onValueChange = {
@@ -459,24 +592,15 @@ private fun ExpandedMediaCard(
                         inactiveTrackColor = tokens.insetColor
                     ),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .testTag("media_scrubber_slider")
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = TimeFormatter.formatDurationMs(displayedPosMs),
-                        color = tokens.secondaryTextColor,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    Text(
-                        text = "-${TimeFormatter.formatDurationMs((media.durationMs - displayedPosMs).coerceAtLeast(0L))}",
-                        color = tokens.secondaryTextColor,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
+                Text(
+                    text = "-${TimeFormatter.formatDurationMs((media.durationMs - displayedPosMs).coerceAtLeast(0L))}",
+                    color = tokens.secondaryTextColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
             }
         }
 
@@ -495,7 +619,7 @@ private fun ExpandedMediaCard(
                         imageVector = Icons.Rounded.FavoriteBorder,
                         contentDescription = media.customActionLabel ?: "Favorite",
                         tint = accentColor,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -508,25 +632,53 @@ private fun ExpandedMediaCard(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Previous track",
                     tint = tokens.primaryTextColor,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
 
+            val playInteraction = remember { MutableInteractionSource() }
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val playScale by animateFloatAsState(
+                targetValue = if (playPressed && !prefs.reducedMotion) 0.90f else 1f,
+                animationSpec = AnimationEngine.iosPressScaleSpec(prefs.reducedMotion),
+                label = "media_play_press_scale"
+            )
             Box(
                 modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = playScale
+                        scaleY = playScale
+                    }
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.28f))
-                    .clickable(onClick = callbacks::onMediaTogglePlayPause)
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = null,
+                        onClick = callbacks::onMediaTogglePlayPause
+                    )
                     .testTag("media_play_pause_btn"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (media.isPlaying) "Pause" else "Play",
-                    tint = tokens.primaryTextColor,
-                    modifier = Modifier.size(28.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.28f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = media.isPlaying,
+                        transitionSpec = { AnimationEngine.iosIconSwapTransform(prefs.reducedMotion) },
+                        label = "media_play_pause_morph"
+                    ) { playing ->
+                        Icon(
+                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "Pause" else "Play",
+                            tint = tokens.primaryTextColor,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             }
 
             IconButton(
@@ -537,7 +689,7 @@ private fun ExpandedMediaCard(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Next track",
                     tint = tokens.primaryTextColor,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }
@@ -731,7 +883,7 @@ private fun ExpandedNotificationCard(
                         Text("Open", maxLines = 1)
                     }
 
-                    alert.actions.take(3).forEach { action ->
+                    alert.actions.take(4).forEach { action ->
                         val isMarkRead = action.isMarkAsRead
                         FilledTonalButton(
                             onClick = {
@@ -767,6 +919,23 @@ private fun ExpandedNotificationCard(
                             }
                             Text(action.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    }
+
+                    FilledTonalButton(
+                        onClick = { callbacks.onMuteApp(alert.packageName) },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = tokens.insetColor,
+                            contentColor = tokens.secondaryTextColor
+                        ),
+                        modifier = Modifier.testTag("notif_mute_app_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsOff,
+                            contentDescription = "Mute this app",
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Mute", maxLines = 1)
                     }
 
                     if (groupCount > 1) {
@@ -962,58 +1131,209 @@ private fun ExpandedStopwatchCard(
 @Composable
 private fun ExpandedCallCard(
     call: IslandActivity.CallStatus,
+    prefs: IslandPreferences,
     tokens: LiquidGlassTokens,
     callbacks: IslandInteractionCallbacks
 ) {
     val accentColor = tokens.accentColor
     val elapsed = (SystemClock.elapsedRealtime() - call.startedAtElapsedMs).coerceAtLeast(0L)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val pulseScale = if (!prefs.reducedMotion) {
+        val infinite = rememberInfiniteTransition(label = "call_pulse")
+        val p by infinite.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(tween(if (call.isOngoing) 1400 else 650, easing = LinearEasing), RepeatMode.Reverse),
+            label = "call_ring_pulse"
+        )
+        p
+    } else 1f
+
+    val answerGreen = Color(0xFF22C55E)
+    val declineRed = Color(0xFFEF4444)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("expanded_call_card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.24f)),
-                contentAlignment = Alignment.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .graphicsLayer {
+                            if (!call.isOngoing) {
+                                scaleX = pulseScale
+                                scaleY = pulseScale
+                            }
+                        }
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.24f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BitmapOrIconBadge(
+                        bitmap = call.appIcon,
+                        fallbackIcon = iconForActivity(call),
+                        tint = accentColor,
+                        contentDescription = call.callStateLabel,
+                        sizeDp = 28
+                    )
+                }
+                Column {
+                    Text(
+                        text = call.callerName,
+                        color = tokens.primaryTextColor,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (call.isOngoing) {
+                            "${call.callStateLabel} • ${TimeFormatter.formatDurationMs(elapsed)}"
+                        } else {
+                            call.callStateLabel
+                        },
+                        color = accentColor,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = { callbacks.onOpenSource(call) },
+                modifier = Modifier.testTag("call_open_app_btn")
             ) {
                 Icon(
-                    imageVector = iconForActivity(call),
-                    contentDescription = call.callStateLabel,
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Column {
-                Text(
-                    text = call.callerName,
-                    color = tokens.primaryTextColor,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = if (call.isOngoing) {
-                        "${call.callStateLabel} • ${TimeFormatter.formatDurationMs(elapsed)}"
-                    } else {
-                        call.callStateLabel
-                    },
-                    color = accentColor,
-                    style = MaterialTheme.typography.labelLarge
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "Open call app",
+                    tint = tokens.secondaryTextColor
                 )
             }
         }
 
-        IconButton(onClick = { callbacks.onOpenSource(call) }) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                contentDescription = "Open call app",
-                tint = tokens.secondaryTextColor
-            )
+        // Real call controls row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!call.isOngoing) {
+                // Incoming call: Pick up & Decline buttons
+                FilledTonalButton(
+                    onClick = { callbacks.onCallAnswer(call) },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = answerGreen.copy(alpha = 0.28f),
+                        contentColor = answerGreen
+                    ),
+                    modifier = Modifier.testTag("call_answer_btn")
+                ) {
+                    Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Answer", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
+                FilledTonalButton(
+                    onClick = { callbacks.onCallEndOrDecline(call) },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = declineRed.copy(alpha = 0.28f),
+                        contentColor = declineRed
+                    ),
+                    modifier = Modifier.testTag("call_decline_btn")
+                ) {
+                    Icon(Icons.Rounded.CallEnd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Decline", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                // Ongoing call: Mute, Speaker, End Call
+                FilledTonalButton(
+                    onClick = callbacks::onCallToggleMute,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (call.isMuted) accentColor.copy(alpha = 0.28f) else tokens.chipContainerColor,
+                        contentColor = if (call.isMuted) accentColor else tokens.primaryTextColor
+                    ),
+                    modifier = Modifier.testTag("call_mute_btn")
+                ) {
+                    AnimatedContent(
+                        targetState = call.isMuted,
+                        transitionSpec = { AnimationEngine.iosIconSwapTransform(prefs.reducedMotion) },
+                        label = "call_mute_icon"
+                    ) { muted ->
+                        Icon(
+                            imageVector = if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (call.isMuted) "Muted" else "Mute", maxLines = 1)
+                }
+
+                FilledTonalButton(
+                    onClick = callbacks::onCallToggleSpeaker,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (call.isSpeakerOn) accentColor.copy(alpha = 0.28f) else tokens.chipContainerColor,
+                        contentColor = if (call.isSpeakerOn) accentColor else tokens.primaryTextColor
+                    ),
+                    modifier = Modifier.testTag("call_speaker_btn")
+                ) {
+                    AnimatedContent(
+                        targetState = call.isSpeakerOn,
+                        transitionSpec = { AnimationEngine.iosIconSwapTransform(prefs.reducedMotion) },
+                        label = "call_speaker_icon"
+                    ) { on ->
+                        Icon(
+                            imageVector = if (on) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(5.dp))
+                    Text("Speaker", maxLines = 1)
+                }
+
+                FilledTonalButton(
+                    onClick = { callbacks.onCallEndOrDecline(call) },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = declineRed.copy(alpha = 0.28f),
+                        contentColor = declineRed
+                    ),
+                    modifier = Modifier.testTag("call_end_btn")
+                ) {
+                    Icon(Icons.Rounded.CallEnd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("End", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            // Additional real notification actions exposed by the calling app (e.g., Message, Video, Hold)
+            call.actions.filter { a ->
+                val t = a.title.lowercase()
+                !t.contains("answer") && !t.contains("accept") && !t.contains("decline") &&
+                    !t.contains("reject") && !t.contains("hang") && !t.contains("end")
+            }.take(3).forEach { action ->
+                FilledTonalButton(
+                    onClick = { callbacks.onTriggerNotificationAction(action.pendingIntent) },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = tokens.chipContainerColor,
+                        contentColor = tokens.primaryTextColor
+                    ),
+                    modifier = Modifier.testTag("call_extra_action_btn")
+                ) {
+                    Text(action.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
@@ -1228,7 +1548,8 @@ private fun ExpandedBluetoothCard(
 private fun ExpandedVolumeCard(
     volume: IslandActivity.VolumeStatus,
     prefs: IslandPreferences,
-    tokens: LiquidGlassTokens
+    tokens: LiquidGlassTokens,
+    callbacks: IslandInteractionCallbacks
 ) {
     val accentColor = tokens.accentColor
     val progress by animateFloatAsState(
@@ -1275,6 +1596,49 @@ private fun ExpandedVolumeCard(
             color = accentColor,
             trackColor = tokens.insetColor
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = { callbacks.onVolumeStep(-1) },
+                modifier = Modifier.testTag("volume_down_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Remove,
+                    contentDescription = "Decrease volume",
+                    tint = tokens.primaryTextColor
+                )
+            }
+            FilledTonalButton(
+                onClick = callbacks::onVolumeToggleMute,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (volume.isMuted) accentColor.copy(alpha = 0.28f) else tokens.chipContainerColor,
+                    contentColor = if (volume.isMuted) accentColor else tokens.primaryTextColor
+                ),
+                modifier = Modifier.testTag("volume_mute_btn")
+            ) {
+                Icon(
+                    imageVector = if (volume.isMuted) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(if (volume.isMuted) "Unmute" else "Mute", maxLines = 1)
+            }
+            IconButton(
+                onClick = { callbacks.onVolumeStep(1) },
+                modifier = Modifier.testTag("volume_up_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Increase volume",
+                    tint = tokens.primaryTextColor
+                )
+            }
+        }
     }
 }
 
@@ -1287,14 +1651,16 @@ fun IdleQuickHubContent(
     onClose: () -> Unit
 ) {
     var showCalc by remember { mutableStateOf(false) }
-    val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 24f).dp
-    val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 24f) - 2f).coerceAtLeast(10f).dp
+    val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 20f).dp
+    val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 16f) - 2f).coerceIn(8f, 12f).dp
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .height(FIXED_EXPANDED_HEIGHT_DP)
             .padding(horizontal = horizontalPad, vertical = verticalPad)
+            .verticalScroll(rememberScrollState())
             .testTag("idle_quick_hub_panel"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
     ) {
         Text(
             text = "Quick Island Hub",

@@ -3,16 +3,26 @@ package com.example.dynamicisland.ui.island
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,8 +44,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.example.dynamicisland.domain.model.IdleTapAction
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandDisplayState
@@ -70,7 +83,11 @@ fun DynamicIslandView(
     accessibilityActionsAvailable: Boolean = false,
     onDoubleTapOpenSource: () -> Unit = {},
     onDragRepositionEnd: (deltaXDp: Float, deltaYDp: Float) -> Unit = { _, _ -> },
-    onIdleTapOpenApp: () -> Unit = {}
+    onIdleTapOpenApp: () -> Unit = {},
+    overrideContainerWidthDp: Dp? = null,
+    isVisualExpandAllowed: Boolean = true,
+    fillParentWidth: Boolean = true,
+    onCollapseSettled: () -> Unit = {}
 ) {
     if (uiState.displayState == IslandDisplayState.HIDDEN && !uiState.isDragTargetActive) return
 
@@ -86,7 +103,8 @@ fun DynamicIslandView(
             idleHubOpen = false
         }
     }
-    val isExpanded = isDragMode || idleHubOpen || (uiState.displayState == IslandDisplayState.EXPANDED && hasActiveActivity)
+    val rawExpanded = isDragMode || idleHubOpen || (uiState.displayState == IslandDisplayState.EXPANDED && hasActiveActivity)
+    val isExpanded = rawExpanded && isVisualExpandAllowed
 
     val effectiveState = if (isDragMode || idleHubOpen) IslandDisplayState.EXPANDED else uiState.displayState
     val tokens = LiquidGlassEngine.resolveTokens(
@@ -115,7 +133,9 @@ fun DynamicIslandView(
         expandedCornerRadius = expandedCornerDp,
         compactCornerRadius = (prefs.compactHeightDp / 2f).dp,
         reducedMotion = prefs.reducedMotion,
-        speedMultiplier = prefs.animationSpeed
+        speedMultiplier = prefs.animationSpeed,
+        dampingRatio = feel.damping,
+        baseStiffness = feel.stiffness
     )
     val shape = if (prefs.idleStyle == IslandIdleStyle.CAMERA_ATTACHED) {
         val earPx = with(density) { prefs.earCurveRadiusDp.dp.toPx() }
@@ -133,26 +153,60 @@ fun DynamicIslandView(
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isPressed by remember { mutableStateOf(false) }
     var lastSwitchDirection by remember { mutableIntStateOf(1) }
-    var pillWidthPx by remember { mutableIntStateOf(0) }
+    var stableCompactWidthPx by remember { mutableIntStateOf(0) }
     var petJumpTick by remember { mutableLongStateOf(0L) }
+
+    // Reset transient drag deltas when morphing between compact and expanded so taps never drift.
+    LaunchedEffect(isExpanded) {
+        dragOffsetX = 0f
+        dragOffsetY = 0f
+    }
+
+    val latestPrimary by rememberUpdatedState(primary)
+    val latestHasActive by rememberUpdatedState(hasActiveActivity)
+    val latestIsExpanded by rememberUpdatedState(isExpanded)
+    val latestPrefs by rememberUpdatedState(prefs)
+    val latestCallbacks by rememberUpdatedState(callbacks)
+    val latestOnTapToggleExpand by rememberUpdatedState(onTapToggleExpand)
+    val latestOnLongPressContextMenu by rememberUpdatedState(onLongPressContextMenu)
+    val latestOnSwipeSwitchActivity by rememberUpdatedState(onSwipeSwitchActivity)
+    val latestOnSwipeDismiss by rememberUpdatedState(onSwipeDismiss)
+    val latestOnDoubleTapOpenSource by rememberUpdatedState(onDoubleTapOpenSource)
+    val latestOnDragRepositionEnd by rememberUpdatedState(onDragRepositionEnd)
+    val latestOnIdleTapOpenApp by rememberUpdatedState(onIdleTapOpenApp)
+    val latestOnCollapseSettled by rememberUpdatedState(onCollapseSettled)
 
     // Discrete one-shot impulse animatables (never run continuously when idle).
     val notificationStretchX = remember { Animatable(1f) }
     val notificationFlash = remember { Animatable(0f) }
     val chargingPulse = remember { Animatable(1f) }
-    val anticipationScaleX = remember { Animatable(1f) }
+    val timeoutProgress = remember { Animatable(1f) }
     var previousPrimaryId by remember { mutableStateOf<String?>(null) }
-    var previousExpanded by remember { mutableStateOf(isExpanded) }
 
-    LaunchedEffect(isExpanded, prefs.expandedAutoCollapseSec, primary?.id) {
+    val canAutoCollapseNow = isExpanded &&
+        !isDragMode &&
+        prefs.expandedAutoCollapseSec > 0 &&
+        !uiState.showContextMenu &&
+        primary !is IslandActivity.CallStatus
+
+    LaunchedEffect(canAutoCollapseNow, prefs.expandedAutoCollapseSec, primary?.id, idleHubOpen) {
         val delaySec = prefs.expandedAutoCollapseSec
-        if (isExpanded && !isDragMode && delaySec > 0) {
-            delay(delaySec * 1000L)
+        if (canAutoCollapseNow && delaySec > 0) {
+            timeoutProgress.snapTo(1f)
+            timeoutProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = delaySec * 1000,
+                    easing = LinearEasing
+                )
+            )
             if (idleHubOpen) {
                 idleHubOpen = false
             } else {
-                callbacks.onCollapse()
+                latestCallbacks.onCollapse()
             }
+        } else {
+            timeoutProgress.snapTo(1f)
         }
     }
 
@@ -182,41 +236,31 @@ fun DynamicIslandView(
         previousPrimaryId = currentId
     }
 
-    LaunchedEffect(isExpanded) {
-        if (isExpanded && !previousExpanded && !prefs.reducedMotion) {
-            // Brief horizontal anticipation impulse before main container stretches.
-            anticipationScaleX.snapTo(0.965f)
-            anticipationScaleX.animateTo(
-                targetValue = 1f,
-                animationSpec = AnimationEngine.iosSpring(
-                    reducedMotion = false,
-                    speedMultiplier = prefs.animationSpeed,
-                    dampingRatio = feel.damping,
-                    baseStiffness = feel.stiffness + 70f
-                )
-            )
-        }
-        previousExpanded = isExpanded
-    }
-
     val idleInteractive = prefs.idleTapAction != IdleTapAction.NONE
     val pressScale by animateFloatAsState(
         targetValue = when {
-            uiState.isDragHovered -> 1.03f
-            isPressed && (hasActiveActivity || idleInteractive) && !prefs.reducedMotion -> 0.97f
+            uiState.isDragHovered -> 1.02f
+            isPressed && (hasActiveActivity || idleInteractive) && !prefs.reducedMotion -> 0.985f
             else -> 1f
         },
         animationSpec = AnimationEngine.iosSpring(
             reducedMotion = prefs.reducedMotion,
             speedMultiplier = prefs.animationSpeed,
-            dampingRatio = feel.damping,
-            baseStiffness = feel.stiffness + 90f
+            dampingRatio = 1.0f,
+            baseStiffness = 520f
         ),
         label = "pill_press_scale"
     )
 
     val swipeThresholdPx = with(density) { (58f / prefs.gestureSensitivity.coerceIn(0.5f, 2.0f)).dp.toPx() }
     val showDetachedBubble = !isExpanded && prefs.enableSplitBubble && secondary != null
+    val showLiveAppMiniPill = !isExpanded && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill && primary != null
+    val customBorderColor = remember(prefs.customBorderColorHex) {
+        prefs.customBorderColorHex?.let(LiquidGlassEngine::parseHexColor)
+    }
+    val customBorderSecondary = remember(prefs.customBorderSecondaryHex) {
+        prefs.customBorderSecondaryHex?.let(LiquidGlassEngine::parseHexColor)
+    }
     val bubbleSizeDp = prefs.compactHeightDp.coerceIn(32f, 44f).dp
     val bubbleGapPx = with(density) { 8.dp.roundToPx() }
     val bubbleWidthPx = with(density) { bubbleSizeDp.roundToPx() }
@@ -238,144 +282,216 @@ fun DynamicIslandView(
         PillAlignment.CENTER -> Alignment.CenterHorizontally
         PillAlignment.END -> Alignment.End
     }
-    val expandedTopOffsetPx = with(density) {
-        (if (isExpanded) prefs.expandedTopOffsetDp.coerceIn(0f, 36f) else 0f).dp.roundToPx()
+    val animatedExpandedTopOffset by animateDpAsState(
+        targetValue = if (isExpanded) prefs.expandedTopOffsetDp.coerceIn(0f, 36f).dp else 0.dp,
+        animationSpec = AnimationEngine.dpMorphSpec(
+            reducedMotion = prefs.reducedMotion,
+            speedMultiplier = prefs.animationSpeed,
+            dampingRatio = feel.damping,
+            baseStiffness = feel.stiffness,
+            isExpanding = isExpanded
+        ),
+        label = "expanded_top_offset"
+    )
+    val expandedTopOffsetPx = with(density) { animatedExpandedTopOffset.roundToPx() }
+    val visualDragSlopPx = with(density) { 14.dp.toPx() }
+    val targetVisualDragX = when {
+        prefs.dragRepositionEnabled && !isExpanded -> dragOffsetX
+        hasActiveActivity && abs(dragOffsetX) > visualDragSlopPx -> {
+            ((abs(dragOffsetX) - visualDragSlopPx) * 0.22f) * if (dragOffsetX < 0f) -1f else 1f
+        }
+        else -> 0f
+    }
+    val targetVisualDragY = when {
+        prefs.dragRepositionEnabled && !isExpanded -> dragOffsetY
+        hasActiveActivity && abs(dragOffsetY) > visualDragSlopPx -> {
+            val signed = (abs(dragOffsetY) - visualDragSlopPx) * 0.25f * if (dragOffsetY < 0f) -1f else 1f
+            signed.coerceIn(-16f, 6f)
+        }
+        else -> 0f
+    }
+    val smoothDragX by animateFloatAsState(
+        targetValue = targetVisualDragX,
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 620f),
+        label = "smooth_drag_x"
+    )
+    val smoothDragY by animateFloatAsState(
+        targetValue = targetVisualDragY,
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 620f),
+        label = "smooth_drag_y"
+    )
+    val originX = when (prefs.pillAlignment) {
+        PillAlignment.START -> 0f
+        PillAlignment.CENTER -> 0.5f
+        PillAlignment.END -> 1f
+    }
+    val fallbackCompactWidthPx = with(density) { prefs.compactWidthDp.coerceIn(104f, 220f).dp.roundToPx() }
+    val anchorCompactWidthPx = if (stableCompactWidthPx > 0) stableCompactWidthPx else fallbackCompactWidthPx
+
+    val modeState = Triple(
+        isExpanded,
+        when {
+            isDragMode -> "drag_target"
+            idleHubOpen -> "idle_hub"
+            else -> primary?.id
+        },
+        uiState.showContextMenu
+    )
+    val modeTransition = updateTransition(targetState = modeState, label = "island_mode_transition")
+    var wasPreviouslyExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        modeTransition.isRunning,
+        modeTransition.currentState.first,
+        modeTransition.targetState.first,
+        rawExpanded
+    ) {
+        if (modeTransition.targetState.first || rawExpanded) {
+            wasPreviouslyExpanded = true
+        } else if (wasPreviouslyExpanded && !modeTransition.isRunning && !modeTransition.currentState.first) {
+            wasPreviouslyExpanded = false
+            latestOnCollapseSettled()
+        }
+    }
+
+    val horizontalAlign = when (prefs.pillAlignment) {
+        PillAlignment.START -> Alignment.Start
+        PillAlignment.CENTER -> Alignment.CenterHorizontally
+        PillAlignment.END -> Alignment.End
+    }
+    val containerWidthModifier = if (fillParentWidth) {
+        Modifier.fillMaxWidth()
+    } else {
+        Modifier.wrapContentWidth(align = horizontalAlign)
     }
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.then(containerWidthModifier),
         contentAlignment = boxHorizontalAlignment
     ) {
-        val maxExpandedWidth = (maxWidth - 16.dp).coerceIn(120.dp, 420.dp)
+        val effectiveMaxWidth = overrideContainerWidthDp ?: maxWidth
+        val maxExpandedWidth = (effectiveMaxWidth - 16.dp).coerceIn(120.dp, 420.dp)
         val minExpandedWidth = 220.dp.coerceAtMost(maxExpandedWidth)
         val widthFraction = (prefs.expandedWidthPercent.coerceIn(70f, 98f) / 100f)
-        val expandedWidth = (maxWidth * widthFraction).coerceIn(minExpandedWidth, maxExpandedWidth)
+        val expandedWidth = (effectiveMaxWidth * widthFraction).coerceIn(minExpandedWidth, maxExpandedWidth)
         val maxCompactWidth = if (showDetachedBubble) {
-            (maxWidth - 108.dp).coerceAtMost(240.dp)
+            (effectiveMaxWidth - 108.dp).coerceAtMost(240.dp)
         } else {
-            (maxWidth - 36.dp).coerceAtMost(290.dp)
+            (effectiveMaxWidth - 36.dp).coerceAtMost(290.dp)
         }.coerceAtLeast(120.dp)
         val minCompactWidth = prefs.compactWidthDp.coerceIn(104f, 220f).dp.coerceAtMost(maxCompactWidth)
 
         Column(
             horizontalAlignment = columnHorizontalAlignment,
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = containerWidthModifier
                 .offset {
                     IntOffset(
-                        x = if (prefs.dragRepositionEnabled && !isExpanded) {
-                            dragOffsetX.roundToInt()
-                        } else if (hasActiveActivity) {
-                            (dragOffsetX * 0.25f).roundToInt()
-                        } else 0,
-                        y = expandedTopOffsetPx + if (prefs.dragRepositionEnabled && !isExpanded) {
-                            dragOffsetY.roundToInt()
-                        } else if (hasActiveActivity) {
-                            (dragOffsetY.coerceAtMost(14f) * 0.35f).roundToInt()
-                        } else 0
+                        x = smoothDragX.roundToInt(),
+                        y = expandedTopOffsetPx + smoothDragY.roundToInt()
                     )
                 }
                 .graphicsLayer {
-                    transformOrigin = TransformOrigin(0.5f, 0f)
-                    scaleX = pressScale * anticipationScaleX.value * notificationStretchX.value * chargingPulse.value
+                    transformOrigin = TransformOrigin(originX, 0f)
+                    scaleX = pressScale * notificationStretchX.value * chargingPulse.value
                     scaleY = pressScale * chargingPulse.value
                 }
         ) {
             Box(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = containerWidthModifier,
                 contentAlignment = boxHorizontalAlignment
             ) {
                 Box(
                     modifier = Modifier
-                        .onSizeChanged { pillWidthPx = it.width }
-                        .pointerInput(
-                            hasActiveActivity,
-                            uiState.displayState,
-                            primary?.id,
-                            prefs.tapAction,
-                            prefs.idleTapAction,
-                            prefs.doubleTapOpensApp,
-                            prefs.longPressAction
-                        ) {
-                            if (!hasActiveActivity && prefs.idleTapAction == IdleTapAction.NONE) return@pointerInput
+                        .onSizeChanged { size ->
+                            if (!latestIsExpanded && size.width > 0) {
+                                stableCompactWidthPx = size.width
+                            }
+                        }
+                        .pointerInput(Unit) {
                             val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
                             detectTapGestures(
                                 onPress = {
+                                    val p = latestPrefs
+                                    if (!latestHasActive && p.idleTapAction == IdleTapAction.NONE) return@detectTapGestures
                                     isPressed = true
-                                    tryAwaitRelease()
-                                    isPressed = false
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        isPressed = false
+                                    }
                                 },
                                 onTap = {
-                                    if (!hasActiveActivity) {
+                                    val p = latestPrefs
+                                    val active = latestPrimary
+                                    if (active == null) {
+                                        if (p.idleTapAction == IdleTapAction.NONE) return@detectTapGestures
                                         performHaptic()
                                         petJumpTick = System.currentTimeMillis()
-                                        when (prefs.idleTapAction) {
-                                            IdleTapAction.OPEN_APP -> onIdleTapOpenApp()
+                                        when (p.idleTapAction) {
+                                            IdleTapAction.OPEN_APP -> latestOnIdleTapOpenApp()
                                             IdleTapAction.QUICK_HUB -> idleHubOpen = !idleHubOpen
                                             IdleTapAction.NONE -> Unit
                                         }
                                         return@detectTapGestures
                                     }
                                     val nowMs = android.os.SystemClock.uptimeMillis()
-                                    val isDoubleTap = prefs.doubleTapOpensApp &&
+                                    val isDoubleTap = p.doubleTapOpensApp &&
                                         lastTapTimeMs > 0L &&
                                         (nowMs - lastTapTimeMs) <= doubleTapTimeoutMs
                                     if (isDoubleTap) {
                                         lastTapTimeMs = 0L
                                         petJumpTick = System.currentTimeMillis()
                                         performHaptic()
-                                        onDoubleTapOpenSource()
+                                        latestOnDoubleTapOpenSource()
                                     } else {
                                         lastTapTimeMs = nowMs
                                         petJumpTick = System.currentTimeMillis()
-                                        val active = primary
                                         performHaptic()
-                                        when (prefs.tapAction) {
-                                            TapAction.EXPAND_COLLAPSE -> onTapToggleExpand()
-                                            TapAction.OPEN_APP -> callbacks.onOpenSource(active)
+                                        when (p.tapAction) {
+                                            TapAction.EXPAND_COLLAPSE -> latestOnTapToggleExpand()
+                                            TapAction.OPEN_APP -> latestCallbacks.onOpenSource(active)
                                             TapAction.TOGGLE_PLAYBACK -> {
                                                 if (active is IslandActivity.MediaPlayback) {
-                                                    callbacks.onMediaTogglePlayPause()
+                                                    latestCallbacks.onMediaTogglePlayPause()
                                                 } else {
-                                                    onTapToggleExpand()
+                                                    latestOnTapToggleExpand()
                                                 }
                                             }
                                         }
                                     }
                                 },
                                 onLongPress = {
+                                    val p = latestPrefs
+                                    if (!latestHasActive && p.idleTapAction == IdleTapAction.NONE) return@detectTapGestures
                                     performHaptic(HapticFeedbackType.LongPress)
-                                    when (prefs.longPressAction) {
-                                        LongPressAction.CONTEXT_MENU -> onLongPressContextMenu()
-                                        LongPressAction.DISMISS_CURRENT -> onSwipeDismiss()
+                                    when (p.longPressAction) {
+                                        LongPressAction.CONTEXT_MENU -> latestOnLongPressContextMenu()
+                                        LongPressAction.DISMISS_CURRENT -> latestOnSwipeDismiss()
                                         LongPressAction.SWITCH_ACTIVITY -> {
                                             lastSwitchDirection = 1
-                                            onSwipeSwitchActivity(1)
+                                            latestOnSwipeSwitchActivity(1)
                                         }
                                     }
                                 }
                             )
                         }
-                        .pointerInput(
-                            hasActiveActivity,
-                            isExpanded,
-                            primary?.id,
-                            prefs.swipeHorizontalEnabled,
-                            prefs.swipeUpToDismissEnabled,
-                            prefs.dragRepositionEnabled,
-                            prefs.gestureSensitivity
-                        ) {
-                            if (!hasActiveActivity && !prefs.dragRepositionEnabled) return@pointerInput
+                        .pointerInput(swipeThresholdPx) {
                             val velocityTracker = VelocityTracker()
                             detectDragGestures(
-                                onDragStart = { velocityTracker.resetTracking() },
+                                onDragStart = {
+                                    velocityTracker.resetTracking()
+                                    dragOffsetX = 0f
+                                    dragOffsetY = 0f
+                                },
                                 onDragEnd = {
+                                    val p = latestPrefs
+                                    val expandedNow = latestIsExpanded
+                                    val activeNow = latestHasActive
                                     val velocity = velocityTracker.calculateVelocity()
-                                    if (prefs.dragRepositionEnabled && !isExpanded) {
+                                    if (p.dragRepositionEnabled && !expandedNow) {
                                         val dxDp = with(density) { dragOffsetX.toDp().value }
                                         val dyDp = with(density) { dragOffsetY.toDp().value }
-                                        onDragRepositionEnd(dxDp, dyDp)
-                                    } else if (hasActiveActivity) {
+                                        latestOnDragRepositionEnd(dxDp, dyDp)
+                                    } else if (activeNow) {
                                         when (
                                             AnimationEngine.resolveGestureRelease(
                                                 dragX = dragOffsetX,
@@ -383,27 +499,27 @@ fun DynamicIslandView(
                                                 velocityX = velocity.x,
                                                 velocityY = velocity.y,
                                                 distanceThresholdPx = swipeThresholdPx,
-                                                allowHorizontal = prefs.swipeHorizontalEnabled,
-                                                allowSwipeUp = prefs.swipeUpToDismissEnabled
+                                                allowHorizontal = p.swipeHorizontalEnabled,
+                                                allowSwipeUp = p.swipeUpToDismissEnabled
                                             )
                                         ) {
                                             GestureReleaseAction.COLLAPSE_OR_DISMISS -> {
                                                 performHaptic(HapticFeedbackType.LongPress)
-                                                if (isExpanded) {
-                                                    callbacks.onCollapse()
+                                                if (expandedNow) {
+                                                    latestCallbacks.onCollapse()
                                                 } else {
-                                                    onSwipeDismiss()
+                                                    latestOnSwipeDismiss()
                                                 }
                                             }
                                             GestureReleaseAction.SWITCH_NEXT -> {
                                                 lastSwitchDirection = 1
                                                 performHaptic()
-                                                onSwipeSwitchActivity(1)
+                                                latestOnSwipeSwitchActivity(1)
                                             }
                                             GestureReleaseAction.SWITCH_PREV -> {
                                                 lastSwitchDirection = -1
                                                 performHaptic()
-                                                onSwipeSwitchActivity(-1)
+                                                latestOnSwipeSwitchActivity(-1)
                                             }
                                             GestureReleaseAction.NONE -> Unit
                                         }
@@ -416,6 +532,8 @@ fun DynamicIslandView(
                                     dragOffsetY = 0f
                                 },
                                 onDrag = { change, dragAmount ->
+                                    val p = latestPrefs
+                                    if (!latestHasActive && !p.dragRepositionEnabled) return@detectDragGestures
                                     change.consume()
                                     velocityTracker.addPosition(change.uptimeMillis, change.position)
                                     dragOffsetX += dragAmount.x
@@ -436,19 +554,14 @@ fun DynamicIslandView(
                         reducedMotion = prefs.reducedMotion,
                         fxMode = prefs.fxMode,
                         speedMultiplier = prefs.animationSpeed,
-                        rgbCircularBorderEnabled = prefs.rgbCircularBorderEnabled
+                        rgbCircularBorderEnabled = prefs.rgbCircularBorderEnabled,
+                        borderWidthPx = prefs.borderWidthPx,
+                        customBorderColor = customBorderColor,
+                        customBorderSecondaryColor = customBorderSecondary,
+                        borderGradientEnabled = prefs.borderGradientEnabled
                     ) {
-                        AnimatedContent(
-                            targetState = Triple(
-                                isExpanded,
-                                when {
-                                    isDragMode -> "drag_target"
-                                    idleHubOpen -> "idle_hub"
-                                    else -> primary?.id
-                                },
-                                uiState.showContextMenu
-                            ),
-                            contentAlignment = Alignment.TopCenter,
+                        modeTransition.AnimatedContent(
+                            contentAlignment = boxHorizontalAlignment,
                             transitionSpec = {
                                 val expandStateChanged = initialState.first != targetState.first
                                 if (expandStateChanged) {
@@ -466,12 +579,11 @@ fun DynamicIslandView(
                                         speedMultiplier = prefs.animationSpeed
                                     )
                                 }
-                            },
-                            label = "island_mode_transition"
+                            }
                         ) { (expanded, key, contextMenu) ->
                             when {
                                 key == "drag_target" -> {
-                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth)) {
+                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(FIXED_EXPANDED_HEIGHT_DP)) {
                                         DragDropTargetContent(
                                             isHovered = uiState.isDragHovered,
                                             tokens = tokens
@@ -479,7 +591,7 @@ fun DynamicIslandView(
                                     }
                                 }
                                 key == "idle_hub" -> {
-                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth)) {
+                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(FIXED_EXPANDED_HEIGHT_DP)) {
                                         IdleQuickHubContent(
                                             prefs = prefs,
                                             tokens = tokens,
@@ -493,7 +605,7 @@ fun DynamicIslandView(
                                     }
                                 }
                                 expanded && primary != null -> {
-                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth)) {
+                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(FIXED_EXPANDED_HEIGHT_DP)) {
                                         ExpandedIslandContent(
                                             primaryActivity = primary,
                                             allActivities = uiState.activities,
@@ -503,8 +615,35 @@ fun DynamicIslandView(
                                             tokens = tokens,
                                             callbacks = callbacks,
                                             redactSensitiveContent = redactSensitiveContent,
-                                            accessibilityActionsAvailable = accessibilityActionsAvailable
+                                            accessibilityActionsAvailable = accessibilityActionsAvailable,
+                                            onSwitchDirection = { dir ->
+                                                lastSwitchDirection = dir
+                                                performHaptic()
+                                            }
                                         )
+                                        if (canAutoCollapseNow && prefs.showAutoTimeoutBar) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 24.dp, vertical = 4.dp)
+                                                    .height(2.5.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(tokens.accentColor.copy(alpha = 0.16f))
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(2.5.dp)
+                                                        .graphicsLayer {
+                                                            transformOrigin = TransformOrigin(0f, 0.5f)
+                                                            scaleX = timeoutProgress.value.coerceIn(0f, 1f)
+                                                        }
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(tokens.accentColor.copy(alpha = 0.85f))
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 else -> {
@@ -534,7 +673,8 @@ fun DynamicIslandView(
                                             tokens = tokens,
                                             showInlineSecondaryBadge = !prefs.enableSplitBubble,
                                             redactSensitiveContent = redactSensitiveContent,
-                                            privacyDots = uiState.privacyDots
+                                            privacyDots = uiState.privacyDots,
+                                            activityCount = uiState.activities.size
                                         )
                                     }
                                 }
@@ -543,19 +683,63 @@ fun DynamicIslandView(
                     }
                 }
 
-                // Detached twin-pill circular secondary bubble positioned beside the centered pill
+                // Detached live activity small app icon mini pill (anchored to stable compact width so expand never flings it)
+                val miniPillOnLeft = showDetachedBubble
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
+                        .align(boxHorizontalAlignment)
                         .offset {
-                            IntOffset(
-                                x = (pillWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt(),
-                                y = 0
-                            )
+                            val xPx = when (prefs.pillAlignment) {
+                                PillAlignment.CENTER -> {
+                                    val sideOffset = (anchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
+                                    if (miniPillOnLeft) -sideOffset else sideOffset
+                                }
+                                PillAlignment.START -> {
+                                    val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
+                                    anchorCompactWidthPx + bubbleGapPx + extraBubble
+                                }
+                                PillAlignment.END -> {
+                                    val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
+                                    -(anchorCompactWidthPx + bubbleGapPx + extraBubble)
+                                }
+                            }
+                            IntOffset(x = xPx, y = 0)
                         }
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = showDetachedBubble && pillWidthPx > 0,
+                        visible = showLiveAppMiniPill && anchorCompactWidthPx > 0,
+                        enter = AnimationEngine.stackedPeekEnter(prefs.reducedMotion, prefs.animationSpeed),
+                        exit = AnimationEngine.stackedPeekExit(prefs.reducedMotion, prefs.animationSpeed)
+                    ) {
+                        primary?.let { act ->
+                            LiveAppIconMiniPill(
+                                activity = act,
+                                prefs = prefs,
+                                baseTokens = tokens,
+                                onClick = {
+                                    performHaptic()
+                                    onTapToggleExpand()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Detached twin-pill circular secondary bubble anchored to stable compact width
+                Box(
+                    modifier = Modifier
+                        .align(boxHorizontalAlignment)
+                        .offset {
+                            val xPx = when (prefs.pillAlignment) {
+                                PillAlignment.CENTER -> (anchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
+                                PillAlignment.START -> anchorCompactWidthPx + bubbleGapPx
+                                PillAlignment.END -> -(anchorCompactWidthPx + bubbleGapPx)
+                            }
+                            IntOffset(x = xPx, y = 0)
+                        }
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showDetachedBubble && anchorCompactWidthPx > 0,
                         enter = AnimationEngine.stackedPeekEnter(prefs.reducedMotion, prefs.animationSpeed),
                         exit = AnimationEngine.stackedPeekExit(prefs.reducedMotion, prefs.animationSpeed)
                     ) {

@@ -226,6 +226,10 @@ class AppContainer(val appContext: Context) {
             is IslandActivity.TimerActivity -> timerIntegration.resetTimer(activity.id)
             is IslandActivity.StopwatchActivity -> timerIntegration.resetStopwatch()
             is IslandActivity.FlashlightStatus -> ringerAndFlashlightIntegration.turnOffFlashlight()
+            is IslandActivity.BatteryStatus -> {
+                batteryIntegration.onUserDismissed()
+                activityManager.dismissCurrentActivity()
+            }
             else -> activityManager.dismissCurrentActivity()
         }
     }
@@ -272,6 +276,39 @@ class AppContainer(val appContext: Context) {
 
     fun copyText(label: String, text: String) {
         clipboardAndDropIntegration.copyToClipboard(label, text)
+    }
+
+    fun mutePackageNotifications(packageName: String) {
+        if (packageName.isBlank()) return
+        applicationScope.launch {
+            preferencesRepository.updatePreferences { prefs ->
+                val existing = prefs.perAppRules[packageName] ?: com.example.dynamicisland.domain.model.PerAppRule(packageName)
+                prefs.copy(
+                    perAppRules = prefs.perAppRules + (packageName to existing.copy(notificationsEnabled = false))
+                )
+            }
+        }
+        activityManager.uiState.value.activities
+            .filterIsInstance<IslandActivity.NotificationAlert>()
+            .filter { it.packageName == packageName }
+            .forEach { activityManager.removeActivity(it.id) }
+    }
+
+    fun adjustVolumeStep(delta: Int) {
+        val am = appContext.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        val dir = if (delta >= 0) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER
+        runCatching { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir, 0) }
+    }
+
+    fun toggleVolumeMute() {
+        val am = appContext.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        runCatching {
+            am.adjustStreamVolume(
+                android.media.AudioManager.STREAM_MUSIC,
+                android.media.AudioManager.ADJUST_TOGGLE_MUTE,
+                0
+            )
+        }
     }
 
     private fun launchSelf() {

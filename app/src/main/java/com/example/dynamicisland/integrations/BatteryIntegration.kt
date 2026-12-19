@@ -33,6 +33,7 @@ class BatteryIntegration(
     private var lastChargingState: Boolean? = null
     private var lastLowNotified: Boolean = false
     private var lastFullNotified: Boolean = false
+    private var dismissedWhileCharging: Boolean = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -82,6 +83,12 @@ class BatteryIntegration(
         }
     }
 
+    fun onUserDismissed() {
+        if (lastChargingState == true) {
+            dismissedWhileCharging = true
+        }
+    }
+
     internal fun evaluateBatteryUpdate(
         percentage: Int,
         isCharging: Boolean,
@@ -100,9 +107,12 @@ class BatteryIntegration(
         val resolvedTelemetry = if (enableTelemetry) telemetry else BatteryTelemetry()
         val chargingTransition = lastChargingState != null && lastChargingState != isCharging
         lastChargingState = isCharging
+        if (chargingTransition || !isCharging) {
+            dismissedWhileCharging = false
+        }
 
         val batterySaver = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
-        if (isCharging && enableCharging && (chargingTransition || !isFull)) {
+        if (isCharging && enableCharging && !dismissedWhileCharging && (chargingTransition || !isFull)) {
             lastLowNotified = false
             val priority = if (chargingTransition) ActivityPriority.HIGH else ActivityPriority.LOW
             activityManager.upsertActivity(

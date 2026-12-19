@@ -69,7 +69,7 @@ fun ExpandedSmartDropCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("expanded_smart_drop_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -263,7 +263,7 @@ fun ExpandedLiveProgressCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("expanded_live_progress_card"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         val subtitleKind = when {
             live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.DOWNLOAD && live.isUpload -> "Upload"
@@ -482,6 +482,48 @@ fun ExpandedLiveProgressCard(
                 }
             }
         }
+
+        // Exposed live-activity app controls (Pause, Resume, Cancel, Stop Recording, etc.) + Open / Dismiss
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            live.actions.take(4).forEach { action ->
+                FilledTonalButton(
+                    onClick = { callbacks.onTriggerNotificationAction(action.pendingIntent) },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = accent.copy(alpha = 0.22f),
+                        contentColor = tokens.primaryTextColor
+                    ),
+                    modifier = Modifier.testTag("live_progress_action_btn")
+                ) {
+                    Text(action.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            FilledTonalButton(
+                onClick = { callbacks.onOpenSource(live) },
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = tokens.chipContainerColor,
+                    contentColor = tokens.primaryTextColor
+                ),
+                modifier = Modifier.testTag("live_progress_open_btn")
+            ) {
+                Text("Open", maxLines = 1)
+            }
+            FilledTonalButton(
+                onClick = { callbacks.onDismiss(live) },
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = tokens.insetColor,
+                    contentColor = tokens.secondaryTextColor
+                ),
+                modifier = Modifier.testTag("live_progress_dismiss_btn")
+            ) {
+                Text("Dismiss", maxLines = 1)
+            }
+        }
     }
 }
 
@@ -496,6 +538,7 @@ fun DragDropTargetContent(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(FIXED_EXPANDED_HEIGHT_DP)
             .padding(horizontal = 20.dp, vertical = 18.dp)
             .testTag("drag_drop_target_zone"),
         verticalAlignment = Alignment.CenterVertically,

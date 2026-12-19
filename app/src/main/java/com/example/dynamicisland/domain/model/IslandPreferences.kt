@@ -37,10 +37,10 @@ enum class IslandAnimationFeel(
     val damping: Float,
     val stiffness: Float
 ) {
-    FLUID("Fluid", 0.86f, 410f),
-    BUBBLY("Bubbly", 0.60f, 430f),
-    SNAPPY("Snappy", 0.92f, 580f),
-    SOFT("Soft", 0.78f, 300f)
+    FLUID("Fluid", 1.0f, 360f),
+    BUBBLY("Bubbly", 0.68f, 420f),
+    SNAPPY("Snappy", 1.0f, 520f),
+    SOFT("Soft", 1.0f, 260f)
 }
 
 enum class PillAlignment(val label: String) {
@@ -263,6 +263,13 @@ data class IslandPreferences(
     val pixelMatrixEnabled: Boolean = true,
     val rgbCircularBorderEnabled: Boolean = true,
     val showPixelEqualizer: Boolean = true,
+    val borderWidthPx: Float = 2f,
+    val customBorderColorHex: String? = null,
+    val customBorderSecondaryHex: String? = null,
+    val borderGradientEnabled: Boolean = false,
+    val customAccentColorHex: String? = null,
+    val showLiveAppIconBadge: Boolean = true,
+    val liveAppIconInMiniPill: Boolean = true,
 
     // What is shown toggles (compact & expanded)
     val showIdleIndicatorDot: Boolean = true,
@@ -330,7 +337,9 @@ data class IslandPreferences(
     val swipeUpToDismissEnabled: Boolean = true,
     val gestureSensitivity: Float = 1.0f,
     val autoHideDurationSec: Int = 5,
-    val expandedAutoCollapseSec: Int = 0,
+    val expandedAutoCollapseSec: Int = 5,
+    val showAutoTimeoutBar: Boolean = true,
+    val autoExpandOnAlert: Boolean = false,
     val hapticFeedback: Boolean = true,
     val autoStartOnBoot: Boolean = false
 )

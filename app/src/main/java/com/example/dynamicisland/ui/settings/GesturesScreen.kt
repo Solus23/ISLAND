@@ -262,6 +262,22 @@ fun GesturesScreen(
                     onValueChange = { v -> onUpdatePrefs { it.copy(expandedAutoCollapseSec = v.roundToIntStep()) } },
                     testTag = "slider_expanded_auto_collapse"
                 )
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_timeout_bar_label),
+                    subtitle = stringResource(R.string.show_timeout_bar_desc),
+                    icon = Icons.Rounded.Close,
+                    checked = prefs.showAutoTimeoutBar,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showAutoTimeoutBar = v) } },
+                    testTag = "gestures_toggle_timeout_bar"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.auto_expand_alert_label),
+                    subtitle = stringResource(R.string.auto_expand_alert_desc),
+                    icon = Icons.Rounded.TouchApp,
+                    checked = prefs.autoExpandOnAlert,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(autoExpandOnAlert = v) } },
+                    testTag = "gestures_toggle_auto_expand"
+                )
             }
         }
     }

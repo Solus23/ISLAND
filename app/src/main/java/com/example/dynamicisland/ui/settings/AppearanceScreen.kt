@@ -83,6 +83,7 @@ import com.example.dynamicisland.domain.model.NotchPetStyle
 import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.StyleProfile
 import com.example.dynamicisland.ui.components.GlassDashboardCard
+import com.example.dynamicisland.ui.components.HeavyColorPickerDialog
 import com.example.dynamicisland.ui.components.NeumorphicInsetPanel
 import com.example.dynamicisland.ui.components.NeumorphicPillButton
 import com.example.dynamicisland.ui.components.NeumorphicSegmentBar
@@ -91,12 +92,15 @@ import com.example.dynamicisland.ui.components.SliderSettingRow
 import com.example.dynamicisland.ui.components.ToggleSettingRow
 import com.example.dynamicisland.ui.components.neuInset
 import com.example.dynamicisland.ui.components.neuRaised
+import com.example.dynamicisland.engine.LiquidGlassEngine
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
 import com.example.dynamicisland.ui.preview.IslandPreviewStage
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.OriginViolet
 import com.example.ui.theme.neu
 import kotlin.math.roundToInt
+
+private enum class ColorPickerTarget { BORDER_PRIMARY, BORDER_SECONDARY, CUSTOM_ACCENT }
 
 @Composable
 fun AppearanceScreen(
@@ -120,6 +124,7 @@ fun AppearanceScreen(
 ) {
     val neu = MaterialTheme.neu
     var showAutoHideDialog by remember { mutableStateOf(false) }
+    var activeColorPicker by remember { mutableStateOf<ColorPickerTarget?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -307,6 +312,190 @@ fun AppearanceScreen(
                         }
                     }
                 }
+
+                NeumorphicPillButton(
+                    text = prefs.customAccentColorHex?.let { "Custom Accent ($it)" }
+                        ?: stringResource(R.string.pick_custom_accent_btn),
+                    icon = Icons.Rounded.Palette,
+                    emphasized = !prefs.customAccentColorHex.isNullOrBlank(),
+                    onClick = { activeColorPicker = ColorPickerTarget.CUSTOM_ACCENT },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_custom_accent_picker_btn")
+                )
+            }
+        }
+
+        // Pill Border Size (0–10 px) & Heavy Color Customizer Card
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = stringResource(R.string.border_customizer_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = stringResource(R.string.border_customizer_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+
+                SliderSettingRow(
+                    label = stringResource(R.string.border_width_px_label),
+                    value = prefs.borderWidthPx,
+                    valueRange = 0f..10f,
+                    valueFormatter = { "${it.roundToInt()} px" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(borderWidthPx = v.roundToInt().toFloat()) } },
+                    testTag = "slider_border_width_px"
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NeumorphicPillButton(
+                        text = prefs.customBorderColorHex ?: stringResource(R.string.pick_border_primary_btn),
+                        icon = Icons.Rounded.Palette,
+                        emphasized = !prefs.customBorderColorHex.isNullOrBlank(),
+                        onClick = { activeColorPicker = ColorPickerTarget.BORDER_PRIMARY },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_border_primary_picker_btn")
+                    )
+                    if (prefs.borderGradientEnabled) {
+                        NeumorphicPillButton(
+                            text = prefs.customBorderSecondaryHex ?: stringResource(R.string.pick_border_secondary_btn),
+                            icon = Icons.Rounded.Palette,
+                            emphasized = !prefs.customBorderSecondaryHex.isNullOrBlank(),
+                            onClick = { activeColorPicker = ColorPickerTarget.BORDER_SECONDARY },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_border_secondary_picker_btn")
+                        )
+                    }
+                }
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.border_gradient_label),
+                    subtitle = stringResource(R.string.border_gradient_desc),
+                    icon = Icons.Rounded.BubbleChart,
+                    checked = prefs.borderGradientEnabled,
+                    onCheckedChange = { v ->
+                        onUpdatePrefs {
+                            it.copy(
+                                borderGradientEnabled = v,
+                                customBorderColorHex = if (v && it.customBorderColorHex == null) "#38BDF8" else it.customBorderColorHex,
+                                customBorderSecondaryHex = if (v && it.customBorderSecondaryHex == null) "#8B5CF6" else it.customBorderSecondaryHex,
+                                rgbCircularBorderEnabled = if (v) false else it.rgbCircularBorderEnabled
+                            )
+                        }
+                    },
+                    testTag = "toggle_border_gradient"
+                )
+            }
+        }
+
+        // Auto-Timer Out Pill (Default Timeout Settings & Auto-Extend)
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = stringResource(R.string.auto_timer_out_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = stringResource(R.string.auto_timer_out_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+
+                SliderSettingRow(
+                    label = stringResource(R.string.compact_auto_hide_label),
+                    value = prefs.autoHideDurationSec.toFloat(),
+                    valueRange = 3f..15f,
+                    valueFormatter = { "${it.roundToInt()} sec" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(autoHideDurationSec = v.roundToInt().coerceIn(3, 15)) } },
+                    testTag = "appearance_slider_auto_hide"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(3, 5, 8, 12, 15).forEach { sec ->
+                        NeumorphicPillButton(
+                            text = "${sec}s",
+                            emphasized = prefs.autoHideDurationSec == sec,
+                            onClick = { onUpdatePrefs { it.copy(autoHideDurationSec = sec) } },
+                            modifier = Modifier.testTag("compact_timeout_chip_${sec}s")
+                        )
+                    }
+                }
+
+                SliderSettingRow(
+                    label = stringResource(R.string.expanded_timeout_label),
+                    value = prefs.expandedAutoCollapseSec.toFloat(),
+                    valueRange = 0f..20f,
+                    valueFormatter = {
+                        val s = it.roundToInt()
+                        if (s == 0) "Off" else "$s sec"
+                    },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(expandedAutoCollapseSec = v.roundToInt().coerceIn(0, 20)) } },
+                    testTag = "appearance_slider_expanded_timeout"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0, 3, 5, 8, 12, 15, 20).forEach { sec ->
+                        NeumorphicPillButton(
+                            text = if (sec == 0) "Off" else "${sec}s",
+                            emphasized = prefs.expandedAutoCollapseSec == sec,
+                            onClick = { onUpdatePrefs { it.copy(expandedAutoCollapseSec = sec) } },
+                            modifier = Modifier.testTag("expanded_timeout_chip_${sec}s")
+                        )
+                    }
+                }
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.show_timeout_bar_label),
+                    subtitle = stringResource(R.string.show_timeout_bar_desc),
+                    icon = Icons.Rounded.LinearScale,
+                    checked = prefs.showAutoTimeoutBar,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showAutoTimeoutBar = v) } },
+                    testTag = "toggle_show_timeout_bar"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.auto_expand_alert_label),
+                    subtitle = stringResource(R.string.auto_expand_alert_desc),
+                    icon = Icons.Rounded.OpenInFull,
+                    checked = prefs.autoExpandOnAlert,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(autoExpandOnAlert = v) } },
+                    testTag = "toggle_auto_expand_alert"
+                )
+
+                NeumorphicPillButton(
+                    text = stringResource(R.string.reset_timeout_defaults_btn),
+                    icon = Icons.Rounded.Schedule,
+                    onClick = {
+                        onUpdatePrefs {
+                            it.copy(
+                                autoHideDurationSec = 5,
+                                expandedAutoCollapseSec = 5,
+                                showAutoTimeoutBar = true,
+                                autoExpandOnAlert = false
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reset_timeout_defaults_btn")
+                )
             }
         }
 
@@ -683,6 +872,23 @@ fun AppearanceScreen(
                     color = neu.mutedInk
                 )
                 ToggleSettingRow(
+                    title = stringResource(R.string.live_app_icon_badge_label),
+                    subtitle = stringResource(R.string.live_app_icon_badge_desc),
+                    icon = Icons.Rounded.Apps,
+                    checked = prefs.showLiveAppIconBadge,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showLiveAppIconBadge = v) } },
+                    testTag = "toggle_live_app_icon_badge"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.live_app_icon_mini_pill_label),
+                    subtitle = stringResource(R.string.live_app_icon_mini_pill_desc),
+                    icon = Icons.Rounded.Workspaces,
+                    checked = prefs.liveAppIconInMiniPill,
+                    enabled = prefs.showLiveAppIconBadge,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(liveAppIconInMiniPill = v) } },
+                    testTag = "toggle_live_app_icon_mini_pill"
+                )
+                ToggleSettingRow(
                     title = stringResource(R.string.show_idle_dot_label),
                     subtitle = stringResource(R.string.show_idle_dot_desc),
                     icon = Icons.Rounded.FiberManualRecord,
@@ -830,4 +1036,75 @@ fun AppearanceScreen(
             onDismiss = { showAutoHideDialog = false }
         )
     }
+
+    activeColorPicker?.let { target ->
+        val (title, initialHex, fallback, secondaryGrad) = when (target) {
+            ColorPickerTarget.BORDER_PRIMARY -> QuadPickerMeta(
+                title = "Pill Border Color",
+                initialHex = prefs.customBorderColorHex,
+                fallback = ElectricCyan,
+                secondary = if (prefs.borderGradientEnabled) {
+                    prefs.customBorderSecondaryHex?.let(LiquidGlassEngine::parseHexColor) ?: OriginViolet
+                } else null
+            )
+            ColorPickerTarget.BORDER_SECONDARY -> QuadPickerMeta(
+                title = "Border Gradient End",
+                initialHex = prefs.customBorderSecondaryHex,
+                fallback = OriginViolet,
+                secondary = prefs.customBorderColorHex?.let(LiquidGlassEngine::parseHexColor) ?: ElectricCyan
+            )
+            ColorPickerTarget.CUSTOM_ACCENT -> QuadPickerMeta(
+                title = "Custom Accent Color",
+                initialHex = prefs.customAccentColorHex,
+                fallback = Color(prefs.accentPreset.colorHex),
+                secondary = null
+            )
+        }
+        HeavyColorPickerDialog(
+            title = title,
+            initialHex = initialHex,
+            fallbackColor = fallback,
+            previewBorderWidthPx = prefs.borderWidthPx,
+            secondaryGradientColor = secondaryGrad,
+            onColorSelected = { hex ->
+                onUpdatePrefs {
+                    when (target) {
+                        ColorPickerTarget.BORDER_PRIMARY -> it.copy(
+                            customBorderColorHex = hex,
+                            rgbCircularBorderEnabled = false
+                        )
+                        ColorPickerTarget.BORDER_SECONDARY -> it.copy(
+                            customBorderSecondaryHex = hex,
+                            borderGradientEnabled = true,
+                            rgbCircularBorderEnabled = false
+                        )
+                        ColorPickerTarget.CUSTOM_ACCENT -> it.copy(customAccentColorHex = hex)
+                    }
+                }
+            },
+            onResetToAuto = {
+                onUpdatePrefs {
+                    when (target) {
+                        ColorPickerTarget.BORDER_PRIMARY -> it.copy(
+                            customBorderColorHex = null,
+                            borderGradientEnabled = false
+                        )
+                        ColorPickerTarget.BORDER_SECONDARY -> it.copy(
+                            customBorderSecondaryHex = null,
+                            borderGradientEnabled = false
+                        )
+                        ColorPickerTarget.CUSTOM_ACCENT -> it.copy(customAccentColorHex = null)
+                    }
+                }
+            },
+            onDismiss = { activeColorPicker = null }
+        )
+    }
 }
+
+private data class QuadPickerMeta(
+    val title: String,
+    val initialHex: String?,
+    val fallback: Color,
+    val secondary: Color?
+)

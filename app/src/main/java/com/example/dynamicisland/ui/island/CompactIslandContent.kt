@@ -117,6 +117,7 @@ fun CompactIslandContent(
     showInlineSecondaryBadge: Boolean,
     redactSensitiveContent: Boolean = false,
     privacyDots: PrivacyDotState = PrivacyDotState(),
+    activityCount: Int = if (primaryActivity != null) 1 else 0,
     modifier: Modifier = Modifier
 ) {
     val accentColor = tokens.accentColor
@@ -182,7 +183,8 @@ fun CompactIslandContent(
             insetColor = tokens.insetColor,
             prefs = prefs,
             redactSensitiveContent = redactSensitiveContent,
-            privacyDots = if (showPrivacyDots) privacyDots else PrivacyDotState()
+            privacyDots = if (showPrivacyDots) privacyDots else PrivacyDotState(),
+            activityCount = activityCount
         )
     }
 }
@@ -260,7 +262,11 @@ fun SecondaryActivityBubble(
             glowIntensity = prefs.glowIntensity * 0.7f,
             showGlow = prefs.glowIntensity > 0.08f,
             reducedMotion = prefs.reducedMotion,
-            rgbCircularBorderEnabled = prefs.rgbCircularBorderEnabled
+            rgbCircularBorderEnabled = prefs.rgbCircularBorderEnabled,
+            borderWidthPx = prefs.borderWidthPx,
+            customBorderColor = prefs.customBorderColorHex?.let(LiquidGlassEngine::parseHexColor),
+            customBorderSecondaryColor = prefs.customBorderSecondaryHex?.let(LiquidGlassEngine::parseHexColor),
+            borderGradientEnabled = prefs.borderGradientEnabled
         ) {
             Box(
                 modifier = Modifier.size(bubbleSize),
@@ -333,6 +339,84 @@ fun SecondaryActivityBubble(
 }
 
 @Composable
+fun LiveAppIconMiniPill(
+    activity: IslandActivity,
+    prefs: IslandPreferences,
+    baseTokens: LiquidGlassTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val appIconBitmap = when (activity) {
+        is IslandActivity.MediaPlayback -> activity.appIcon
+        is IslandActivity.NotificationAlert -> activity.appIcon
+        is IslandActivity.LiveProgressActivity -> activity.appIcon
+        is IslandActivity.CallStatus -> activity.appIcon
+        else -> null
+    }
+    val tint = baseTokens.accentColor
+    val pillSize = prefs.compactHeightDp.coerceIn(30f, 44f).dp
+    val pulseActive = !prefs.reducedMotion && (
+        (activity as? IslandActivity.MediaPlayback)?.isPlaying == true ||
+            (activity as? IslandActivity.CallStatus) != null ||
+            (activity as? IslandActivity.LiveProgressActivity)?.journeyKind == JourneyKind.VOICE_RECORDING
+        )
+    val pulseScale = if (pulseActive) {
+        val infinite = rememberInfiniteTransition(label = "live_app_mini_pulse")
+        val p by infinite.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Reverse),
+            label = "live_app_mini_scale"
+        )
+        p
+    } else {
+        1f
+    }
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(pillSize)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("live_app_icon_mini_pill"),
+        contentAlignment = Alignment.Center
+    ) {
+        DarkGlassSurface(
+            shape = CircleShape,
+            tokens = baseTokens,
+            cornerRadiusForGlow = pillSize / 2,
+            glowIntensity = prefs.glowIntensity * 0.6f,
+            showGlow = prefs.glowIntensity > 0.08f,
+            reducedMotion = prefs.reducedMotion,
+            rgbCircularBorderEnabled = prefs.rgbCircularBorderEnabled,
+            borderWidthPx = prefs.borderWidthPx,
+            customBorderColor = prefs.customBorderColorHex?.let(LiquidGlassEngine::parseHexColor),
+            customBorderSecondaryColor = prefs.customBorderSecondaryHex?.let(LiquidGlassEngine::parseHexColor),
+            borderGradientEnabled = prefs.borderGradientEnabled
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(pillSize)
+                    .padding(5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(modifier = Modifier.size((20f * pulseScale).dp), contentAlignment = Alignment.Center) {
+                    BitmapOrIconBadge(
+                        bitmap = appIconBitmap,
+                        fallbackIcon = iconForActivity(activity),
+                        tint = tint,
+                        contentDescription = "Active app indicator",
+                        sizeDp = 20,
+                        roundedSquare = true
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CompactLeadingVisual(
     activity: IslandActivity,
     accentColor: Color,
@@ -341,70 +425,96 @@ private fun CompactLeadingVisual(
     val iconScale = prefs.compactIconScale.coerceIn(0.8f, 1.3f)
     val badgeSizeDp = (22f * iconScale).roundToInt().coerceIn(18, 28)
     val innerIconDp = (14f * iconScale).dp
-    when (activity) {
-        is IslandActivity.MediaPlayback -> {
-            BitmapOrIconBadge(
-                bitmap = activity.artwork,
-                fallbackIcon = Icons.Rounded.MusicNote,
-                tint = accentColor,
-                contentDescription = activity.title,
-                sizeDp = badgeSizeDp,
-                roundedSquare = true
-            )
-        }
-        is IslandActivity.NotificationAlert -> {
-            BitmapOrIconBadge(
-                bitmap = activity.appIcon,
-                fallbackIcon = if (activity.otpCode != null) Icons.Rounded.Pin else Icons.Rounded.NotificationsActive,
-                tint = accentColor,
-                contentDescription = activity.appName,
-                sizeDp = badgeSizeDp
-            )
-        }
-        is IslandActivity.SmartDropActivity -> {
-            BitmapOrIconBadge(
-                bitmap = activity.previewBitmap,
-                fallbackIcon = iconForActivity(activity),
-                tint = accentColor,
-                contentDescription = activity.kind.label,
-                sizeDp = badgeSizeDp,
-                roundedSquare = activity.previewBitmap != null
-            )
-        }
-        is IslandActivity.TimerActivity -> {
-            val ratio = if (activity.totalDurationMs > 0L) {
-                (activity.remainingMs.toFloat() / activity.totalDurationMs.toFloat()).coerceIn(0f, 1f)
-            } else 0f
-            CircularRingIconBadge(
-                progress = ratio,
-                icon = Icons.Rounded.Timer,
-                tint = accentColor,
-                contentDescription = activity.label,
-                reducedMotion = prefs.reducedMotion
-            )
-        }
-        is IslandActivity.LiveProgressActivity -> {
-            CircularRingIconBadge(
-                progress = activity.progress.coerceIn(0f, 1f),
-                icon = iconForActivity(activity),
-                tint = accentColor,
-                contentDescription = activity.journeyKind.label,
-                reducedMotion = prefs.reducedMotion
-            )
-        }
-        else -> {
-            Box(
-                modifier = Modifier
-                    .size(badgeSizeDp.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = iconForActivity(activity),
-                    contentDescription = activity.type.name,
+    val showCornerAppBadge = prefs.showLiveAppIconBadge && !prefs.liveAppIconInMiniPill
+
+    Box(contentAlignment = Alignment.BottomEnd) {
+        when (activity) {
+            is IslandActivity.MediaPlayback -> {
+                BitmapOrIconBadge(
+                    bitmap = activity.artwork,
+                    fallbackIcon = Icons.Rounded.MusicNote,
                     tint = accentColor,
-                    modifier = Modifier.size(innerIconDp)
+                    contentDescription = activity.title,
+                    sizeDp = badgeSizeDp,
+                    roundedSquare = true
+                )
+            }
+            is IslandActivity.NotificationAlert -> {
+                BitmapOrIconBadge(
+                    bitmap = activity.appIcon,
+                    fallbackIcon = if (activity.otpCode != null) Icons.Rounded.Pin else Icons.Rounded.NotificationsActive,
+                    tint = accentColor,
+                    contentDescription = activity.appName,
+                    sizeDp = badgeSizeDp
+                )
+            }
+            is IslandActivity.SmartDropActivity -> {
+                BitmapOrIconBadge(
+                    bitmap = activity.previewBitmap,
+                    fallbackIcon = iconForActivity(activity),
+                    tint = accentColor,
+                    contentDescription = activity.kind.label,
+                    sizeDp = badgeSizeDp,
+                    roundedSquare = activity.previewBitmap != null
+                )
+            }
+            is IslandActivity.TimerActivity -> {
+                val ratio = if (activity.totalDurationMs > 0L) {
+                    (activity.remainingMs.toFloat() / activity.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                CircularRingIconBadge(
+                    progress = ratio,
+                    icon = Icons.Rounded.Timer,
+                    tint = accentColor,
+                    contentDescription = activity.label,
+                    reducedMotion = prefs.reducedMotion
+                )
+            }
+            is IslandActivity.LiveProgressActivity -> {
+                CircularRingIconBadge(
+                    progress = activity.progress.coerceIn(0f, 1f),
+                    icon = iconForActivity(activity),
+                    tint = accentColor,
+                    contentDescription = activity.journeyKind.label,
+                    reducedMotion = prefs.reducedMotion
+                )
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .size(badgeSizeDp.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = iconForActivity(activity),
+                        contentDescription = activity.type.name,
+                        tint = accentColor,
+                        modifier = Modifier.size(innerIconDp)
+                    )
+                }
+            }
+        }
+
+        if (showCornerAppBadge) {
+            val miniIconBmp = when (activity) {
+                is IslandActivity.MediaPlayback -> activity.appIcon
+                is IslandActivity.LiveProgressActivity -> activity.appIcon
+                is IslandActivity.CallStatus -> activity.appIcon
+                else -> null
+            }
+            if (miniIconBmp != null) {
+                val img = remember(miniIconBmp) { miniIconBmp.asImageBitmap() }
+                Image(
+                    bitmap = img,
+                    contentDescription = "Live app badge",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(11.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black)
+                        .testTag("compact_app_icon_badge")
                 )
             }
         }
@@ -496,7 +606,8 @@ private fun CompactTrailingIndicator(
     insetColor: Color,
     prefs: IslandPreferences,
     redactSensitiveContent: Boolean,
-    privacyDots: PrivacyDotState = PrivacyDotState()
+    privacyDots: PrivacyDotState = PrivacyDotState(),
+    activityCount: Int = 1
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -667,21 +778,44 @@ private fun CompactTrailingIndicator(
 
         if (secondaryActivity != null) {
             val secondaryTint = LiquidGlassEngine.activityTint(secondaryActivity.type)
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
-                    .size(18.dp)
                     .clip(CircleShape)
                     .background(secondaryTint.copy(alpha = 0.24f))
-                    .testTag("compact_secondary_indicator"),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = if (activityCount > 2) 5.dp else 3.5.dp, vertical = 3.dp)
+                    .testTag("compact_secondary_indicator")
             ) {
                 Icon(
                     imageVector = iconForActivity(secondaryActivity),
-                    contentDescription = "Secondary activity ${secondaryActivity.type.name}",
+                    contentDescription = "Stacked activities: $activityCount",
                     tint = secondaryTint,
                     modifier = Modifier.size(11.dp)
                 )
+                if (activityCount > 2) {
+                    Text(
+                        text = "+${activityCount - 1}",
+                        color = secondaryTint,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
+        } else if (activityCount > 2) {
+            Text(
+                text = "+${activityCount - 1}",
+                color = accentColor,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.18f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                    .testTag("compact_stack_count_badge")
+            )
         }
     }
 }

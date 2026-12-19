@@ -14,14 +14,20 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -43,7 +49,9 @@ import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.NotificationActionItem
+import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.PinnedDropItem
+import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.SmartActionOption
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.ui.island.DynamicIslandView
@@ -79,13 +87,18 @@ class IslandOverlayHost(
     private var layoutParams: WindowManager.LayoutParams? = null
     private var stateObserverJob: Job? = null
     private var collapseShrinkJob: Job? = null
+    private var expandCommitJob: Job? = null
     private var lastWasWide: Boolean = false
+    private var lastParamsKey: WindowParamsKey? = null
 
     private var screenReceiverRegistered: Boolean = false
 
     private val isReplyFocusedFlow = MutableStateFlow(false)
     private val isDeviceLockedFlow = MutableStateFlow(readKeyguardLocked())
     private val isLandscapeFlow = MutableStateFlow(readIsLandscape(serviceContext.resources.configuration))
+    private val screenWidthPxFlow = MutableStateFlow(readScreenWidthPx())
+    private val isWindowWideFlow = MutableStateFlow(false)
+    private val isVisualExpandAllowedFlow = MutableStateFlow(false)
 
     val isAttached: Boolean
         get() = overlayView != null
@@ -121,15 +134,27 @@ class IslandOverlayHost(
         }
         overlayLifecycleOwner = lifecycleOwner
 
+        screenWidthPxFlow.value = readScreenWidthPx()
         val prefs = container.currentPreferences
+        val initialWidthPx = WindowManager.LayoutParams.WRAP_CONTENT
         val params = createLayoutParams(
             prefs = prefs,
-            useWide = false,
-            isExpanded = false,
+            targetWidthPx = initialWidthPx,
+            targetHeightPx = WindowManager.LayoutParams.WRAP_CONTENT,
+            isWideWindow = false,
             isReplyFocused = false,
             isTouchPassthrough = false
         )
         layoutParams = params
+        lastParamsKey = WindowParamsKey(
+            width = params.width,
+            height = params.height,
+            gravity = params.gravity,
+            flags = params.flags,
+            x = params.x,
+            y = params.y,
+            softInputMode = params.softInputMode
+        )
 
         val composeView = ComposeView(serviceContext).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
@@ -195,8 +220,14 @@ class IslandOverlayHost(
                 val isLandscape by isLandscapeFlow.collectAsStateWithLifecycle()
                 val accessibilityActive by IslandAccessibilityService.isRunning.collectAsStateWithLifecycle()
                 val foregroundPkg by IslandAccessibilityService.foregroundPackage.collectAsStateWithLifecycle()
+                val screenWidthPx by screenWidthPxFlow.collectAsStateWithLifecycle()
+                val isWindowWide by isWindowWideFlow.collectAsStateWithLifecycle()
+                val isVisualExpandAllowed by isVisualExpandAllowedFlow.collectAsStateWithLifecycle()
+                val density = LocalDensity.current
+                val stableContainerWidthDp = remember(screenWidthPx, density.density) {
+                    (with(density) { screenWidthPx.toDp() } - 16.dp).coerceAtLeast(180.dp)
+                }
                 val callbacks = remember { createInteractionCallbacks() }
-                val isSystemDark = isSystemInDarkTheme()
 
                 val isDragMode = uiState.isDragTargetActive && currentPrefs.enableSmartDrop
                 val hideForLock = isLocked && !currentPrefs.showOnLockScreen
@@ -208,14 +239,44 @@ class IslandOverlayHost(
                     !isDragMode
                 val suppressCompletely = hideForLock || hideForLandscape || hideForIdle || hideForApp
                 val redactSensitive = isLocked && currentPrefs.showOnLockScreen && currentPrefs.hideSensitiveOnLockScreen
+                val isExpandedNow = (uiState.displayState == IslandDisplayState.EXPANDED && uiState.primaryActivity != null) || isDragMode
+                val boxAlign = when (currentPrefs.pillAlignment) {
+                    PillAlignment.START -> Alignment.TopStart
+                    PillAlignment.CENTER -> Alignment.TopCenter
+                    PillAlignment.END -> Alignment.TopEnd
+                }
+                val rootModifier = if (isWindowWide) {
+                    Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isExpandedNow && currentPrefs.tapOutsideToCollapse) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    isReplyFocusedFlow.value = false
+                                    container.activityManager.setAutoCollapsePaused(false)
+                                    container.activityManager.collapse()
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 8.dp)
+                } else {
+                    Modifier.wrapContentSize(align = boxAlign)
+                }
+                val pillOffsetModifier = if (isWindowWide) {
+                    Modifier.offset(x = currentPrefs.horizontalOffsetDp.dp)
+                } else {
+                    Modifier
+                }
 
                 DynamicIslandTheme {
                     if (!suppressCompletely) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.TopCenter
+                            modifier = rootModifier,
+                            contentAlignment = boxAlign
                         ) {
                             DynamicIslandView(
                                 uiState = uiState,
@@ -224,13 +285,13 @@ class IslandOverlayHost(
                                 systemDarkTheme = true,
                                 redactSensitiveContent = redactSensitive,
                                 accessibilityActionsAvailable = accessibilityActive,
+                                overrideContainerWidthDp = stableContainerWidthDp,
+                                isVisualExpandAllowed = isVisualExpandAllowed,
+                                fillParentWidth = isWindowWide,
+                                onCollapseSettled = { shrinkWindowToCompactIfIdle() },
+                                modifier = pillOffsetModifier,
                                 onTapToggleExpand = {
-                                    val delaySec = if (currentPrefs.expandedAutoCollapseSec > 0) {
-                                        currentPrefs.expandedAutoCollapseSec
-                                    } else {
-                                        currentPrefs.autoHideDurationSec
-                                    }
-                                    container.activityManager.toggleExpanded(delaySec)
+                                    container.activityManager.toggleExpanded(currentPrefs.expandedAutoCollapseSec)
                                 },
                                 onIdleTapOpenApp = {
                                     val launch = serviceContext.packageManager.getLaunchIntentForPackage(serviceContext.packageName)
@@ -298,6 +359,7 @@ class IslandOverlayHost(
 
     fun onConfigurationChanged(newConfig: Configuration) {
         isLandscapeFlow.value = readIsLandscape(newConfig)
+        screenWidthPxFlow.value = readScreenWidthPx()
         refreshLayoutParams()
     }
 
@@ -306,7 +368,12 @@ class IslandOverlayHost(
         stateObserverJob = null
         collapseShrinkJob?.cancel()
         collapseShrinkJob = null
+        expandCommitJob?.cancel()
+        expandCommitJob = null
         lastWasWide = false
+        isWindowWideFlow.value = false
+        isVisualExpandAllowedFlow.value = false
+        lastParamsKey = null
         isReplyFocusedFlow.value = false
         container.activityManager.setAutoCollapsePaused(false)
         unregisterSystemObservers()
@@ -379,6 +446,7 @@ class IslandOverlayHost(
                     prefs = prefs,
                     displayState = state.displayState,
                     hasActivity = state.primaryActivity != null,
+                    hasSecondary = state.secondaryActivity != null,
                     isDragTargetActive = state.isDragTargetActive,
                     replyFocused = dev.replyFocused,
                     isLocked = dev.isLocked,
@@ -397,10 +465,14 @@ class IslandOverlayHost(
                     !isDragMode
                 val suppress = hideForLock || hideForLandscape || hideForIdle || hideForApp
                 val wantWide = !suppress && (isExpanded || isDragMode)
+                val hasSidePill = !suppress && snap.hasActivity && (
+                    (snap.prefs.enableSplitBubble && snap.hasSecondary) ||
+                        (snap.prefs.showLiveAppIconBadge && snap.prefs.liveAppIconInMiniPill)
+                )
                 applyWidthTransition(
                     prefs = snap.prefs,
                     wantWide = wantWide,
-                    isExpanded = wantWide,
+                    hasSidePill = hasSidePill,
                     isReplyFocused = !suppress && snap.replyFocused && isExpanded,
                     isTouchPassthrough = suppress
                 )
@@ -423,10 +495,14 @@ class IslandOverlayHost(
             (prefs.hideWhenIdle && state.primaryActivity == null && !isDragMode) ||
             hideForApp
         val wantWide = !suppress && (isExpanded || isDragMode)
+        val hasSidePill = !suppress && state.primaryActivity != null && (
+            (prefs.enableSplitBubble && state.secondaryActivity != null) ||
+                (prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill)
+        )
         applyWidthTransition(
             prefs = prefs,
             wantWide = wantWide,
-            isExpanded = wantWide,
+            hasSidePill = hasSidePill,
             isReplyFocused = !suppress && isReplyFocusedFlow.value && isExpanded,
             isTouchPassthrough = suppress
         )
@@ -435,57 +511,187 @@ class IslandOverlayHost(
     private fun applyWidthTransition(
         prefs: IslandPreferences,
         wantWide: Boolean,
-        isExpanded: Boolean,
+        hasSidePill: Boolean,
         isReplyFocused: Boolean,
         isTouchPassthrough: Boolean
     ) {
+        val compactWidthPx = computeCompactWindowWidthPx(prefs, hasSidePill)
+        val expandedHeightPx = computeExpandedWindowHeightPx()
         if (wantWide) {
             collapseShrinkJob?.cancel()
             collapseShrinkJob = null
+            val alreadyWide = lastWasWide
             lastWasWide = true
-            updateWindowLayoutParams(prefs, true, isExpanded, isReplyFocused, isTouchPassthrough)
+            isWindowWideFlow.value = true
+            updateWindowLayoutParams(
+                prefs = prefs,
+                targetWidthPx = WindowManager.LayoutParams.MATCH_PARENT,
+                targetHeightPx = expandedHeightPx,
+                isWideWindow = true,
+                isReplyFocused = isReplyFocused,
+                isTouchPassthrough = isTouchPassthrough
+            )
+            if (alreadyWide) {
+                isVisualExpandAllowedFlow.value = true
+            } else {
+                // Commit the full-width, fixed-height window first so Frame 0 of expand never clips or teleports.
+                expandCommitJob?.cancel()
+                val view = overlayView
+                if (view != null && view.isAttachedToWindow) {
+                    var committed = false
+                    view.postOnAnimation {
+                        if (!committed && lastWasWide) {
+                            committed = true
+                            isVisualExpandAllowedFlow.value = true
+                        }
+                    }
+                    expandCommitJob = scope.launch {
+                        delay(32L)
+                        if (!committed && lastWasWide) {
+                            committed = true
+                            isVisualExpandAllowedFlow.value = true
+                        }
+                    }
+                } else {
+                    isVisualExpandAllowedFlow.value = true
+                }
+            }
         } else if (lastWasWide && !isTouchPassthrough) {
-            // Keep window MATCH_PARENT briefly so the collapse spring finishes without horizontal clipping.
-            updateWindowLayoutParams(prefs, true, false, false, false)
+            expandCommitJob?.cancel()
+            expandCommitJob = null
+            // Trigger visual collapse immediately inside the steady wide window, then shrink after settle callback.
+            isVisualExpandAllowedFlow.value = false
+            updateWindowLayoutParams(
+                prefs = prefs,
+                targetWidthPx = WindowManager.LayoutParams.MATCH_PARENT,
+                targetHeightPx = expandedHeightPx,
+                isWideWindow = true,
+                isReplyFocused = false,
+                isTouchPassthrough = false
+            )
             collapseShrinkJob?.cancel()
-            val delayMs = if (prefs.reducedMotion) 120L else (320f / prefs.animationSpeed.coerceIn(0.6f, 1.6f)).toLong()
+            val safetyDelayMs = if (prefs.reducedMotion) {
+                260L
+            } else {
+                ((AnimationEngine.MAIN_EXPAND_MS + 480f) / prefs.animationSpeed.coerceIn(0.6f, 1.8f))
+                    .toLong()
+                    .coerceAtLeast(520L)
+            }
             collapseShrinkJob = scope.launch {
-                delay(delayMs)
-                lastWasWide = false
-                updateWindowLayoutParams(
-                    prefs = container.currentPreferences,
-                    useWide = false,
-                    isExpanded = false,
-                    isReplyFocused = false,
-                    isTouchPassthrough = false
-                )
+                delay(safetyDelayMs)
+                shrinkWindowToCompactIfIdle()
             }
         } else {
+            expandCommitJob?.cancel()
+            expandCommitJob = null
             collapseShrinkJob?.cancel()
             collapseShrinkJob = null
             lastWasWide = false
-            updateWindowLayoutParams(prefs, false, false, false, isTouchPassthrough)
+            isVisualExpandAllowedFlow.value = false
+            isWindowWideFlow.value = false
+            updateWindowLayoutParams(
+                prefs = prefs,
+                targetWidthPx = compactWidthPx,
+                targetHeightPx = WindowManager.LayoutParams.WRAP_CONTENT,
+                isWideWindow = false,
+                isReplyFocused = false,
+                isTouchPassthrough = isTouchPassthrough
+            )
         }
+    }
+
+    private fun shrinkWindowToCompactIfIdle() {
+        val state = container.activityManager.uiState.value
+        val prefs = container.currentPreferences
+        val isDragMode = state.isDragTargetActive && prefs.enableSmartDrop
+        val isExpanded = state.displayState == IslandDisplayState.EXPANDED && state.primaryActivity != null
+        if (isExpanded || isDragMode) return
+        collapseShrinkJob?.cancel()
+        collapseShrinkJob = null
+        lastWasWide = false
+        isVisualExpandAllowedFlow.value = false
+        isWindowWideFlow.value = false
+        val hasSide = state.primaryActivity != null && (
+            (prefs.enableSplitBubble && state.secondaryActivity != null) ||
+                (prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill)
+        )
+        updateWindowLayoutParams(
+            prefs = prefs,
+            targetWidthPx = computeCompactWindowWidthPx(prefs, hasSide),
+            targetHeightPx = WindowManager.LayoutParams.WRAP_CONTENT,
+            isWideWindow = false,
+            isReplyFocused = false,
+            isTouchPassthrough = false
+        )
+    }
+
+    private fun computeCompactWindowWidthPx(prefs: IslandPreferences, hasSidePill: Boolean): Int {
+        if (!hasSidePill) return WindowManager.LayoutParams.WRAP_CONTENT
+        val density = serviceContext.resources.displayMetrics.density
+        val bubbleCount = if (prefs.enableSplitBubble && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill) 2 else 1
+        val bubbleDp = prefs.compactHeightDp.coerceIn(32f, 44f)
+        val estimatedMaxCompactDp = 240f
+        // Symmetric width when centered keeps the main pill pinned dead-center on the camera cutout.
+        val sideAllowance = if (prefs.pillAlignment == PillAlignment.CENTER) {
+            (bubbleDp + 10f) * 2f * bubbleCount.coerceAtLeast(1)
+        } else {
+            (bubbleDp + 10f) * bubbleCount
+        }
+        val neededPx = ((estimatedMaxCompactDp + sideAllowance + 16f) * density).toInt()
+        return neededPx.coerceAtMost(screenWidthPxFlow.value)
+    }
+
+    private fun computeExpandedWindowHeightPx(): Int {
+        val density = serviceContext.resources.displayMetrics.density
+        val screenHeightPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { windowManager.currentWindowMetrics.bounds.height() }
+                .getOrDefault(serviceContext.resources.displayMetrics.heightPixels)
+        } else {
+            serviceContext.resources.displayMetrics.heightPixels
+        }
+        val preferred = (360f * density).toInt()
+        return preferred.coerceAtMost((screenHeightPx * 0.55f).toInt().coerceAtLeast(240))
+    }
+
+    private fun computeWindowX(prefs: IslandPreferences, isWideWindow: Boolean, density: Float): Int {
+        if (isWideWindow) return 0
+        val offsetPx = (prefs.horizontalOffsetDp * density).toInt()
+        val edgePadPx = (8f * density).toInt()
+        return when (prefs.pillAlignment) {
+            PillAlignment.CENTER -> offsetPx
+            PillAlignment.START -> edgePadPx + offsetPx
+            PillAlignment.END -> edgePadPx - offsetPx
+        }
+    }
+
+    private fun computeGravity(prefs: IslandPreferences): Int {
+        val horizontal = when (prefs.pillAlignment) {
+            PillAlignment.START -> Gravity.START
+            PillAlignment.CENTER -> Gravity.CENTER_HORIZONTAL
+            PillAlignment.END -> Gravity.END
+        }
+        return Gravity.TOP or horizontal
     }
 
     private fun createLayoutParams(
         prefs: IslandPreferences,
-        useWide: Boolean,
-        isExpanded: Boolean,
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+        isWideWindow: Boolean,
         isReplyFocused: Boolean,
         isTouchPassthrough: Boolean
     ): WindowManager.LayoutParams {
         val density = serviceContext.resources.displayMetrics.density
         val flags = computeFlags(isReplyFocused, isTouchPassthrough)
         return WindowManager.LayoutParams(
-            if (useWide) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            targetWidthPx,
+            targetHeightPx,
             windowType,
             flags,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = (prefs.horizontalOffsetDp * density).toInt()
+            gravity = computeGravity(prefs)
+            x = computeWindowX(prefs, isWideWindow, density)
             y = (prefs.topMarginDp * density).toInt()
             softInputMode = if (isReplyFocused) {
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
@@ -501,27 +707,42 @@ class IslandOverlayHost(
 
     private fun updateWindowLayoutParams(
         prefs: IslandPreferences,
-        useWide: Boolean,
-        isExpanded: Boolean,
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+        isWideWindow: Boolean,
         isReplyFocused: Boolean,
         isTouchPassthrough: Boolean
     ) {
         val view = overlayView ?: return
         val params = layoutParams ?: return
         val density = serviceContext.resources.displayMetrics.density
-        params.width = if (useWide) {
-            WindowManager.LayoutParams.MATCH_PARENT
-        } else {
-            WindowManager.LayoutParams.WRAP_CONTENT
-        }
-        params.flags = computeFlags(isReplyFocused, isTouchPassthrough)
-        params.x = (prefs.horizontalOffsetDp * density).toInt()
-        params.y = (prefs.topMarginDp * density).toInt()
-        params.softInputMode = if (isReplyFocused) {
+        val newGravity = computeGravity(prefs)
+        val newFlags = computeFlags(isReplyFocused, isTouchPassthrough)
+        val newX = computeWindowX(prefs, isWideWindow, density)
+        val newY = (prefs.topMarginDp * density).toInt()
+        val newSoftInput = if (isReplyFocused) {
             WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
         } else {
             WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
         }
+        val key = WindowParamsKey(
+            width = targetWidthPx,
+            height = targetHeightPx,
+            gravity = newGravity,
+            flags = newFlags,
+            x = newX,
+            y = newY,
+            softInputMode = newSoftInput
+        )
+        if (key == lastParamsKey) return
+        lastParamsKey = key
+        params.width = key.width
+        params.height = key.height
+        params.gravity = key.gravity
+        params.flags = key.flags
+        params.x = key.x
+        params.y = key.y
+        params.softInputMode = key.softInputMode
         runCatching {
             windowManager.updateViewLayout(view, params)
         }
@@ -546,6 +767,15 @@ class IslandOverlayHost(
 
     private fun readIsLandscape(config: Configuration): Boolean {
         return config.orientation == Configuration.ORIENTATION_LANDSCAPE
+    }
+
+    private fun readScreenWidthPx(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { windowManager.currentWindowMetrics.bounds.width() }
+                .getOrDefault(serviceContext.resources.displayMetrics.widthPixels)
+        } else {
+            serviceContext.resources.displayMetrics.widthPixels
+        }.coerceAtLeast(320)
     }
 
     private fun createInteractionCallbacks() = object : IslandInteractionCallbacks {
@@ -616,6 +846,27 @@ class IslandOverlayHost(
         }
         override fun onCloseContextMenu() = container.activityManager.setContextMenuVisible(false)
         override fun onCopyText(label: String, text: String) = container.copyText(label, text)
+        override fun onCallAnswer(call: IslandActivity.CallStatus) {
+            container.callIntegration.answerCall()
+        }
+        override fun onCallEndOrDecline(call: IslandActivity.CallStatus) {
+            container.callIntegration.endOrDeclineCall()
+        }
+        override fun onCallToggleSpeaker() {
+            container.callIntegration.toggleSpeaker()
+        }
+        override fun onCallToggleMute() {
+            container.callIntegration.toggleMute()
+        }
+        override fun onMuteApp(packageName: String) {
+            container.mutePackageNotifications(packageName)
+        }
+        override fun onVolumeStep(delta: Int) {
+            container.adjustVolumeStep(delta)
+        }
+        override fun onVolumeToggleMute() {
+            container.toggleVolumeMute()
+        }
         override fun onSmartDropAction(action: SmartActionOption, activity: IslandActivity.SmartDropActivity) {
             container.clipboardAndDropIntegration.executeAction(action, activity)
         }
@@ -634,10 +885,21 @@ class IslandOverlayHost(
         val foregroundPackage: String?
     )
 
+    private data class WindowParamsKey(
+        val width: Int,
+        val height: Int,
+        val gravity: Int,
+        val flags: Int,
+        val x: Int,
+        val y: Int,
+        val softInputMode: Int
+    )
+
     private data class LayoutSnapshot(
         val prefs: IslandPreferences,
         val displayState: IslandDisplayState,
         val hasActivity: Boolean,
+        val hasSecondary: Boolean,
         val isDragTargetActive: Boolean,
         val replyFocused: Boolean,
         val isLocked: Boolean,

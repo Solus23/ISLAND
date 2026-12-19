@@ -333,13 +333,19 @@ class IslandNotificationListenerService : NotificationListenerService() {
         // Call notifications route to CallIntegration if enabled
         if (parsed.isCallCategory) {
             if (prefs.enableCalls) {
+                val callIcon = resolveAppIconBitmap(this, sbn.packageName)
                 container.callIntegration.onCallNotificationPosted(
                     callerName = parsed.title,
                     stateLabel = parsed.text.ifBlank { "Ongoing Call" },
                     isOngoing = parsed.isOngoing,
                     packageName = sbn.packageName,
-                    contentIntent = notification.contentIntent
+                    appIcon = callIcon,
+                    contentIntent = notification.contentIntent,
+                    actions = parsed.actions
                 )
+                if (prefs.autoExpandOnAlert && !parsed.isOngoing) {
+                    container.activityManager.expand(autoCollapseAfterSec = 0)
+                }
             }
             return
         }
@@ -374,6 +380,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
                     packageName = sbn.packageName,
                     appIcon = iconBitmap,
                     contentIntent = notification.contentIntent,
+                    actions = parsed.actions,
                     navigationDirection = live.navigationDirection,
                     distanceLabel = live.distanceLabel,
                     isUpload = live.isUpload,
@@ -437,6 +444,14 @@ class IslandNotificationListenerService : NotificationListenerService() {
             activity = activity,
             autoDismissAfterMs = autoDismissMs
         )
+        if (prefs.autoExpandOnAlert) {
+            val collapseSec = if (prefs.expandedAutoCollapseSec > 0) {
+                prefs.expandedAutoCollapseSec
+            } else {
+                prefs.autoHideDurationSec.coerceIn(3, 15)
+            }
+            container.activityManager.expand(autoCollapseAfterSec = collapseSec)
+        }
     }
 
     private fun resolveAppLabel(pkg: String): String {
@@ -470,6 +485,18 @@ class IslandNotificationListenerService : NotificationListenerService() {
 
         fun activityIdFor(key: String): String = "notif_$key"
         fun progressActivityIdFor(key: String): String = "progress_$key"
+
+        fun resolveAppIcon(context: Context, pkg: String): Bitmap? = runCatching {
+            val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
+            if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                return Bitmap.createScaledBitmap(drawable.bitmap, 72, 72, true)
+            }
+            val bitmap = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            bitmap
+        }.getOrNull()
 
         fun dismissNotificationIfAllowed(alert: IslandActivity.NotificationAlert) {
             if (!alert.isClearable) return

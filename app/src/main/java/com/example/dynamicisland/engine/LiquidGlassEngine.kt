@@ -52,6 +52,9 @@ object LiquidGlassEngine {
         activity: IslandActivity?,
         prefs: IslandPreferences
     ): Color {
+        if (!prefs.customAccentColorHex.isNullOrBlank()) {
+            parseHexColor(prefs.customAccentColorHex)?.let { return it }
+        }
         if (prefs.accentPreset != AccentPreset.ADAPTIVE) {
             return Color(prefs.accentPreset.colorHex)
         }
@@ -172,13 +175,18 @@ object LiquidGlassEngine {
                 Quad(CharcoalPanel, CharcoalBorder, CharcoalCard, CharcoalInset)
         }
 
+        val resolvedBorder = prefs.customBorderColorHex
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::parseHexColor)
+            ?: borderColor
+
         return LiquidGlassTokens(
             isTrueAmoled = isPureBlack,
             isLightGlass = false,
             surfaceAlpha = 1.0f,
             surfaceTopColor = panelColor,
             surfaceBottomColor = panelColor,
-            borderColor = borderColor,
+            borderColor = resolvedBorder,
             cardColor = cardColor,
             insetColor = insetColor,
             primaryTextColor = CrystalWhite,
@@ -221,7 +229,7 @@ object LiquidGlassEngine {
         }
     }
 
-    private fun parseHexColor(hex: String): Color? {
+    fun parseHexColor(hex: String): Color? {
         return runCatching {
             val cleaned = hex.trim().removePrefix("#")
             val argb = when (cleaned.length) {

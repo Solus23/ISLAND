@@ -67,6 +67,13 @@ object PreferencesBackupManager {
             put("pixelMatrixEnabled", prefs.pixelMatrixEnabled)
             put("rgbCircularBorderEnabled", prefs.rgbCircularBorderEnabled)
             put("showPixelEqualizer", prefs.showPixelEqualizer)
+            put("borderWidthPx", prefs.borderWidthPx.toDouble())
+            if (!prefs.customBorderColorHex.isNullOrBlank()) put("customBorderColorHex", prefs.customBorderColorHex)
+            if (!prefs.customBorderSecondaryHex.isNullOrBlank()) put("customBorderSecondaryHex", prefs.customBorderSecondaryHex)
+            put("borderGradientEnabled", prefs.borderGradientEnabled)
+            if (!prefs.customAccentColorHex.isNullOrBlank()) put("customAccentColorHex", prefs.customAccentColorHex)
+            put("showLiveAppIconBadge", prefs.showLiveAppIconBadge)
+            put("liveAppIconInMiniPill", prefs.liveAppIconInMiniPill)
 
             put("showIdleIndicatorDot", prefs.showIdleIndicatorDot)
             put("showExpandedArtwork", prefs.showExpandedArtwork)
@@ -127,6 +134,8 @@ object PreferencesBackupManager {
             put("gestureSensitivity", prefs.gestureSensitivity.toDouble())
             put("autoHideDurationSec", prefs.autoHideDurationSec)
             put("expandedAutoCollapseSec", prefs.expandedAutoCollapseSec)
+            put("showAutoTimeoutBar", prefs.showAutoTimeoutBar)
+            put("autoExpandOnAlert", prefs.autoExpandOnAlert)
             put("hapticFeedback", prefs.hapticFeedback)
             put("autoStartOnBoot", prefs.autoStartOnBoot)
         }
@@ -183,6 +192,13 @@ object PreferencesBackupManager {
             pixelMatrixEnabled = root.optBoolean("pixelMatrixEnabled", current.pixelMatrixEnabled),
             rgbCircularBorderEnabled = root.optBoolean("rgbCircularBorderEnabled", current.rgbCircularBorderEnabled),
             showPixelEqualizer = root.optBoolean("showPixelEqualizer", current.showPixelEqualizer),
+            borderWidthPx = floatInRange(root, "borderWidthPx", current.borderWidthPx, 0f, 10f),
+            customBorderColorHex = readOptionalHex(root, "customBorderColorHex", current.customBorderColorHex),
+            customBorderSecondaryHex = readOptionalHex(root, "customBorderSecondaryHex", current.customBorderSecondaryHex),
+            borderGradientEnabled = root.optBoolean("borderGradientEnabled", current.borderGradientEnabled),
+            customAccentColorHex = readOptionalHex(root, "customAccentColorHex", current.customAccentColorHex),
+            showLiveAppIconBadge = root.optBoolean("showLiveAppIconBadge", current.showLiveAppIconBadge),
+            liveAppIconInMiniPill = root.optBoolean("liveAppIconInMiniPill", current.liveAppIconInMiniPill),
 
             showIdleIndicatorDot = root.optBoolean("showIdleIndicatorDot", current.showIdleIndicatorDot),
             showExpandedArtwork = root.optBoolean("showExpandedArtwork", current.showExpandedArtwork),
@@ -243,6 +259,8 @@ object PreferencesBackupManager {
             gestureSensitivity = floatInRange(root, "gestureSensitivity", current.gestureSensitivity, 0.5f, 2.0f),
             autoHideDurationSec = root.optInt("autoHideDurationSec", current.autoHideDurationSec).coerceIn(3, 15),
             expandedAutoCollapseSec = root.optInt("expandedAutoCollapseSec", current.expandedAutoCollapseSec).coerceIn(0, 20),
+            showAutoTimeoutBar = root.optBoolean("showAutoTimeoutBar", current.showAutoTimeoutBar),
+            autoExpandOnAlert = root.optBoolean("autoExpandOnAlert", current.autoExpandOnAlert),
             hapticFeedback = root.optBoolean("hapticFeedback", current.hapticFeedback),
             autoStartOnBoot = root.optBoolean("autoStartOnBoot", current.autoStartOnBoot)
         )
@@ -315,6 +333,22 @@ object PreferencesBackupManager {
                 val item = array.optString(i).trim()
                 if (item.isNotEmpty()) add(item)
             }
+        }
+    }
+
+    private fun readOptionalHex(
+        root: JSONObject,
+        key: String,
+        fallback: String?
+    ): String? {
+        if (!root.has(key)) return fallback
+        val raw = root.optString(key).trim()
+        if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) return null
+        val cleaned = raw.removePrefix("#")
+        return if ((cleaned.length == 6 || cleaned.length == 8) && cleaned.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+            "#${cleaned.uppercase()}"
+        } else {
+            fallback
         }
     }
 

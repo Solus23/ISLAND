@@ -1,5 +1,6 @@
 package com.example.dynamicisland.ui.preview
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,8 @@ import com.example.R
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandUiState
+import com.example.dynamicisland.engine.AnimationEngine
+import com.example.dynamicisland.engine.LiquidGlassEngine
 import com.example.dynamicisland.ui.components.FxEnergyBeam
 import com.example.dynamicisland.ui.components.MagicalParticleCanvas
 import com.example.dynamicisland.ui.components.animatedFxBorder
@@ -71,14 +74,26 @@ fun IslandPreviewStage(
 
     val statusColor = if (brightWallpaper) Color(0xFF111827) else CrystalWhite
     val hintColor = if (brightWallpaper) Color(0xFF374151) else FrostMuted
-    val stageHeight = if (compactHeight) {
-        if (isExpanded) 232.dp else 156.dp
+    val targetStageHeight = if (compactHeight) {
+        if (isExpanded) 256.dp else 156.dp
     } else {
         280.dp
     }
+    val stageHeight by animateDpAsState(
+        targetValue = targetStageHeight,
+        animationSpec = AnimationEngine.dpMorphSpec(
+            reducedMotion = prefs.reducedMotion,
+            speedMultiplier = prefs.animationSpeed,
+            dampingRatio = prefs.animationFeel.damping,
+            baseStiffness = prefs.animationFeel.stiffness
+        ),
+        label = "preview_stage_height"
+    )
 
     val neu = MaterialTheme.neu
-    val accentColor = Color(prefs.accentPreset.colorHex)
+    val accentColor = remember(prefs.customAccentColorHex, prefs.accentPreset) {
+        prefs.customAccentColorHex?.let(LiquidGlassEngine::parseHexColor) ?: Color(prefs.accentPreset.colorHex)
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()

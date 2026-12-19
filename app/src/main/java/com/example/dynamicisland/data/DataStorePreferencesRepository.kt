@@ -77,6 +77,13 @@ class DataStorePreferencesRepository(
         val PIXEL_MATRIX_ENABLED = booleanPreferencesKey("pixel_matrix_enabled")
         val RGB_CIRCULAR_BORDER = booleanPreferencesKey("rgb_circular_border")
         val SHOW_PIXEL_EQUALIZER = booleanPreferencesKey("show_pixel_equalizer")
+        val BORDER_WIDTH_PX = floatPreferencesKey("border_width_px")
+        val CUSTOM_BORDER_COLOR_HEX = stringPreferencesKey("custom_border_color_hex")
+        val CUSTOM_BORDER_SECONDARY_HEX = stringPreferencesKey("custom_border_secondary_hex")
+        val BORDER_GRADIENT_ENABLED = booleanPreferencesKey("border_gradient_enabled")
+        val CUSTOM_ACCENT_COLOR_HEX = stringPreferencesKey("custom_accent_color_hex")
+        val SHOW_LIVE_APP_ICON_BADGE = booleanPreferencesKey("show_live_app_icon_badge")
+        val LIVE_APP_ICON_IN_MINI_PILL = booleanPreferencesKey("live_app_icon_in_mini_pill")
 
         val SHOW_IDLE_INDICATOR_DOT = booleanPreferencesKey("show_idle_indicator_dot")
         val SHOW_EXPANDED_ARTWORK = booleanPreferencesKey("show_expanded_artwork")
@@ -131,6 +138,8 @@ class DataStorePreferencesRepository(
         val GESTURE_SENSITIVITY = floatPreferencesKey("gesture_sensitivity")
         val AUTO_HIDE_DURATION_SEC = intPreferencesKey("auto_hide_duration_sec")
         val EXPANDED_AUTO_COLLAPSE_SEC = intPreferencesKey("expanded_auto_collapse_sec")
+        val SHOW_AUTO_TIMEOUT_BAR = booleanPreferencesKey("show_auto_timeout_bar")
+        val AUTO_EXPAND_ON_ALERT = booleanPreferencesKey("auto_expand_on_alert")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val CUTOUT_PROFILE = stringPreferencesKey("cutout_profile")
@@ -182,6 +191,25 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.PIXEL_MATRIX_ENABLED] = updated.pixelMatrixEnabled
             mutablePrefs[Keys.RGB_CIRCULAR_BORDER] = updated.rgbCircularBorderEnabled
             mutablePrefs[Keys.SHOW_PIXEL_EQUALIZER] = updated.showPixelEqualizer
+            mutablePrefs[Keys.BORDER_WIDTH_PX] = updated.borderWidthPx.coerceIn(0f, 10f)
+            if (updated.customBorderColorHex.isNullOrBlank()) {
+                mutablePrefs.remove(Keys.CUSTOM_BORDER_COLOR_HEX)
+            } else {
+                mutablePrefs[Keys.CUSTOM_BORDER_COLOR_HEX] = updated.customBorderColorHex
+            }
+            if (updated.customBorderSecondaryHex.isNullOrBlank()) {
+                mutablePrefs.remove(Keys.CUSTOM_BORDER_SECONDARY_HEX)
+            } else {
+                mutablePrefs[Keys.CUSTOM_BORDER_SECONDARY_HEX] = updated.customBorderSecondaryHex
+            }
+            mutablePrefs[Keys.BORDER_GRADIENT_ENABLED] = updated.borderGradientEnabled
+            if (updated.customAccentColorHex.isNullOrBlank()) {
+                mutablePrefs.remove(Keys.CUSTOM_ACCENT_COLOR_HEX)
+            } else {
+                mutablePrefs[Keys.CUSTOM_ACCENT_COLOR_HEX] = updated.customAccentColorHex
+            }
+            mutablePrefs[Keys.SHOW_LIVE_APP_ICON_BADGE] = updated.showLiveAppIconBadge
+            mutablePrefs[Keys.LIVE_APP_ICON_IN_MINI_PILL] = updated.liveAppIconInMiniPill
             mutablePrefs[Keys.SHOW_IDLE_INDICATOR_DOT] = updated.showIdleIndicatorDot
             mutablePrefs[Keys.SHOW_EXPANDED_ARTWORK] = updated.showExpandedArtwork
             mutablePrefs[Keys.SHOW_MEDIA_SCRUBBER] = updated.showMediaScrubber
@@ -232,8 +260,10 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.SWIPE_HORIZONTAL] = updated.swipeHorizontalEnabled
             mutablePrefs[Keys.SWIPE_UP_DISMISS] = updated.swipeUpToDismissEnabled
             mutablePrefs[Keys.GESTURE_SENSITIVITY] = updated.gestureSensitivity
-            mutablePrefs[Keys.AUTO_HIDE_DURATION_SEC] = updated.autoHideDurationSec
-            mutablePrefs[Keys.EXPANDED_AUTO_COLLAPSE_SEC] = updated.expandedAutoCollapseSec
+            mutablePrefs[Keys.AUTO_HIDE_DURATION_SEC] = updated.autoHideDurationSec.coerceIn(3, 15)
+            mutablePrefs[Keys.EXPANDED_AUTO_COLLAPSE_SEC] = updated.expandedAutoCollapseSec.coerceIn(0, 20)
+            mutablePrefs[Keys.SHOW_AUTO_TIMEOUT_BAR] = updated.showAutoTimeoutBar
+            mutablePrefs[Keys.AUTO_EXPAND_ON_ALERT] = updated.autoExpandOnAlert
             mutablePrefs[Keys.HAPTIC_FEEDBACK] = updated.hapticFeedback
             mutablePrefs[Keys.AUTO_START_ON_BOOT] = updated.autoStartOnBoot
         }
@@ -290,6 +320,13 @@ class DataStorePreferencesRepository(
             pixelMatrixEnabled = prefs[Keys.PIXEL_MATRIX_ENABLED] ?: true,
             rgbCircularBorderEnabled = prefs[Keys.RGB_CIRCULAR_BORDER] ?: true,
             showPixelEqualizer = prefs[Keys.SHOW_PIXEL_EQUALIZER] ?: true,
+            borderWidthPx = (prefs[Keys.BORDER_WIDTH_PX] ?: 2f).coerceIn(0f, 10f),
+            customBorderColorHex = prefs[Keys.CUSTOM_BORDER_COLOR_HEX]?.takeIf { it.isNotBlank() },
+            customBorderSecondaryHex = prefs[Keys.CUSTOM_BORDER_SECONDARY_HEX]?.takeIf { it.isNotBlank() },
+            borderGradientEnabled = prefs[Keys.BORDER_GRADIENT_ENABLED] ?: false,
+            customAccentColorHex = prefs[Keys.CUSTOM_ACCENT_COLOR_HEX]?.takeIf { it.isNotBlank() },
+            showLiveAppIconBadge = prefs[Keys.SHOW_LIVE_APP_ICON_BADGE] ?: true,
+            liveAppIconInMiniPill = prefs[Keys.LIVE_APP_ICON_IN_MINI_PILL] ?: true,
             showIdleIndicatorDot = prefs[Keys.SHOW_IDLE_INDICATOR_DOT] ?: true,
             showExpandedArtwork = prefs[Keys.SHOW_EXPANDED_ARTWORK] ?: true,
             showMediaScrubber = prefs[Keys.SHOW_MEDIA_SCRUBBER] ?: true,
@@ -344,8 +381,10 @@ class DataStorePreferencesRepository(
             swipeHorizontalEnabled = prefs[Keys.SWIPE_HORIZONTAL] ?: true,
             swipeUpToDismissEnabled = prefs[Keys.SWIPE_UP_DISMISS] ?: true,
             gestureSensitivity = prefs[Keys.GESTURE_SENSITIVITY] ?: 1.0f,
-            autoHideDurationSec = prefs[Keys.AUTO_HIDE_DURATION_SEC] ?: 5,
-            expandedAutoCollapseSec = prefs[Keys.EXPANDED_AUTO_COLLAPSE_SEC] ?: 0,
+            autoHideDurationSec = (prefs[Keys.AUTO_HIDE_DURATION_SEC] ?: 5).coerceIn(3, 15),
+            expandedAutoCollapseSec = (prefs[Keys.EXPANDED_AUTO_COLLAPSE_SEC] ?: 5).coerceIn(0, 20),
+            showAutoTimeoutBar = prefs[Keys.SHOW_AUTO_TIMEOUT_BAR] ?: true,
+            autoExpandOnAlert = prefs[Keys.AUTO_EXPAND_ON_ALERT] ?: false,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false
         )

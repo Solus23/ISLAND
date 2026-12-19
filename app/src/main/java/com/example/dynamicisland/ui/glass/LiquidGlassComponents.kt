@@ -38,12 +38,20 @@ fun AdaptiveIslandShape(
     expandedCornerRadius: Dp,
     compactCornerRadius: Dp = 28.dp,
     reducedMotion: Boolean = false,
-    speedMultiplier: Float = 1.0f
+    speedMultiplier: Float = 1.0f,
+    dampingRatio: Float = 1.0f,
+    baseStiffness: Float = 360f
 ): RoundedCornerShape {
     val targetRadius = if (isExpanded) expandedCornerRadius else compactCornerRadius
     val animatedRadius by animateDpAsState(
         targetValue = targetRadius,
-        animationSpec = AnimationEngine.dpMorphSpec(reducedMotion, speedMultiplier),
+        animationSpec = AnimationEngine.dpMorphSpec(
+            reducedMotion = reducedMotion,
+            speedMultiplier = speedMultiplier,
+            dampingRatio = dampingRatio,
+            baseStiffness = baseStiffness,
+            isExpanding = isExpanded
+        ),
         label = "island_corner_radius"
     )
     return RoundedCornerShape(animatedRadius)
@@ -68,9 +76,14 @@ fun DarkGlassSurface(
     fxMode: AnimationFxMode = AnimationFxMode.BUBBLY_CLEAN,
     speedMultiplier: Float = 1.0f,
     rgbCircularBorderEnabled: Boolean = false,
+    borderWidthPx: Float = 2f,
+    customBorderColor: Color? = null,
+    customBorderSecondaryColor: Color? = null,
+    borderGradientEnabled: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val isPureBlack = tokens.isTrueAmoled && !isDragHighlighted
     val baseAccent = if (isDragHighlighted) ElectricCyan else tokens.accentColor
     val animatedAccent by animateColorAsState(
@@ -91,22 +104,45 @@ fun DarkGlassSurface(
         0f
     }
 
-    val borderBrush = if (effectiveHighlight > 0.08f) {
-        val blend = if (isDragHighlighted) ElectricCyan else animatedAccent
-        Brush.linearGradient(
-            colors = listOf(
-                lerpOpaque(tokens.borderColor, blend, 0.35f + effectiveHighlight * 0.45f),
-                lerpOpaque(tokens.borderColor, OriginViolet, effectiveHighlight * 0.30f),
-                tokens.borderColor
+    val clampedBorderPx = borderWidthPx.coerceIn(0f, 10f)
+    val borderWidthDp = with(density) { clampedBorderPx.toDp() }
+    val hasVisibleBorder = clampedBorderPx > 0.05f || isDragHighlighted || accentFlashProgress > 0.1f
+
+    val borderBrush = when {
+        customBorderColor != null && borderGradientEnabled -> {
+            val endColor = customBorderSecondaryColor ?: OriginViolet
+            Brush.linearGradient(colors = listOf(customBorderColor, endColor, customBorderColor))
+        }
+        customBorderColor != null -> {
+            val blended = if (isDragHighlighted) ElectricCyan else customBorderColor
+            Brush.linearGradient(colors = listOf(blended, blended))
+        }
+        effectiveHighlight > 0.08f -> {
+            val blend = if (isDragHighlighted) ElectricCyan else animatedAccent
+            Brush.linearGradient(
+                colors = listOf(
+                    lerpOpaque(tokens.borderColor, blend, 0.35f + effectiveHighlight * 0.45f),
+                    lerpOpaque(tokens.borderColor, OriginViolet, effectiveHighlight * 0.30f),
+                    tokens.borderColor
+                )
             )
-        )
-    } else {
-        Brush.linearGradient(colors = listOf(tokens.borderColor, tokens.borderColor))
+        }
+        else -> {
+            Brush.linearGradient(colors = listOf(tokens.borderColor, tokens.borderColor))
+        }
+    }
+
+    val effectiveStrokeWidth = when {
+        isDragHighlighted || accentFlashProgress > 0.1f -> maxOf(borderWidthDp, 2.dp)
+        else -> borderWidthDp
     }
 
     val shadowElevation = if (isPureBlack) 6.dp else 14.dp
 
-    val showFxBorder = fxMode != AnimationFxMode.OFF && !reducedMotion &&
+    val showFxBorder = customBorderColor == null &&
+        clampedBorderPx > 0.05f &&
+        fxMode != AnimationFxMode.OFF &&
+        !reducedMotion &&
         (showGlow || isDragHighlighted || accentFlashProgress > 0.02f || !isPureBlack)
 
     Box(
@@ -119,18 +155,25 @@ fun DarkGlassSurface(
             )
             .clip(shape)
             .background(animatedSurface)
-            .border(
-                width = if (isDragHighlighted || accentFlashProgress > 0.1f) 1.5.dp else 1.dp,
-                brush = borderBrush,
-                shape = shape
+            .then(
+                if (hasVisibleBorder) {
+                    Modifier.border(
+                        width = effectiveStrokeWidth,
+                        brush = borderBrush,
+                        shape = shape
+                    )
+                } else {
+                    Modifier
+                }
             )
             .then(
-                if (rgbCircularBorderEnabled && !reducedMotion) {
+                if (customBorderColor == null && rgbCircularBorderEnabled && clampedBorderPx > 0.05f && !reducedMotion) {
                     Modifier.dualRgbCircularBorder(
                         shape = shape,
                         enabled = true,
                         reducedMotion = false,
-                        speedMultiplier = speedMultiplier
+                        speedMultiplier = speedMultiplier,
+                        strokeWidthPx = clampedBorderPx
                     )
                 } else if (showFxBorder) {
                     Modifier.animatedFxBorder(
@@ -138,7 +181,7 @@ fun DarkGlassSurface(
                         fxMode = fxMode,
                         accentColor = if (isDragHighlighted) ElectricCyan else animatedAccent,
                         baseBorderColor = tokens.borderColor,
-                        strokeWidth = if (isDragHighlighted || accentFlashProgress > 0.1f) 2.dp else 1.5.dp,
+                        strokeWidth = effectiveStrokeWidth,
                         intensity = if (isDragHighlighted) 1.0f else effectiveHighlight.coerceAtLeast(0.5f),
                         reducedMotion = reducedMotion,
                         speedMultiplier = speedMultiplier

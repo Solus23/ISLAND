@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -101,9 +102,10 @@ fun Modifier.dualRgbCircularBorder(
     shape: Shape,
     enabled: Boolean,
     reducedMotion: Boolean,
-    speedMultiplier: Float = 1.0f
+    speedMultiplier: Float = 1.0f,
+    strokeWidthPx: Float = 1.5f
 ): Modifier = composed {
-    if (!enabled || reducedMotion) return@composed this
+    if (!enabled || reducedMotion || strokeWidthPx <= 0.05f) return@composed this
 
     val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
     val duration = (2600 / clampedSpeed).toInt().coerceAtLeast(1100)
@@ -118,6 +120,7 @@ fun Modifier.dualRgbCircularBorder(
         label = "rgb_halo_angle"
     )
     val rotateMatrix = remember { android.graphics.Matrix() }
+    val clampedStroke = strokeWidthPx.coerceIn(0.5f, 10f)
 
     this.drawWithContent {
         drawContent()
@@ -137,13 +140,13 @@ fun Modifier.dualRgbCircularBorder(
             outline = outline,
             brush = sweepBrush,
             alpha = 0.34f,
-            style = Stroke(width = 3f)
+            style = Stroke(width = clampedStroke + 1.5f)
         )
         drawOutline(
             outline = outline,
             brush = sweepBrush,
             alpha = 0.96f,
-            style = Stroke(width = 1.15f)
+            style = Stroke(width = clampedStroke)
         )
     }
 }
@@ -168,15 +171,26 @@ fun BatchedPixelMatrixCanvas(
     transferFraction: Float? = null,
     modifier: Modifier = Modifier
 ) {
-    if (!pixelMatrixEnabled && petStyle == NotchPetStyle.NONE) return
+    val shouldShowPet = isIdleCollar && petStyle != NotchPetStyle.NONE
+    val shouldDrawMatrix = pixelMatrixEnabled && !isIdleCollar
+    val petAlpha by animateFloatAsState(
+        targetValue = if (shouldShowPet) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 80 else 220,
+            easing = FastOutSlowInEasing
+        ),
+        label = "pixel_pet_alpha"
+    )
+    val shouldAnimatePet = shouldShowPet && !reducedMotion
+    val needsWaveLoop = !reducedMotion && (shouldDrawMatrix || shouldAnimatePet)
+
+    if (!shouldDrawMatrix && !shouldShowPet && petAlpha <= 0.01f) return
 
     val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
     val wavePhase: Float
     val shimmerSweep: Float
-    if (reducedMotion) {
-        wavePhase = 0f
-        shimmerSweep = -1f
-    } else {
+    val patrolProgress: Float
+    if (needsWaveLoop) {
         val infinite = rememberInfiniteTransition(label = "pixel_matrix_loop")
         val wave by infinite.animateFloat(
             initialValue = 0f,
@@ -204,17 +218,41 @@ fun BatchedPixelMatrixCanvas(
         )
         wavePhase = wave
         shimmerSweep = shimmer
+    } else {
+        wavePhase = 0f
+        shimmerSweep = -1f
+    }
+
+    if (shouldAnimatePet) {
+        val patrolInfinite = rememberInfiniteTransition(label = "pixel_pet_patrol")
+        val patrol by patrolInfinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = (5200 / clampedSpeed).toInt().coerceAtLeast(2800),
+                    easing = FastOutSlowInEasing
+                ),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pixel_pet_patrol_x"
+        )
+        patrolProgress = patrol
+    } else {
+        patrolProgress = 0.5f
     }
 
     val subtlePoints = remember { ArrayList<Offset>(96) }
     val brightPoints = remember { ArrayList<Offset>(64) }
+    val petPoints = remember { ArrayList<Offset>(20) }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         subtlePoints.clear()
         brightPoints.clear()
+        petPoints.clear()
 
         val dotDiameter = 2.4.dp.toPx()
-        if (pixelMatrixEnabled && !isIdleCollar) {
+        if (shouldDrawMatrix) {
             val cols = 26
             val rows = 7
             val stepX = size.width / (cols + 1)
@@ -247,15 +285,24 @@ fun BatchedPixelMatrixCanvas(
             }
         }
 
-        if (petStyle != NotchPetStyle.NONE) {
+        if (petStyle != NotchPetStyle.NONE && petAlpha > 0.01f) {
             val isJumping = !reducedMotion && (System.currentTimeMillis() - petJumpTick) < 420L
             val jumpOffset = if (isJumping) -2.8.dp.toPx() else 0f
-            val bobY = if (reducedMotion) 0f else {
-                sin(wavePhase * (if (isPetSleeping) 0.5f else 1.5f)) * 1.1.dp.toPx() + jumpOffset
+            val walkHop = if (reducedMotion || isPetSleeping) 0f else {
+                // Soft step-hop that settles at the edges when turning around.
+                val speedEnvelope = sin(patrolProgress * PI.toFloat()).coerceIn(0f, 1f)
+                -abs(sin(patrolProgress * PI.toFloat() * 7f)) * 1.4.dp.toPx() * speedEnvelope
             }
-            val baseX = size.width * 0.72f
-            val baseY = size.height * 0.60f + bobY
+            val bobY = if (reducedMotion) 0f else {
+                sin(wavePhase * (if (isPetSleeping) 0.5f else 1.2f)) * 0.85.dp.toPx() + walkHop + jumpOffset
+            }
             val pStep = 2.0.dp.toPx()
+            val spriteWidth = 4f * pStep
+            val safeMarginX = 16.dp.toPx()
+            val minX = safeMarginX.coerceAtMost(((size.width - spriteWidth) * 0.5f).coerceAtLeast(0f))
+            val maxX = (size.width - safeMarginX - spriteWidth).coerceAtLeast(minX)
+            val baseX = minX + (maxX - minX) * patrolProgress
+            val baseY = size.height * 0.56f + bobY
             val sprite = when (petStyle) {
                 NotchPetStyle.CYBER_CAT -> CatSprite
                 NotchPetStyle.GHOST -> GhostSprite
@@ -263,11 +310,11 @@ fun BatchedPixelMatrixCanvas(
                 NotchPetStyle.NONE -> emptyList()
             }
             for ((dx, dy) in sprite) {
-                brightPoints.add(Offset(baseX + dx * pStep, baseY + dy * pStep))
+                petPoints.add(Offset(baseX + dx * pStep, baseY + dy * pStep))
             }
             if (isPetWearingHeadphones && petStyle != NotchPetStyle.ORB) {
-                brightPoints.add(Offset(baseX - pStep, baseY - pStep))
-                brightPoints.add(Offset(baseX + 4 * pStep, baseY - pStep))
+                petPoints.add(Offset(baseX - pStep, baseY - pStep))
+                petPoints.add(Offset(baseX + 4 * pStep, baseY - pStep))
             }
         }
 
@@ -287,6 +334,15 @@ fun BatchedPixelMatrixCanvas(
                 pointMode = PointMode.Points,
                 color = accentColor.copy(alpha = 0.86f * pulseFactor),
                 strokeWidth = dotDiameter * 1.12f,
+                cap = StrokeCap.Round
+            )
+        }
+        if (petPoints.isNotEmpty()) {
+            drawPoints(
+                points = petPoints,
+                pointMode = PointMode.Points,
+                color = accentColor.copy(alpha = 0.90f * petAlpha),
+                strokeWidth = dotDiameter * 1.14f,
                 cap = StrokeCap.Round
             )
         }

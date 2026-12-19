@@ -129,8 +129,8 @@
     <string name="reduced_motion_label">Reduced Motion</string>
     <string name="reduced_motion_desc">Use crisp fades instead of spring morphing</string>
     <string name="visibility_section_title">Visibility &amp; Context</string>
-    <string name="hide_when_idle_label">Hide Pill When Idle</string>
-    <string name="hide_when_idle_desc">Keep the status bar clean until an activity starts (OriginOS style)</string>
+    <string name="hide_when_idle_label">Show Only When Active</string>
+    <string name="hide_when_idle_desc">Hide the pill when idle — it appears automatically as soon as a real activity starts</string>
     <string name="hide_in_landscape_label">Hide in Fullscreen / Landscape</string>
     <string name="hide_in_landscape_desc">Step out of the way while watching videos or gaming horizontally</string>
     <string name="show_on_lock_screen_label">Show on Lock Screen</string>
@@ -240,4 +240,29 @@
     <string name="backup_section_desc">Export or import all Dynamic Island preferences as a local JSON file with zero storage permissions</string>
     <string name="export_backup_btn">Export Settings</string>
     <string name="import_backup_btn">Import Backup</string>
+
+    <!-- Border Customizer & Live App Icon -->
+    <string name="border_customizer_title">Pill Border &amp; Color Customizer</string>
+    <string name="border_customizer_subtitle">Set exact thickness (0–10 px) and pick solid or gradient border colors</string>
+    <string name="border_width_px_label">Border Thickness</string>
+    <string name="border_gradient_label">Two-Color Gradient Border</string>
+    <string name="border_gradient_desc">Blend smoothly from primary color to secondary color around the pill</string>
+    <string name="pick_border_primary_btn">Border Color</string>
+    <string name="pick_border_secondary_btn">Gradient End</string>
+    <string name="pick_custom_accent_btn">Custom Accent Picker</string>
+    <string name="live_app_icon_badge_label">Live Activity App Icon</string>
+    <string name="live_app_icon_badge_desc">Display the active app\'s small real icon on the pill or beside it</string>
+    <string name="live_app_icon_mini_pill_label">Show as Mini Pill</string>
+    <string name="live_app_icon_mini_pill_desc">Float a separate mini app-icon pill instead of a corner badge</string>
+
+    <!-- Auto-Timer Out Pill -->
+    <string name="auto_timer_out_title">Auto-Timer Out Pill</string>
+    <string name="auto_timer_out_subtitle">Customize how long compact alerts and extended pills stay open before shrinking or hiding</string>
+    <string name="compact_auto_hide_label">Compact Pill Auto-Hide</string>
+    <string name="expanded_timeout_label">Extended Pill Auto-Collapse</string>
+    <string name="show_timeout_bar_label">Show Timeout Progress Bar</string>
+    <string name="show_timeout_bar_desc">Display a subtle countdown bar along the bottom edge of the extended pill</string>
+    <string name="auto_expand_alert_label">Auto-Extend on New Alerts</string>
+    <string name="auto_expand_alert_desc">Smoothly extend the pill when calls or urgent notifications arrive, then auto-collapse</string>
+    <string name="reset_timeout_defaults_btn">Reset Timeout Defaults</string>
 </resources>
