@@ -65,6 +65,11 @@ class PermissionManager(private val context: Context) {
             Manifest.permission.READ_PHONE_STATE
         ) == PackageManager.PERMISSION_GRANTED
 
+        val answerPhoneCallsGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ANSWER_PHONE_CALLS
+        ) == PackageManager.PERMISSION_GRANTED
+
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignoringBattery = runCatching {
             powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
@@ -79,6 +84,7 @@ class PermissionManager(private val context: Context) {
             postNotificationsGranted = postNotifGranted,
             bluetoothConnectGranted = bluetoothGranted,
             readPhoneStateGranted = phoneStateGranted,
+            answerPhoneCallsGranted = answerPhoneCallsGranted,
             accessibilityServiceEnabled = accessibilityEnabled,
             ignoringBatteryOptimizations = ignoringBattery,
             writeSecureSettingsGranted = secureSettingsGranted

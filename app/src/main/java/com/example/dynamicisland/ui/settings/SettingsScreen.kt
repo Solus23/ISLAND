@@ -391,7 +391,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.perm_phone_title),
                     description = stringResource(R.string.perm_phone_desc),
                     icon = Icons.Rounded.Call,
-                    isGranted = permissions.readPhoneStateGranted,
+                    isGranted = permissions.readPhoneStateGranted && permissions.answerPhoneCallsGranted,
                     isOptional = true,
                     onGrantClick = onRequestPhoneState,
                     testTag = "perm_phone_btn"

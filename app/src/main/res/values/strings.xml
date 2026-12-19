@@ -50,8 +50,8 @@
     <string name="perm_post_notif_desc">Allows the lightweight foreground service indicator and dashboard test alerts.</string>
     <string name="perm_bluetooth_title">Bluetooth Devices</string>
     <string name="perm_bluetooth_desc">Detects connected wireless audio accessories and supported battery telemetry.</string>
-    <string name="perm_phone_title">Call Status Detection</string>
-    <string name="perm_phone_desc">Optional permission to show active call state and elapsed duration without replacing your dialer.</string>
+    <string name="perm_phone_title">Call Status &amp; Controls</string>
+    <string name="perm_phone_desc">Optional permissions to display active call duration and let you answer or end calls from the island when a calling app lacks notification buttons.</string>
     <string name="grant_permission">Grant</string>
     <string name="permission_granted">Granted</string>
     <string name="permission_missing">Missing</string>

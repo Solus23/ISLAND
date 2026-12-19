@@ -6,6 +6,7 @@ data class PermissionSnapshot(
     val postNotificationsGranted: Boolean = false,
     val bluetoothConnectGranted: Boolean = false,
     val readPhoneStateGranted: Boolean = false,
+    val answerPhoneCallsGranted: Boolean = false,
     val accessibilityServiceEnabled: Boolean = false,
     val ignoringBatteryOptimizations: Boolean = false,
     val writeSecureSettingsGranted: Boolean = false

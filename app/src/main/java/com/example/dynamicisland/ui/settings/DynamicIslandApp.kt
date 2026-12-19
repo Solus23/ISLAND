@@ -102,7 +102,7 @@ fun DynamicIslandApp(
         onResult = { viewModel.refreshPermissions() }
     )
     val phoneStateLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
         onResult = { viewModel.refreshPermissions() }
     )
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -188,7 +188,12 @@ fun DynamicIslandApp(
             }
         }
         val requestPhone: () -> Unit = {
-            phoneStateLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+            phoneStateLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_PHONE_STATE,
+                    Manifest.permission.ANSWER_PHONE_CALLS
+                )
+            )
         }
 
         CompositionLocalProvider(
