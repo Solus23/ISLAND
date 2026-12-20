@@ -278,10 +278,16 @@ fun ExpandedIslandContent(
             )
         }
 
+        val nonMediaReveal = if (primaryActivity !is IslandActivity.MediaPlayback && !showContextMenu) {
+            Modifier.progressiveReveal(RevealSlot.BODY)
+        } else {
+            Modifier
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .then(nonMediaReveal)
                 .verticalScroll(rememberScrollState()),
             contentAlignment = Alignment.Center
         ) {

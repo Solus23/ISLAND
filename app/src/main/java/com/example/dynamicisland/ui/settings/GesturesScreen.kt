@@ -278,6 +278,24 @@ fun GesturesScreen(
                     onCheckedChange = { v -> onUpdatePrefs { it.copy(autoExpandOnAlert = v) } },
                     testTag = "gestures_toggle_auto_expand"
                 )
+                ToggleSettingRow(
+                    title = "Finger-Tracking Expansion (341)",
+                    subtitle = "Drag vertically to expand or collapse with snap-point release",
+                    icon = Icons.Rounded.TouchApp,
+                    checked = prefs.fingerTrackingExpansionEnabled,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(fingerTrackingExpansionEnabled = v) } },
+                    testTag = "gestures_toggle_finger_tracking"
+                )
+                if (prefs.fingerTrackingExpansionEnabled) {
+                    SliderSettingRow(
+                        label = "Tracking Sensitivity",
+                        value = prefs.fingerTrackingSensitivity,
+                        valueRange = 0.5f..2.0f,
+                        valueFormatter = { String.format("%.2fx", it) },
+                        onValueChange = { v -> onUpdatePrefs { it.copy(fingerTrackingSensitivity = v) } },
+                        testTag = "gestures_slider_finger_sensitivity"
+                    )
+                }
             }
         }
     }

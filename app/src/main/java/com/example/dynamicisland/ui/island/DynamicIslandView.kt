@@ -78,6 +78,11 @@ import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.LocalPillFontPack
+import com.example.ui.theme.buildAppTypography
+import com.example.ui.theme.displayFamily
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -800,6 +805,17 @@ fun DynamicIslandView(
                         compactElevationDp = 6.dp,
                         expandedElevationDp = 14.dp
                     ) {
+                        val pillTypography = remember(prefs.pillFontPack) {
+                            buildAppTypography(prefs.pillFontPack)
+                        }
+                        MaterialTheme(
+                            colorScheme = MaterialTheme.colorScheme,
+                            typography = pillTypography,
+                            shapes = MaterialTheme.shapes
+                        ) {
+                        ProvideTextStyle(
+                            value = LocalTextStyle.current.copy(fontFamily = prefs.pillFontPack.displayFamily())
+                        ) {
                         CompositionLocalProvider(
                             LocalExpansionProgress provides currentExpansionProgress,
                             LocalPillTransitionConfig provides transitionConfig,
@@ -892,6 +908,29 @@ fun DynamicIslandView(
                                     }
                                     if (showCompactLayer && !isDragMode && !idleHubOpen) {
                                         val compactActivity = primary ?: lastRenderedPrimary
+                                        val singleCompactProgress: Float? = when (compactActivity) {
+                                            is IslandActivity.MediaPlayback -> if (compactActivity.durationMs > 0L) {
+                                                (compactActivity.positionMs.toFloat() / compactActivity.durationMs.toFloat()).coerceIn(0f, 1f)
+                                            } else null
+                                            is IslandActivity.TimerActivity -> if (compactActivity.totalDurationMs > 0L) {
+                                                (compactActivity.remainingMs.toFloat() / compactActivity.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+                                            } else null
+                                            is IslandActivity.LiveProgressActivity -> if (!compactActivity.isIndeterminate) {
+                                                compactActivity.progress.coerceIn(0f, 1f)
+                                            } else null
+                                            is IslandActivity.BatteryStatus -> if (compactActivity.isCharging) {
+                                                (compactActivity.percentage / 100f).coerceIn(0f, 1f)
+                                            } else null
+                                            else -> null
+                                        }
+                                        val singleCompactProgressActive = when (compactActivity) {
+                                            is IslandActivity.MediaPlayback -> compactActivity.isPlaying
+                                            is IslandActivity.TimerActivity -> compactActivity.isRunning
+                                            is IslandActivity.BatteryStatus -> compactActivity.isCharging
+                                            is IslandActivity.LiveProgressActivity -> true
+                                            else -> false
+                                        }
+                                        val singleHasBottomRail = singleCompactProgress != null
                                         Box(
                                             modifier = Modifier
                                                 .requiredWidth(compactAnchorDp)
@@ -920,7 +959,16 @@ fun DynamicIslandView(
                                                 transferFraction = (compactActivity as? IslandActivity.LiveProgressActivity)
                                                     ?.takeIf { !it.isIndeterminate }?.progress,
                                                 cutoutExclusionWidthDp = cutoutNoGoWidthDp,
-                                                hasBottomProgressRail = false,
+                                                hasBottomProgressRail = singleHasBottomRail,
+                                                modifier = Modifier.matchParentSize()
+                                            )
+                                            CompactWingProgressRail(
+                                                progress = singleCompactProgress,
+                                                accentColor = tokens.accentColor,
+                                                cutoutExclusionWidthDp = cutoutNoGoWidthDp,
+                                                isActive = singleCompactProgressActive,
+                                                reducedMotion = prefs.reducedMotion,
+                                                progressKey = compactActivity?.id,
                                                 modifier = Modifier.matchParentSize()
                                             )
                                             CompactIslandContent(
@@ -934,7 +982,7 @@ fun DynamicIslandView(
                                                 activityCount = uiState.activities.size,
                                                 cutoutNoGoWidthDp = 0f,
                                                 hasPixelFlow = prefs.pixelMatrixEnabled,
-                                                hasBottomProgressRail = false
+                                                hasBottomProgressRail = singleHasBottomRail
                                             )
                                         }
                                     }
@@ -1156,6 +1204,8 @@ fun DynamicIslandView(
                                 cutoutExclusionWidthDp = 0f,
                                 modifier = Modifier.matchParentSize()
                             )
+                        }
+                        }
                         }
                         }
                     }

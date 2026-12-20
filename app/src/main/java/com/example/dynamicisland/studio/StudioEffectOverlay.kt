@@ -190,15 +190,5 @@ fun StudioEffectOverlay(
                 )
             }
         }
-        // Keep the physical camera cutout no-go zone completely clear of overlays
-        val cutoutPx = cutoutExclusionWidthDp.dp.toPx()
-        if (cutoutPx > 0f) {
-            val left = (w - cutoutPx) / 2f
-            drawRect(
-                color = Color.Black,
-                topLeft = Offset(left, 0f),
-                size = Size(cutoutPx, h)
-            )
-        }
     }
 }

@@ -608,55 +608,15 @@ fun AppearanceScreen(
             }
         }
 
-        // Camera Cutout & Geometry Card
+        // Pill Size & Geometry Card
         item {
             GlassDashboardCard {
                 Text(
-                    text = "Camera Cutout & Geometry",
+                    text = "Pill Size & Geometry",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = neu.ink
                 )
-
-                Text(
-                    text = stringResource(R.string.cutout_profile_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = neu.mutedInk
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CutoutProfile.entries.forEach { profile ->
-                        NeumorphicPillButton(
-                            text = profile.label,
-                            onClick = { onApplyCutoutProfile(profile) },
-                            emphasized = prefs.cutoutProfile == profile,
-                            modifier = Modifier.testTag("cutout_profile_${profile.name.lowercase()}")
-                        )
-                    }
-                }
-
-                NeumorphicPillButton(
-                    text = stringResource(R.string.auto_align_cutout_btn),
-                    icon = Icons.Rounded.CenterFocusStrong,
-                    onClick = onAutoAlignCutout,
-                    emphasized = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("auto_align_cutout_btn")
-                )
-
-                NeumorphicInsetPanel(contentPadding = 10.dp) {
-                    Text(
-                        text = cutoutSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = neu.mutedInk,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
 
                 SliderSettingRow(
                     label = stringResource(R.string.pill_width_label),
