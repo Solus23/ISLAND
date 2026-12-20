@@ -107,6 +107,18 @@ enum class CutoutProfile(val label: String, val subtitle: String) {
     CUSTOM("Manual", "Use custom sliders or drag position")
 }
 
+enum class CutoutProtectionMode(val label: String) {
+    AUTO("Auto"),
+    MANUAL("Manual"),
+    HYBRID("Hybrid")
+}
+
+enum class PerformanceMode(val label: String, val particleScale: Float, val frameCapHint: Int) {
+    BATTERY_SAVER("Battery Saver", 0.35f, 30),
+    BALANCED("Balanced", 0.75f, 60),
+    HIGH_ANIMATION("High FX", 1.0f, 90)
+}
+
 data class PerAppRule(
     val packageName: String,
     val notificationsEnabled: Boolean = true,
@@ -341,5 +353,29 @@ data class IslandPreferences(
     val showAutoTimeoutBar: Boolean = true,
     val autoExpandOnAlert: Boolean = false,
     val hapticFeedback: Boolean = true,
-    val autoStartOnBoot: Boolean = false
+    val autoStartOnBoot: Boolean = false,
+
+    // Music expanded cover-art backdrop
+    val showExpandedMediaBackdrop: Boolean = true,
+
+    // Non-secret Gemini AI Assistant & Wake Word settings (API key is stored separately in Android Keystore)
+    val wakeWordEnabled: Boolean = false,
+    val wakePhrase: String = "Hey Island",
+    val aiAgentModel: String = "gemini-3.8-flash",
+    val aiLiveModel: String = "gemini-live-1",
+    val aiSpeakReplies: Boolean = true,
+    val aiAllowNotifActions: Boolean = false,
+
+    // Screen Recording Protection, Camera Cutout Protection, Profiles & Performance
+    val hideDuringScreenRecording: Boolean = true,
+    val manualHideIsland: Boolean = false,
+    val cutoutProtectionMode: CutoutProtectionMode = CutoutProtectionMode.AUTO,
+    val cutoutManualWidthDp: Float = 0f,
+    val cutoutManualHeightDp: Float = 0f,
+    val cutoutManualPaddingDp: Float = 4f,
+    val activeProfileId: String = "everyday",
+    val performanceMode: PerformanceMode = PerformanceMode.BALANCED,
+    val spatialAudioEnabled: Boolean = false,
+    val spatialAudioVolume: Float = 0.6f,
+    val aiMemoryEnabled: Boolean = true
 )

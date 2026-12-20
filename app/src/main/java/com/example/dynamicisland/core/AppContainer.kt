@@ -3,6 +3,19 @@ package com.example.dynamicisland.core
 import android.content.Context
 import android.content.Intent
 import android.view.DisplayCutout
+import com.example.dynamicisland.ai.GeminiAgentEngine
+import com.example.dynamicisland.ai.GeminiDeviceToolExecutor
+import com.example.dynamicisland.ai.GeminiLiveWsClient
+import com.example.dynamicisland.ai.GeminiRestClient
+import com.example.dynamicisland.ai.SecureApiKeyStore
+import com.example.dynamicisland.ai.WakeWordService
+import com.example.dynamicisland.ai.expansion.AgentOrchestrator
+import com.example.dynamicisland.ai.expansion.ConversationHistoryManager
+import com.example.dynamicisland.ai.expansion.CrossDeviceManager
+import com.example.dynamicisland.ai.expansion.PersonalMemoryManager
+import com.example.dynamicisland.ai.expansion.SpatialAudioFeedbackManager
+import com.example.dynamicisland.cursor.CursorDesignManager
+import com.example.dynamicisland.studio.AnimationEventManager
 import com.example.dynamicisland.data.DataStorePreferencesRepository
 import com.example.dynamicisland.data.NotificationHistoryRepository
 import com.example.dynamicisland.domain.model.ActivityType
@@ -60,6 +73,64 @@ class AppContainer(val appContext: Context) {
     val privacyIndicatorIntegration = PrivacyIndicatorIntegration(appContext, activityManager)
     val deviceStatusMonitor = DeviceStatusMonitor(appContext, activityManager)
     val testNotificationHelper = TestNotificationHelper(appContext)
+
+    val secureApiKeyStore = SecureApiKeyStore(appContext)
+    val geminiRestClient = GeminiRestClient()
+    val geminiToolExecutor = GeminiDeviceToolExecutor(
+        context = appContext,
+        activityManager = activityManager,
+        timerIntegration = timerIntegration,
+        mediaIntegration = mediaIntegration,
+        allowNotificationActions = { currentPreferences.aiAllowNotifActions }
+    )
+    val geminiAgentEngine = GeminiAgentEngine(
+        context = appContext,
+        keyStore = secureApiKeyStore,
+        restClient = geminiRestClient,
+        toolExecutor = geminiToolExecutor,
+        activityManager = activityManager,
+        prefsProvider = { currentPreferences },
+        scope = applicationScope
+    )
+    val geminiLiveClient = GeminiLiveWsClient(
+        keyStore = secureApiKeyStore,
+        toolExecutor = geminiToolExecutor,
+        activityManager = activityManager,
+        prefsProvider = { currentPreferences },
+        scope = applicationScope
+    )
+
+    val animationEventManager = AnimationEventManager(appContext)
+    val personalMemoryManager = PersonalMemoryManager(appContext)
+    val conversationHistoryManager = ConversationHistoryManager(appContext)
+    val agentOrchestrator = AgentOrchestrator()
+    val spatialAudioManager = SpatialAudioFeedbackManager(appContext)
+    val crossDeviceManager = CrossDeviceManager(appContext)
+    val cursorDesignManager = CursorDesignManager(appContext)
+
+    data class AiLaunchRequest(
+        val id: Long = System.currentTimeMillis(),
+        val startLive: Boolean = false,
+        val startVision: Boolean = false,
+        val autoListen: Boolean = false
+    )
+
+    private val _aiLaunchRequest = MutableStateFlow<AiLaunchRequest?>(null)
+    val aiLaunchRequest: StateFlow<AiLaunchRequest?> = _aiLaunchRequest.asStateFlow()
+
+    fun consumeAiLaunchRequest() {
+        _aiLaunchRequest.value = null
+    }
+
+    fun openAiScreen(startLive: Boolean = false, startVision: Boolean = false, autoListen: Boolean = false) {
+        _aiLaunchRequest.value = AiLaunchRequest(
+            id = System.nanoTime(),
+            startLive = startLive,
+            startVision = startVision,
+            autoListen = autoListen
+        )
+        launchSelf()
+    }
 
     private val _preferencesState = MutableStateFlow(IslandPreferences())
     val preferencesState: StateFlow<IslandPreferences> = _preferencesState.asStateFlow()
@@ -120,6 +191,9 @@ class AppContainer(val appContext: Context) {
         privacyIndicatorIntegration.stop()
         deviceStatusMonitor.stop()
         timerIntegration.stopAll()
+        geminiLiveClient.stopSession()
+        geminiAgentEngine.stopAndClearCard()
+        WakeWordService.stop(appContext)
     }
 
     fun setOverlayServiceStatus(
@@ -349,6 +423,17 @@ class AppContainer(val appContext: Context) {
         }
         if (!prefs.enableLiveProgress && !prefs.enableNavigationPill && !prefs.enableDownloadProgress) {
             activityManager.removeByType(ActivityType.LIVE_PROGRESS)
+        }
+        val micGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+            appContext,
+            android.Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (prefs.wakeWordEnabled && micGranted && secureApiKeyStore.hasApiKey()) {
+            if (!WakeWordService.isRunning.value) {
+                WakeWordService.start(appContext)
+            }
+        } else if (WakeWordService.isRunning.value) {
+            WakeWordService.stop(appContext)
         }
     }
 }

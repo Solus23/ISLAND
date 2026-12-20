@@ -14,6 +14,7 @@ import com.example.dynamicisland.domain.model.AccentPreset
 import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.CutoutProfile
+import com.example.dynamicisland.domain.model.CutoutProtectionMode
 import com.example.dynamicisland.domain.model.GlassClarity
 import com.example.dynamicisland.domain.model.GlassTone
 import com.example.dynamicisland.domain.model.IdleTapAction
@@ -24,6 +25,7 @@ import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.LongPressAction
 import com.example.dynamicisland.domain.model.NotchPetStyle
 import com.example.dynamicisland.domain.model.PerAppRule
+import com.example.dynamicisland.domain.model.PerformanceMode
 import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.TapAction
 import com.example.dynamicisland.domain.repository.PreferencesRepository
@@ -147,6 +149,24 @@ class DataStorePreferencesRepository(
         val DOUBLE_TAP_OPENS_APP = booleanPreferencesKey("double_tap_opens_app")
         val DRAG_REPOSITION_ENABLED = booleanPreferencesKey("drag_reposition_enabled")
         val PER_APP_RULES_JSON = stringPreferencesKey("per_app_rules_json")
+        val SHOW_EXPANDED_MEDIA_BACKDROP = booleanPreferencesKey("show_expanded_media_backdrop")
+        val WAKE_WORD_ENABLED = booleanPreferencesKey("wake_word_enabled")
+        val WAKE_PHRASE = stringPreferencesKey("wake_phrase")
+        val AI_AGENT_MODEL = stringPreferencesKey("ai_agent_model")
+        val AI_LIVE_MODEL = stringPreferencesKey("ai_live_model")
+        val AI_SPEAK_REPLIES = booleanPreferencesKey("ai_speak_replies")
+        val AI_ALLOW_NOTIF_ACTIONS = booleanPreferencesKey("ai_allow_notif_actions")
+        val HIDE_DURING_SCREEN_RECORDING = booleanPreferencesKey("hide_during_screen_recording")
+        val MANUAL_HIDE_ISLAND = booleanPreferencesKey("manual_hide_island")
+        val CUTOUT_PROTECTION_MODE = stringPreferencesKey("cutout_protection_mode")
+        val CUTOUT_MANUAL_WIDTH_DP = floatPreferencesKey("cutout_manual_width_dp")
+        val CUTOUT_MANUAL_HEIGHT_DP = floatPreferencesKey("cutout_manual_height_dp")
+        val CUTOUT_MANUAL_PADDING_DP = floatPreferencesKey("cutout_manual_padding_dp")
+        val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
+        val PERFORMANCE_MODE = stringPreferencesKey("performance_mode")
+        val SPATIAL_AUDIO_ENABLED = booleanPreferencesKey("spatial_audio_enabled")
+        val SPATIAL_AUDIO_VOLUME = floatPreferencesKey("spatial_audio_volume")
+        val AI_MEMORY_ENABLED = booleanPreferencesKey("ai_memory_enabled")
     }
 
     override val preferences: Flow<IslandPreferences> = context.islandDataStore.data.map(::mapPreferences)
@@ -266,6 +286,24 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.AUTO_EXPAND_ON_ALERT] = updated.autoExpandOnAlert
             mutablePrefs[Keys.HAPTIC_FEEDBACK] = updated.hapticFeedback
             mutablePrefs[Keys.AUTO_START_ON_BOOT] = updated.autoStartOnBoot
+            mutablePrefs[Keys.SHOW_EXPANDED_MEDIA_BACKDROP] = updated.showExpandedMediaBackdrop
+            mutablePrefs[Keys.WAKE_WORD_ENABLED] = updated.wakeWordEnabled
+            mutablePrefs[Keys.WAKE_PHRASE] = updated.wakePhrase.ifBlank { "Hey Island" }.take(40)
+            mutablePrefs[Keys.AI_AGENT_MODEL] = updated.aiAgentModel.ifBlank { "gemini-3.8-flash" }.take(80)
+            mutablePrefs[Keys.AI_LIVE_MODEL] = updated.aiLiveModel.ifBlank { "gemini-live-1" }.take(80)
+            mutablePrefs[Keys.AI_SPEAK_REPLIES] = updated.aiSpeakReplies
+            mutablePrefs[Keys.AI_ALLOW_NOTIF_ACTIONS] = updated.aiAllowNotifActions
+            mutablePrefs[Keys.HIDE_DURING_SCREEN_RECORDING] = updated.hideDuringScreenRecording
+            mutablePrefs[Keys.MANUAL_HIDE_ISLAND] = updated.manualHideIsland
+            mutablePrefs[Keys.CUTOUT_PROTECTION_MODE] = updated.cutoutProtectionMode.name
+            mutablePrefs[Keys.CUTOUT_MANUAL_WIDTH_DP] = updated.cutoutManualWidthDp.coerceIn(0f, 160f)
+            mutablePrefs[Keys.CUTOUT_MANUAL_HEIGHT_DP] = updated.cutoutManualHeightDp.coerceIn(0f, 72f)
+            mutablePrefs[Keys.CUTOUT_MANUAL_PADDING_DP] = updated.cutoutManualPaddingDp.coerceIn(0f, 16f)
+            mutablePrefs[Keys.ACTIVE_PROFILE_ID] = updated.activeProfileId.ifBlank { "everyday" }.take(40)
+            mutablePrefs[Keys.PERFORMANCE_MODE] = updated.performanceMode.name
+            mutablePrefs[Keys.SPATIAL_AUDIO_ENABLED] = updated.spatialAudioEnabled
+            mutablePrefs[Keys.SPATIAL_AUDIO_VOLUME] = updated.spatialAudioVolume.coerceIn(0f, 1f)
+            mutablePrefs[Keys.AI_MEMORY_ENABLED] = updated.aiMemoryEnabled
         }
     }
 
@@ -386,7 +424,29 @@ class DataStorePreferencesRepository(
             showAutoTimeoutBar = prefs[Keys.SHOW_AUTO_TIMEOUT_BAR] ?: true,
             autoExpandOnAlert = prefs[Keys.AUTO_EXPAND_ON_ALERT] ?: false,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
-            autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false
+            autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
+            showExpandedMediaBackdrop = prefs[Keys.SHOW_EXPANDED_MEDIA_BACKDROP] ?: true,
+            wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
+            wakePhrase = prefs[Keys.WAKE_PHRASE]?.takeIf { it.isNotBlank() } ?: "Hey Island",
+            aiAgentModel = prefs[Keys.AI_AGENT_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-3.8-flash",
+            aiLiveModel = prefs[Keys.AI_LIVE_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-live-1",
+            aiSpeakReplies = prefs[Keys.AI_SPEAK_REPLIES] ?: true,
+            aiAllowNotifActions = prefs[Keys.AI_ALLOW_NOTIF_ACTIONS] ?: false,
+            hideDuringScreenRecording = prefs[Keys.HIDE_DURING_SCREEN_RECORDING] ?: true,
+            manualHideIsland = prefs[Keys.MANUAL_HIDE_ISLAND] ?: false,
+            cutoutProtectionMode = prefs[Keys.CUTOUT_PROTECTION_MODE]?.let {
+                runCatching { CutoutProtectionMode.valueOf(it) }.getOrNull()
+            } ?: CutoutProtectionMode.AUTO,
+            cutoutManualWidthDp = (prefs[Keys.CUTOUT_MANUAL_WIDTH_DP] ?: 0f).coerceIn(0f, 160f),
+            cutoutManualHeightDp = (prefs[Keys.CUTOUT_MANUAL_HEIGHT_DP] ?: 0f).coerceIn(0f, 72f),
+            cutoutManualPaddingDp = (prefs[Keys.CUTOUT_MANUAL_PADDING_DP] ?: 4f).coerceIn(0f, 16f),
+            activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: "everyday",
+            performanceMode = prefs[Keys.PERFORMANCE_MODE]?.let {
+                runCatching { PerformanceMode.valueOf(it) }.getOrNull()
+            } ?: PerformanceMode.BALANCED,
+            spatialAudioEnabled = prefs[Keys.SPATIAL_AUDIO_ENABLED] ?: false,
+            spatialAudioVolume = (prefs[Keys.SPATIAL_AUDIO_VOLUME] ?: 0.6f).coerceIn(0f, 1f),
+            aiMemoryEnabled = prefs[Keys.AI_MEMORY_ENABLED] ?: true
         )
     }
 

@@ -479,12 +479,12 @@ fun QuickCalcBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(CharcoalInset)
-            .border(1.dp, CharcoalBorder, RoundedCornerShape(12.dp))
-            .padding(8.dp)
+            .border(1.dp, CharcoalBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 6.dp, vertical = 5.dp)
             .testTag("quick_calc_bar"),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -494,44 +494,46 @@ fun QuickCalcBar(
             Text(
                 text = expr.ifEmpty { "Quick Calc: 499*2" },
                 color = CrystalWhite,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1
             )
             if (result.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .background(accentColor.copy(alpha = 0.25f))
                         .clickable { onCopyResult(result) }
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                         .testTag("quick_calc_copy_btn")
                 ) {
                     Text(
                         text = "= $result (Copy)",
                         color = CrystalWhite,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
         }
         val keys = listOf("7", "8", "9", "/", "4", "5", "6", "*", "1", "2", "3", "-", "0", ".", "C", "+")
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             keys.chunked(8).forEach { rowKeys ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     rowKeys.forEach { k ->
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(7.dp))
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(Color(0xFF1F2430))
                                 .clickable {
                                     expr = if (k == "C") "" else (expr + k).take(16)
                                 }
-                                .padding(vertical = 5.dp),
+                                .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(

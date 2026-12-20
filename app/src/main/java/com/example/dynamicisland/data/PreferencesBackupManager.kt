@@ -138,6 +138,24 @@ object PreferencesBackupManager {
             put("autoExpandOnAlert", prefs.autoExpandOnAlert)
             put("hapticFeedback", prefs.hapticFeedback)
             put("autoStartOnBoot", prefs.autoStartOnBoot)
+            put("showExpandedMediaBackdrop", prefs.showExpandedMediaBackdrop)
+            put("wakeWordEnabled", prefs.wakeWordEnabled)
+            put("wakePhrase", prefs.wakePhrase)
+            put("aiAgentModel", prefs.aiAgentModel)
+            put("aiLiveModel", prefs.aiLiveModel)
+            put("aiSpeakReplies", prefs.aiSpeakReplies)
+            put("aiAllowNotifActions", prefs.aiAllowNotifActions)
+            put("hideDuringScreenRecording", prefs.hideDuringScreenRecording)
+            put("manualHideIsland", prefs.manualHideIsland)
+            put("cutoutProtectionMode", prefs.cutoutProtectionMode.name)
+            put("cutoutManualWidthDp", prefs.cutoutManualWidthDp.toDouble())
+            put("cutoutManualHeightDp", prefs.cutoutManualHeightDp.toDouble())
+            put("cutoutManualPaddingDp", prefs.cutoutManualPaddingDp.toDouble())
+            put("activeProfileId", prefs.activeProfileId)
+            put("performanceMode", prefs.performanceMode.name)
+            put("spatialAudioEnabled", prefs.spatialAudioEnabled)
+            put("spatialAudioVolume", prefs.spatialAudioVolume.toDouble())
+            put("aiMemoryEnabled", prefs.aiMemoryEnabled)
         }
         return root.toString(2)
     }
@@ -262,7 +280,25 @@ object PreferencesBackupManager {
             showAutoTimeoutBar = root.optBoolean("showAutoTimeoutBar", current.showAutoTimeoutBar),
             autoExpandOnAlert = root.optBoolean("autoExpandOnAlert", current.autoExpandOnAlert),
             hapticFeedback = root.optBoolean("hapticFeedback", current.hapticFeedback),
-            autoStartOnBoot = root.optBoolean("autoStartOnBoot", current.autoStartOnBoot)
+            autoStartOnBoot = root.optBoolean("autoStartOnBoot", current.autoStartOnBoot),
+            showExpandedMediaBackdrop = root.optBoolean("showExpandedMediaBackdrop", current.showExpandedMediaBackdrop),
+            wakeWordEnabled = root.optBoolean("wakeWordEnabled", current.wakeWordEnabled),
+            wakePhrase = root.optString("wakePhrase", current.wakePhrase).ifBlank { "Hey Island" }.take(40),
+            aiAgentModel = root.optString("aiAgentModel", current.aiAgentModel).ifBlank { "gemini-3.8-flash" }.take(80),
+            aiLiveModel = root.optString("aiLiveModel", current.aiLiveModel).ifBlank { "gemini-live-1" }.take(80),
+            aiSpeakReplies = root.optBoolean("aiSpeakReplies", current.aiSpeakReplies),
+            aiAllowNotifActions = root.optBoolean("aiAllowNotifActions", current.aiAllowNotifActions),
+            hideDuringScreenRecording = root.optBoolean("hideDuringScreenRecording", current.hideDuringScreenRecording),
+            manualHideIsland = root.optBoolean("manualHideIsland", current.manualHideIsland),
+            cutoutProtectionMode = enumOrDefault(root.optString("cutoutProtectionMode"), current.cutoutProtectionMode),
+            cutoutManualWidthDp = floatInRange(root, "cutoutManualWidthDp", current.cutoutManualWidthDp, 0f, 160f),
+            cutoutManualHeightDp = floatInRange(root, "cutoutManualHeightDp", current.cutoutManualHeightDp, 0f, 72f),
+            cutoutManualPaddingDp = floatInRange(root, "cutoutManualPaddingDp", current.cutoutManualPaddingDp, 0f, 16f),
+            activeProfileId = root.optString("activeProfileId", current.activeProfileId).ifBlank { "everyday" }.take(40),
+            performanceMode = enumOrDefault(root.optString("performanceMode"), current.performanceMode),
+            spatialAudioEnabled = root.optBoolean("spatialAudioEnabled", current.spatialAudioEnabled),
+            spatialAudioVolume = floatInRange(root, "spatialAudioVolume", current.spatialAudioVolume, 0f, 1f),
+            aiMemoryEnabled = root.optBoolean("aiMemoryEnabled", current.aiMemoryEnabled)
         )
     }
 

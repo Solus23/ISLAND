@@ -100,6 +100,9 @@ fun HomeScreen(
     onSwipeDismiss: () -> Unit,
     onCollapseOutside: () -> Unit,
     onUpdatePrefs: ((IslandPreferences) -> IslandPreferences) -> Unit = {},
+    onOpenAiAgent: () -> Unit = {},
+    onToggleIdleHub: (Boolean) -> Unit = {},
+    onAutoCollapseInteraction: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
@@ -179,7 +182,9 @@ fun HomeScreen(
                     onSwipeSwitchActivity = onSwipeSwitchActivity,
                     onSwipeDismiss = onSwipeDismiss,
                     onCollapseOutside = onCollapseOutside,
-                    accessibilityActionsAvailable = accessibilityRunning
+                    accessibilityActionsAvailable = accessibilityRunning,
+                    onToggleIdleHub = onToggleIdleHub,
+                    onAutoCollapseInteraction = onAutoCollapseInteraction
                 )
             }
         }
@@ -417,6 +422,19 @@ fun HomeScreen(
                 }
             }
             }
+        }
+
+        // Gemini AI Agent Quick Access Card
+        item {
+            CompactStatTile(
+                title = "AI Island Brain",
+                value = stringResource(R.string.ai_agent_card_title),
+                caption = stringResource(R.string.ai_agent_card_desc),
+                icon = Icons.Rounded.AutoAwesome,
+                tint = primary,
+                onClick = onOpenAiAgent,
+                testTag = "home_open_ai_btn"
+            )
         }
 
         item { Spacer(Modifier.height(4.dp)) }

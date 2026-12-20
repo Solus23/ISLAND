@@ -905,6 +905,14 @@ fun AppearanceScreen(
                     testTag = "toggle_show_expanded_art"
                 )
                 ToggleSettingRow(
+                    title = stringResource(R.string.show_expanded_media_backdrop_label),
+                    subtitle = stringResource(R.string.show_expanded_media_backdrop_desc),
+                    icon = Icons.Rounded.Album,
+                    checked = prefs.showExpandedMediaBackdrop,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(showExpandedMediaBackdrop = v) } },
+                    testTag = "toggle_show_expanded_media_backdrop"
+                )
+                ToggleSettingRow(
                     title = stringResource(R.string.show_media_scrubber_label),
                     subtitle = stringResource(R.string.show_media_scrubber_desc),
                     icon = Icons.Rounded.LinearScale,

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
@@ -84,6 +85,8 @@ fun DynamicIslandView(
     onDoubleTapOpenSource: () -> Unit = {},
     onDragRepositionEnd: (deltaXDp: Float, deltaYDp: Float) -> Unit = { _, _ -> },
     onIdleTapOpenApp: () -> Unit = {},
+    onToggleIdleHub: (Boolean) -> Unit = {},
+    onAutoCollapseInteraction: (paused: Boolean) -> Unit = {},
     overrideContainerWidthDp: Dp? = null,
     isVisualExpandAllowed: Boolean = true,
     fillParentWidth: Boolean = true,
@@ -97,12 +100,7 @@ fun DynamicIslandView(
     val secondary = uiState.secondaryActivity
     val hasActiveActivity = primary != null
     val isDragMode = uiState.isDragTargetActive && prefs.enableSmartDrop
-    var idleHubOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(hasActiveActivity, prefs.idleTapAction) {
-        if (hasActiveActivity || prefs.idleTapAction != IdleTapAction.QUICK_HUB) {
-            idleHubOpen = false
-        }
-    }
+    val idleHubOpen = uiState.isIdleHubOpen && !hasActiveActivity && prefs.idleTapAction == IdleTapAction.QUICK_HUB
     val rawExpanded = isDragMode || idleHubOpen || (uiState.displayState == IslandDisplayState.EXPANDED && hasActiveActivity)
     val isExpanded = rawExpanded && isVisualExpandAllowed
 
@@ -174,7 +172,10 @@ fun DynamicIslandView(
     val latestOnDoubleTapOpenSource by rememberUpdatedState(onDoubleTapOpenSource)
     val latestOnDragRepositionEnd by rememberUpdatedState(onDragRepositionEnd)
     val latestOnIdleTapOpenApp by rememberUpdatedState(onIdleTapOpenApp)
+    val latestOnToggleIdleHub by rememberUpdatedState(onToggleIdleHub)
+    val latestOnAutoCollapseInteraction by rememberUpdatedState(onAutoCollapseInteraction)
     val latestOnCollapseSettled by rememberUpdatedState(onCollapseSettled)
+    val latestIdleHubOpen by rememberUpdatedState(idleHubOpen)
 
     // Discrete one-shot impulse animatables (never run continuously when idle).
     val notificationStretchX = remember { Animatable(1f) }
@@ -183,30 +184,48 @@ fun DynamicIslandView(
     val timeoutProgress = remember { Animatable(1f) }
     var previousPrimaryId by remember { mutableStateOf<String?>(null) }
 
+    val isLiveAiActive = (primary as? IslandActivity.AiAssistantActivity)?.let {
+        it.isLiveSession || it.isListening || it.isThinking
+    } == true
     val canAutoCollapseNow = isExpanded &&
         !isDragMode &&
         prefs.expandedAutoCollapseSec > 0 &&
         !uiState.showContextMenu &&
-        primary !is IslandActivity.CallStatus
+        primary !is IslandActivity.CallStatus &&
+        !isLiveAiActive
+    val latestCanAutoCollapseNow by rememberUpdatedState(canAutoCollapseNow)
 
-    LaunchedEffect(canAutoCollapseNow, prefs.expandedAutoCollapseSec, primary?.id, idleHubOpen) {
+    LaunchedEffect(
+        canAutoCollapseNow,
+        uiState.autoCollapsePaused,
+        uiState.autoCollapseRestartToken,
+        prefs.expandedAutoCollapseSec,
+        primary?.id,
+        idleHubOpen
+    ) {
         val delaySec = prefs.expandedAutoCollapseSec
-        if (canAutoCollapseNow && delaySec > 0) {
+        if (!canAutoCollapseNow || delaySec <= 0) {
             timeoutProgress.snapTo(1f)
-            timeoutProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(
-                    durationMillis = delaySec * 1000,
-                    easing = LinearEasing
-                )
+            return@LaunchedEffect
+        }
+        if (uiState.autoCollapsePaused) {
+            timeoutProgress.stop()
+            return@LaunchedEffect
+        }
+        timeoutProgress.snapTo(1f)
+        timeoutProgress.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(
+                durationMillis = delaySec * 1000,
+                easing = LinearEasing
             )
+        )
+        if (!uiState.autoCollapsePaused) {
             if (idleHubOpen) {
-                idleHubOpen = false
+                latestOnToggleIdleHub(false)
             } else {
                 latestCallbacks.onCollapse()
             }
-        } else {
-            timeoutProgress.snapTo(1f)
         }
     }
 
@@ -262,8 +281,13 @@ fun DynamicIslandView(
         prefs.customBorderSecondaryHex?.let(LiquidGlassEngine::parseHexColor)
     }
     val bubbleSizeDp = prefs.compactHeightDp.coerceIn(32f, 44f).dp
-    val bubbleGapPx = with(density) { 8.dp.roundToPx() }
+    val miniPillVisualSizeDp = (prefs.compactHeightDp * 0.68f).coerceIn(22f, 28f).dp
+    val minTouchPx = with(density) { 48.dp.roundToPx() }
+    val compactHeightPx = with(density) { prefs.compactHeightDp.coerceAtLeast(32f).dp.roundToPx() }
+    val bubbleGapPx = with(density) { 6.dp.roundToPx() }
+    val miniGapPx = with(density) { 5.dp.roundToPx() }
     val bubbleWidthPx = with(density) { bubbleSizeDp.roundToPx() }
+    val miniVisualPx = with(density) { miniPillVisualSizeDp.roundToPx() }
     var lastTapTimeMs by remember(primary?.id) { mutableLongStateOf(0L) }
 
     fun performHaptic(type: HapticFeedbackType = HapticFeedbackType.TextHandleMove) {
@@ -407,6 +431,29 @@ fun DynamicIslandView(
                             }
                         }
                         .pointerInput(Unit) {
+                            // Passive initial-pass observer pauses auto-collapse on ANY touch inside the extended pill
+                            // and restarts the full countdown timer once all pointers lift.
+                            awaitPointerEventScope {
+                                var wasTouching = false
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val anyPressed = event.changes.any { it.pressed }
+                                    if (latestCanAutoCollapseNow) {
+                                        if (anyPressed && !wasTouching) {
+                                            wasTouching = true
+                                            latestOnAutoCollapseInteraction(true)
+                                        } else if (!anyPressed && wasTouching) {
+                                            wasTouching = false
+                                            latestOnAutoCollapseInteraction(false)
+                                        }
+                                    } else if (wasTouching && !anyPressed) {
+                                        wasTouching = false
+                                        latestOnAutoCollapseInteraction(false)
+                                    }
+                                }
+                            }
+                        }
+                        .pointerInput(Unit) {
                             val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
                             detectTapGestures(
                                 onPress = {
@@ -428,7 +475,7 @@ fun DynamicIslandView(
                                         petJumpTick = System.currentTimeMillis()
                                         when (p.idleTapAction) {
                                             IdleTapAction.OPEN_APP -> latestOnIdleTapOpenApp()
-                                            IdleTapAction.QUICK_HUB -> idleHubOpen = !idleHubOpen
+                                            IdleTapAction.QUICK_HUB -> latestOnToggleIdleHub(!latestIdleHubOpen)
                                             IdleTapAction.NONE -> Unit
                                         }
                                         return@detectTapGestures
@@ -597,11 +644,40 @@ fun DynamicIslandView(
                                             tokens = tokens,
                                             onCopyResult = { ans -> callbacks.onCopyText("Calc", ans) },
                                             onOpenApp = {
-                                                idleHubOpen = false
+                                                latestOnToggleIdleHub(false)
                                                 onIdleTapOpenApp()
                                             },
-                                            onClose = { idleHubOpen = false }
+                                            onClose = { latestOnToggleIdleHub(false) },
+                                            onLaunchAi = {
+                                                latestOnToggleIdleHub(false)
+                                                callbacks.onAiLaunchVoice()
+                                            }
                                         )
+                                        if (canAutoCollapseNow && prefs.showAutoTimeoutBar) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 24.dp, vertical = 4.dp)
+                                                    .height(2.5.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(tokens.accentColor.copy(alpha = 0.16f))
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(2.5.dp)
+                                                        .graphicsLayer {
+                                                            transformOrigin = TransformOrigin(0f, 0.5f)
+                                                            scaleX = timeoutProgress.value.coerceIn(0f, 1f)
+                                                            alpha = if (uiState.autoCollapsePaused) 0.45f else 1f
+                                                        }
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(tokens.accentColor.copy(alpha = 0.85f))
+                                                        .testTag("auto_timeout_progress_bar")
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 expanded && primary != null -> {
@@ -638,9 +714,11 @@ fun DynamicIslandView(
                                                         .graphicsLayer {
                                                             transformOrigin = TransformOrigin(0f, 0.5f)
                                                             scaleX = timeoutProgress.value.coerceIn(0f, 1f)
+                                                            alpha = if (uiState.autoCollapsePaused) 0.45f else 1f
                                                         }
                                                         .clip(RoundedCornerShape(50))
                                                         .background(tokens.accentColor.copy(alpha = 0.85f))
+                                                        .testTag("auto_timeout_progress_bar")
                                                 )
                                             }
                                         }
@@ -683,27 +761,31 @@ fun DynamicIslandView(
                     }
                 }
 
-                // Detached live activity small app icon mini pill (anchored to stable compact width so expand never flings it)
+                // Detached live activity mini app-icon pill (dead-center vertically & locked tightly beside the main pill)
                 val miniPillOnLeft = showDetachedBubble
+                val miniCenterYPx = ((compactHeightPx - minTouchPx.coerceAtLeast(miniVisualPx)) / 2f).roundToInt()
+                val bubbleCenterYPx = ((compactHeightPx - minTouchPx.coerceAtLeast(bubbleWidthPx)) / 2f).roundToInt()
+                val miniTouchPadHalfPx = ((minTouchPx - miniVisualPx).coerceAtLeast(0) / 2f).roundToInt()
+                val bubbleTouchPadHalfPx = ((minTouchPx - bubbleWidthPx).coerceAtLeast(0) / 2f).roundToInt()
                 Box(
                     modifier = Modifier
                         .align(boxHorizontalAlignment)
                         .offset {
                             val xPx = when (prefs.pillAlignment) {
                                 PillAlignment.CENTER -> {
-                                    val sideOffset = (anchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
+                                    val sideOffset = (anchorCompactWidthPx / 2f + miniGapPx + miniVisualPx / 2f).roundToInt()
                                     if (miniPillOnLeft) -sideOffset else sideOffset
                                 }
                                 PillAlignment.START -> {
                                     val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
-                                    anchorCompactWidthPx + bubbleGapPx + extraBubble
+                                    anchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx
                                 }
                                 PillAlignment.END -> {
                                     val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
-                                    -(anchorCompactWidthPx + bubbleGapPx + extraBubble)
+                                    -(anchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx)
                                 }
                             }
-                            IntOffset(x = xPx, y = 0)
+                            IntOffset(x = xPx, y = miniCenterYPx)
                         }
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
@@ -725,17 +807,17 @@ fun DynamicIslandView(
                     }
                 }
 
-                // Detached twin-pill circular secondary bubble anchored to stable compact width
+                // Detached twin-pill circular secondary bubble (dead-center vertically & locked beside the main pill)
                 Box(
                     modifier = Modifier
                         .align(boxHorizontalAlignment)
                         .offset {
                             val xPx = when (prefs.pillAlignment) {
                                 PillAlignment.CENTER -> (anchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
-                                PillAlignment.START -> anchorCompactWidthPx + bubbleGapPx
-                                PillAlignment.END -> -(anchorCompactWidthPx + bubbleGapPx)
+                                PillAlignment.START -> anchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx
+                                PillAlignment.END -> -(anchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx)
                             }
-                            IntOffset(x = xPx, y = 0)
+                            IntOffset(x = xPx, y = bubbleCenterYPx)
                         }
                 ) {
                     androidx.compose.animation.AnimatedVisibility(

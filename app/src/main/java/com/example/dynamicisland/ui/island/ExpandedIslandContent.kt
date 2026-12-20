@@ -94,10 +94,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.NotificationActionItem
@@ -149,6 +153,10 @@ interface IslandInteractionCallbacks {
     fun onSmartDropAction(action: SmartActionOption, activity: IslandActivity.SmartDropActivity) {}
     fun onReopenPinnedDrop(item: PinnedDropItem) {}
     fun onRemovePinnedDrop(id: String) {}
+    fun onAiLaunchVoice() {}
+    fun onAiLaunchLive() {}
+    fun onAiToggleMute() {}
+    fun onAiStop() {}
 }
 
 val FIXED_EXPANDED_HEIGHT_DP = 192.dp
@@ -170,14 +178,59 @@ fun ExpandedIslandContent(
     val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 20f).dp
     val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 16f) - 4f).coerceIn(4f, 8f).dp
     val currentIndex = allActivities.indexOfFirst { it.id == primaryActivity.id }.coerceAtLeast(0)
-    Column(
+    val mediaBackdropBitmap = (primaryActivity as? IslandActivity.MediaPlayback)
+        ?.takeIf { !showContextMenu && prefs.showExpandedArtwork && prefs.showExpandedMediaBackdrop }
+        ?.artwork
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(FIXED_EXPANDED_HEIGHT_DP)
-            .padding(horizontal = horizontalPad, vertical = verticalPad)
-            .testTag("expanded_island_panel"),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
+            .testTag("expanded_island_panel")
     ) {
+        if (mediaBackdropBitmap != null) {
+            val backdropImage = remember(mediaBackdropBitmap) { mediaBackdropBitmap.asImageBitmap() }
+            Image(
+                bitmap = backdropImage,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.42f }
+                    .testTag("expanded_media_cover_backdrop")
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.72f),
+                                Color.Black.copy(alpha = 0.56f),
+                                Color.Black.copy(alpha = 0.88f)
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.58f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.70f)
+                            )
+                        )
+                    )
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = horizontalPad, vertical = verticalPad),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
         StackedActivityHeaderBar(
             primaryActivity = primaryActivity,
             activities = allActivities,
@@ -292,8 +345,14 @@ fun ExpandedIslandContent(
                         tokens = tokens,
                         callbacks = callbacks
                     )
+                    is IslandActivity.AiAssistantActivity -> ExpandedAiAssistantCard(
+                        ai = primaryActivity,
+                        tokens = tokens,
+                        callbacks = callbacks
+                    )
                 }
             }
+        }
         }
     }
 }
@@ -449,16 +508,21 @@ private fun ExpandedMediaCard(
                         val img = remember(bmp) { bmp.asImageBitmap() }
                         Image(
                             bitmap = img,
-                            contentDescription = media.title,
+                            contentDescription = "${media.title} cover art",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(50.dp)
                                 .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .testTag("expanded_media_cover_art")
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(50.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(accentColor.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
@@ -467,7 +531,7 @@ private fun ExpandedMediaCard(
                                 imageVector = iconForActivity(media),
                                 contentDescription = media.appName,
                                 tint = accentColor,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -1648,53 +1712,226 @@ fun IdleQuickHubContent(
     tokens: LiquidGlassTokens,
     onCopyResult: (String) -> Unit,
     onOpenApp: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onLaunchAi: (() -> Unit)? = null
 ) {
     var showCalc by remember { mutableStateOf(false) }
-    val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 20f).dp
-    val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 16f) - 2f).coerceIn(8f, 12f).dp
+    val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 18f).dp
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(FIXED_EXPANDED_HEIGHT_DP)
-            .padding(horizontal = horizontalPad, vertical = verticalPad)
-            .verticalScroll(rememberScrollState())
+            .padding(horizontal = horizontalPad, vertical = 10.dp)
             .testTag("idle_quick_hub_panel"),
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = "Quick Island Hub",
-            color = tokens.primaryTextColor,
-            style = MaterialTheme.typography.titleSmall
-        )
-        if (prefs.showHubFlipClock) {
-            FlipClockGlanceChip(accentColor = tokens.accentColor)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Quick Island Hub",
+                    color = tokens.primaryTextColor,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                if (prefs.showHubFlipClock) {
+                    FlipClockGlanceChip(accentColor = tokens.accentColor)
+                }
+            }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.testTag("idle_hub_close_icon_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close Quick Hub",
+                    tint = tokens.secondaryTextColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
+
         if (prefs.showHubQuickCalc && showCalc) {
             QuickCalcBar(
                 accentColor = tokens.accentColor,
                 onCopyResult = onCopyResult
             )
+        } else {
+            Text(
+                text = "Tap Calc for quick math, Ask AI for voice tasks, or open Dynamic Island.",
+                color = tokens.secondaryTextColor,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             if (prefs.showHubQuickCalc) {
                 FilledTonalButton(
                     onClick = { showCalc = !showCalc },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier.testTag("idle_hub_calc_toggle_btn")
                 ) {
-                    Text(if (showCalc) "Hide Calc" else "Calc", maxLines = 1)
+                    Text(if (showCalc) "Hide Calc" else "Calc", maxLines = 1, fontSize = 12.sp)
                 }
             }
-            FilledTonalButton(onClick = onOpenApp) {
-                Text("Open App", maxLines = 1)
+            if (onLaunchAi != null) {
+                FilledTonalButton(
+                    onClick = onLaunchAi,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("idle_hub_ask_ai_btn")
+                ) {
+                    Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Ask AI", maxLines = 1, fontSize = 12.sp)
+                }
             }
-            FilledTonalButton(onClick = onClose) {
-                Text("Done", maxLines = 1)
+            FilledTonalButton(
+                onClick = onOpenApp,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("idle_hub_open_app_btn")
+            ) {
+                Text("Open App", maxLines = 1, fontSize = 12.sp)
+            }
+            FilledTonalButton(
+                onClick = onClose,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("idle_hub_done_btn")
+            ) {
+                Text("Done", maxLines = 1, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedAiAssistantCard(
+    ai: IslandActivity.AiAssistantActivity,
+    tokens: LiquidGlassTokens,
+    callbacks: IslandInteractionCallbacks
+) {
+    val accent = tokens.accentColor
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("expanded_ai_assistant_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (ai.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    contentDescription = ai.statusLabel,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = ai.statusLabel,
+                    color = tokens.primaryTextColor,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val body = when {
+                    ai.replySummary.isNotBlank() -> ai.replySummary
+                    ai.transcript.isNotBlank() -> "\"${ai.transcript}\""
+                    ai.isVisionActive -> "Live Vision streaming"
+                    ai.isLiveSession -> "Live voice active"
+                    else -> "Gemini Assistant ready"
+                }
+                Text(
+                    text = body,
+                    color = tokens.secondaryTextColor,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (ai.executedTools.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ai.executedTools.take(3).forEach { tool ->
+                    Text(
+                        text = tool,
+                        color = accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent.copy(alpha = 0.16f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(
+                onClick = callbacks::onAiLaunchLive,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("ai_card_live_btn")
+            ) {
+                Text(if (ai.isLiveSession) "Open Live" else "Live", maxLines = 1, fontSize = 12.sp)
+            }
+            if (ai.isLiveSession) {
+                FilledTonalButton(
+                    onClick = callbacks::onAiToggleMute,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("ai_card_mute_btn")
+                ) {
+                    Text(if (ai.isMuted) "Unmute" else "Mute", maxLines = 1, fontSize = 12.sp)
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = callbacks::onAiLaunchVoice,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("ai_card_talk_btn")
+                ) {
+                    Text("Ask", maxLines = 1, fontSize = 12.sp)
+                }
+            }
+            FilledTonalButton(
+                onClick = callbacks::onAiStop,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("ai_card_stop_btn")
+            ) {
+                Text(if (ai.isLiveSession) "End" else "Close", maxLines = 1, fontSize = 12.sp)
             }
         }
     }

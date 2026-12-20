@@ -265,4 +265,17 @@
     <string name="auto_expand_alert_label">Auto-Extend on New Alerts</string>
     <string name="auto_expand_alert_desc">Smoothly extend the pill when calls or urgent notifications arrive, then auto-collapse</string>
     <string name="reset_timeout_defaults_btn">Reset Timeout Defaults</string>
+
+    <!-- Music Cover Art Backdrop & Gemini AI -->
+    <string name="show_expanded_media_backdrop_label">Expanded Cover Art Backdrop</string>
+    <string name="show_expanded_media_backdrop_desc">Fill the extended music pill with dimmed song cover art behind controls</string>
+    <string name="ai_agent_card_title">Gemini AI Agent</string>
+    <string name="ai_agent_card_desc">Voice tasks, wake word, Live Talking &amp; Live Vision</string>
+    <string name="animation_studio_title">Animation Studio</string>
+    <string name="cursor_studio_title">Air Mouse &amp; Cursor Studio</string>
+    <string name="ai_hub_title">AI Island Brain</string>
+    <string name="screen_recording_hide_label">Hide Island During Recording</string>
+    <string name="screen_recording_hide_desc">Automatically hides pill, mini pills, and animations when Android 15+ reports screen recording</string>
+    <string name="manual_hide_island_label">Manual Hide Island</string>
+    <string name="manual_hide_island_desc">Immediately hide the floating pill and mini pills as a fallback for undetectable recorders</string>
 </resources>

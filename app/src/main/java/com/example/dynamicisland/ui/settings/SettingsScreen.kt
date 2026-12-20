@@ -107,6 +107,10 @@ fun SettingsScreen(
     onToggleHiddenPackage: (String) -> Unit = {},
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
+    onOpenAiAgent: () -> Unit = {},
+    onOpenAnimationStudio: () -> Unit = {},
+    onOpenAiHub: () -> Unit = {},
+    onOpenCursorStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
@@ -202,6 +206,90 @@ fun SettingsScreen(
                     icon = Icons.Rounded.SettingsApplications,
                     onClick = onOpenAppInfo,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // Gemini AI Agent, Studio & Expansion Hub Card
+        item {
+            GlassDashboardCard {
+                Text(
+                    text = "Studios & AI Island Brain",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = stringResource(R.string.ai_agent_card_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+                NeumorphicPillButton(
+                    text = "Open Gemini AI Agent",
+                    icon = Icons.Rounded.RocketLaunch,
+                    emphasized = true,
+                    onClick = onOpenAiAgent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_open_ai_btn")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.animation_studio_title),
+                        onClick = onOpenAnimationStudio,
+                        modifier = Modifier.weight(1f).testTag("settings_open_studio_btn")
+                    )
+                    NeumorphicPillButton(
+                        text = stringResource(R.string.ai_hub_title),
+                        onClick = onOpenAiHub,
+                        modifier = Modifier.weight(1f).testTag("settings_open_ai_hub_btn")
+                    )
+                }
+                NeumorphicPillButton(
+                    text = stringResource(R.string.cursor_studio_title),
+                    onClick = onOpenCursorStudio,
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_cursor_studio_btn")
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.screen_recording_hide_label),
+                    subtitle = stringResource(R.string.screen_recording_hide_desc),
+                    icon = Icons.Rounded.VisibilityOff,
+                    checked = prefs.hideDuringScreenRecording,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(hideDuringScreenRecording = v) } },
+                    testTag = "settings_toggle_hide_recording"
+                )
+                ToggleSettingRow(
+                    title = stringResource(R.string.manual_hide_island_label),
+                    subtitle = stringResource(R.string.manual_hide_island_desc),
+                    icon = Icons.Rounded.VisibilityOff,
+                    checked = prefs.manualHideIsland,
+                    onCheckedChange = { v -> onUpdatePrefs { it.copy(manualHideIsland = v) } },
+                    testTag = "settings_toggle_manual_hide"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    com.example.dynamicisland.domain.model.CutoutProtectionMode.entries.forEach { mode ->
+                        NeumorphicPillButton(
+                            text = "Cutout: ${mode.label}",
+                            emphasized = prefs.cutoutProtectionMode == mode,
+                            onClick = { onUpdatePrefs { it.copy(cutoutProtectionMode = mode) } },
+                            modifier = Modifier.testTag("settings_cutout_mode_${mode.name.lowercase()}")
+                        )
+                    }
+                }
+                SliderSettingRow(
+                    label = "Cutout Safety Padding",
+                    value = prefs.cutoutManualPaddingDp,
+                    valueRange = 0f..16f,
+                    steps = 15,
+                    valueFormatter = { "${it.roundToIntStep()} dp" },
+                    onValueChange = { v -> onUpdatePrefs { it.copy(cutoutManualPaddingDp = v.roundToIntStep().toFloat()) } },
+                    testTag = "settings_slider_cutout_padding"
                 )
             }
         }

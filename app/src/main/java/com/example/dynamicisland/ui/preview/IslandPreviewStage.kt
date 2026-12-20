@@ -67,10 +67,13 @@ fun IslandPreviewStage(
     onCollapseOutside: () -> Unit,
     compactHeight: Boolean = false,
     accessibilityActionsAvailable: Boolean = false,
+    onToggleIdleHub: (Boolean) -> Unit = {},
+    onAutoCollapseInteraction: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var brightWallpaper by remember { mutableStateOf(false) }
-    val isExpanded = uiState.displayState == IslandDisplayState.EXPANDED && uiState.primaryActivity != null
+    val isExpanded = (uiState.displayState == IslandDisplayState.EXPANDED && uiState.primaryActivity != null) ||
+        (uiState.isIdleHubOpen && uiState.primaryActivity == null)
 
     val statusColor = if (brightWallpaper) Color(0xFF111827) else CrystalWhite
     val hintColor = if (brightWallpaper) Color(0xFF374151) else FrostMuted
@@ -141,8 +144,10 @@ fun IslandPreviewStage(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {
-                        if (prefs.tapOutsideToCollapse && uiState.displayState == IslandDisplayState.EXPANDED) {
-                            onCollapseOutside()
+                        if (prefs.tapOutsideToCollapse) {
+                            if (uiState.displayState == IslandDisplayState.EXPANDED || uiState.isIdleHubOpen) {
+                                onCollapseOutside()
+                            }
                         }
                     }
                 )
@@ -210,7 +215,9 @@ fun IslandPreviewStage(
                     onSwipeSwitchActivity = onSwipeSwitchActivity,
                     onSwipeDismiss = onSwipeDismiss,
                     systemDarkTheme = true,
-                    accessibilityActionsAvailable = accessibilityActionsAvailable
+                    accessibilityActionsAvailable = accessibilityActionsAvailable,
+                    onToggleIdleHub = onToggleIdleHub,
+                    onAutoCollapseInteraction = onAutoCollapseInteraction
                 )
             }
 

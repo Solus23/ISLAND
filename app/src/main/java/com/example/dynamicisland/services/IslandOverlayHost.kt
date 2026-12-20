@@ -44,6 +44,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.dynamicisland.core.AppContainer
+import com.example.dynamicisland.domain.model.DeviceStatusKind
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
@@ -57,6 +58,7 @@ import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.ui.island.DynamicIslandView
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
 import com.example.dynamicisland.utils.CutoutHelper
+import com.example.dynamicisland.utils.OverlayBoundsManager
 import com.example.ui.theme.DynamicIslandTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -163,9 +165,10 @@ class IslandOverlayHost(
             setViewTreeViewModelStoreOwner(lifecycleOwner)
 
             setOnTouchListener { _, event ->
+                val state = container.activityManager.uiState.value
                 if (event.action == MotionEvent.ACTION_OUTSIDE &&
                     container.currentPreferences.tapOutsideToCollapse &&
-                    container.activityManager.uiState.value.displayState == IslandDisplayState.EXPANDED
+                    (state.displayState == IslandDisplayState.EXPANDED || state.isIdleHubOpen)
                 ) {
                     isReplyFocusedFlow.value = false
                     container.activityManager.setAutoCollapsePaused(false)
@@ -230,6 +233,13 @@ class IslandOverlayHost(
                 val callbacks = remember { createInteractionCallbacks() }
 
                 val isDragMode = uiState.isDragTargetActive && currentPrefs.enableSmartDrop
+                val isScreenRecordingActive = uiState.activities.any {
+                    it is IslandActivity.DeviceStatusActivity &&
+                        it.kind == DeviceStatusKind.SCREEN_RECORDING &&
+                        it.isActive
+                }
+                val hideForRecording = currentPrefs.hideDuringScreenRecording && isScreenRecordingActive
+                val hideForManual = currentPrefs.manualHideIsland
                 val hideForLock = isLocked && !currentPrefs.showOnLockScreen
                 val hideForLandscape = isLandscape && currentPrefs.hideInLandscape && !isDragMode
                 val hideForIdle = currentPrefs.hideWhenIdle && uiState.primaryActivity == null && !isDragMode
@@ -237,9 +247,10 @@ class IslandOverlayHost(
                     foregroundPkg != null &&
                     currentPrefs.hiddenInPackages.contains(foregroundPkg) &&
                     !isDragMode
-                val suppressCompletely = hideForLock || hideForLandscape || hideForIdle || hideForApp
+                val suppressCompletely = hideForRecording || hideForManual || hideForLock || hideForLandscape || hideForIdle || hideForApp
                 val redactSensitive = isLocked && currentPrefs.showOnLockScreen && currentPrefs.hideSensitiveOnLockScreen
-                val isExpandedNow = (uiState.displayState == IslandDisplayState.EXPANDED && uiState.primaryActivity != null) || isDragMode
+                val isIdleHubNow = uiState.isIdleHubOpen && uiState.primaryActivity == null
+                val isExpandedNow = (uiState.displayState == IslandDisplayState.EXPANDED && uiState.primaryActivity != null) || isDragMode || isIdleHubNow
                 val boxAlign = when (currentPrefs.pillAlignment) {
                     PillAlignment.START -> Alignment.TopStart
                     PillAlignment.CENTER -> Alignment.TopCenter
@@ -292,6 +303,16 @@ class IslandOverlayHost(
                                 modifier = pillOffsetModifier,
                                 onTapToggleExpand = {
                                     container.activityManager.toggleExpanded(currentPrefs.expandedAutoCollapseSec)
+                                },
+                                onToggleIdleHub = { open ->
+                                    container.activityManager.setIdleHubOpen(open, currentPrefs.expandedAutoCollapseSec)
+                                },
+                                onAutoCollapseInteraction = { paused ->
+                                    if (paused) {
+                                        container.activityManager.setAutoCollapsePaused(true)
+                                    } else if (!isReplyFocusedFlow.value) {
+                                        container.activityManager.restartAutoCollapse(currentPrefs.expandedAutoCollapseSec)
+                                    }
                                 },
                                 onIdleTapOpenApp = {
                                     val launch = serviceContext.packageManager.getLaunchIntentForPackage(serviceContext.packageName)
@@ -448,6 +469,7 @@ class IslandOverlayHost(
                     hasActivity = state.primaryActivity != null,
                     hasSecondary = state.secondaryActivity != null,
                     isDragTargetActive = state.isDragTargetActive,
+                    isIdleHubOpen = state.isIdleHubOpen,
                     replyFocused = dev.replyFocused,
                     isLocked = dev.isLocked,
                     isLandscape = dev.isLandscape,
@@ -455,7 +477,15 @@ class IslandOverlayHost(
                 )
             }.collect { snap ->
                 val isDragMode = snap.isDragTargetActive && snap.prefs.enableSmartDrop
-                val isExpanded = snap.displayState == IslandDisplayState.EXPANDED && snap.hasActivity
+                val isIdleHub = snap.isIdleHubOpen && !snap.hasActivity
+                val isExpanded = (snap.displayState == IslandDisplayState.EXPANDED && snap.hasActivity) || isIdleHub
+                val isScreenRecordingActive = container.activityManager.uiState.value.activities.any {
+                    it is IslandActivity.DeviceStatusActivity &&
+                        it.kind == DeviceStatusKind.SCREEN_RECORDING &&
+                        it.isActive
+                }
+                val hideForRecording = snap.prefs.hideDuringScreenRecording && isScreenRecordingActive
+                val hideForManual = snap.prefs.manualHideIsland
                 val hideForLock = snap.isLocked && !snap.prefs.showOnLockScreen
                 val hideForLandscape = snap.isLandscape && snap.prefs.hideInLandscape && !isDragMode
                 val hideForIdle = snap.prefs.hideWhenIdle && !snap.hasActivity && !isDragMode
@@ -463,7 +493,7 @@ class IslandOverlayHost(
                     snap.foregroundPackage != null &&
                     snap.prefs.hiddenInPackages.contains(snap.foregroundPackage) &&
                     !isDragMode
-                val suppress = hideForLock || hideForLandscape || hideForIdle || hideForApp
+                val suppress = hideForRecording || hideForManual || hideForLock || hideForLandscape || hideForIdle || hideForApp
                 val wantWide = !suppress && (isExpanded || isDragMode)
                 val hasSidePill = !suppress && snap.hasActivity && (
                     (snap.prefs.enableSplitBubble && snap.hasSecondary) ||
@@ -485,12 +515,20 @@ class IslandOverlayHost(
         val state = container.activityManager.uiState.value
         val fgPkg = IslandAccessibilityService.foregroundPackage.value
         val isDragMode = state.isDragTargetActive && prefs.enableSmartDrop
-        val isExpanded = state.displayState == IslandDisplayState.EXPANDED && state.primaryActivity != null
+        val isIdleHub = state.isIdleHubOpen && state.primaryActivity == null
+        val isExpanded = (state.displayState == IslandDisplayState.EXPANDED && state.primaryActivity != null) || isIdleHub
         val hideForApp = prefs.autoHideInAppsEnabled &&
             fgPkg != null &&
             prefs.hiddenInPackages.contains(fgPkg) &&
             !isDragMode
-        val suppress = (isDeviceLockedFlow.value && !prefs.showOnLockScreen) ||
+        val isScreenRecordingActive = state.activities.any {
+            it is IslandActivity.DeviceStatusActivity &&
+                it.kind == DeviceStatusKind.SCREEN_RECORDING &&
+                it.isActive
+        }
+        val suppress = (prefs.hideDuringScreenRecording && isScreenRecordingActive) ||
+            prefs.manualHideIsland ||
+            (isDeviceLockedFlow.value && !prefs.showOnLockScreen) ||
             (isLandscapeFlow.value && prefs.hideInLandscape && !isDragMode) ||
             (prefs.hideWhenIdle && state.primaryActivity == null && !isDragMode) ||
             hideForApp
@@ -604,7 +642,8 @@ class IslandOverlayHost(
         val state = container.activityManager.uiState.value
         val prefs = container.currentPreferences
         val isDragMode = state.isDragTargetActive && prefs.enableSmartDrop
-        val isExpanded = state.displayState == IslandDisplayState.EXPANDED && state.primaryActivity != null
+        val isIdleHub = state.isIdleHubOpen && state.primaryActivity == null
+        val isExpanded = (state.displayState == IslandDisplayState.EXPANDED && state.primaryActivity != null) || isIdleHub
         if (isExpanded || isDragMode) return
         collapseShrinkJob?.cancel()
         collapseShrinkJob = null
@@ -629,15 +668,15 @@ class IslandOverlayHost(
         if (!hasSidePill) return WindowManager.LayoutParams.WRAP_CONTENT
         val density = serviceContext.resources.displayMetrics.density
         val bubbleCount = if (prefs.enableSplitBubble && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill) 2 else 1
-        val bubbleDp = prefs.compactHeightDp.coerceIn(32f, 44f)
-        val estimatedMaxCompactDp = 240f
-        // Symmetric width when centered keeps the main pill pinned dead-center on the camera cutout.
+        // Tighter width anchored around user's real compactWidthDp so transparent regions stay touch-through.
+        val actualCompactDp = prefs.compactWidthDp.coerceIn(96f, 224f) + 28f
+        val bubbleAllowanceDp = 50f * bubbleCount
         val sideAllowance = if (prefs.pillAlignment == PillAlignment.CENTER) {
-            (bubbleDp + 10f) * 2f * bubbleCount.coerceAtLeast(1)
+            bubbleAllowanceDp * 1.45f
         } else {
-            (bubbleDp + 10f) * bubbleCount
+            bubbleAllowanceDp + 6f
         }
-        val neededPx = ((estimatedMaxCompactDp + sideAllowance + 16f) * density).toInt()
+        val neededPx = ((actualCompactDp + sideAllowance) * density).toInt()
         return neededPx.coerceAtMost(screenWidthPxFlow.value)
     }
 
@@ -649,8 +688,9 @@ class IslandOverlayHost(
         } else {
             serviceContext.resources.displayMetrics.heightPixels
         }
-        val preferred = (360f * density).toInt()
-        return preferred.coerceAtMost((screenHeightPx * 0.55f).toInt().coerceAtLeast(240))
+        val tightDp = OverlayBoundsManager.computeTightExpandedWindowHeightDp(container.currentPreferences)
+        val preferred = (tightDp * density).toInt()
+        return preferred.coerceAtMost((screenHeightPx * 0.45f).toInt().coerceAtLeast(220))
     }
 
     private fun computeWindowX(prefs: IslandPreferences, isWideWindow: Boolean, density: Float): Int {
@@ -814,7 +854,11 @@ class IslandOverlayHost(
         }
         override fun onReplyFocusChanged(focused: Boolean) {
             isReplyFocusedFlow.value = focused
-            container.activityManager.setAutoCollapsePaused(focused)
+            if (focused) {
+                container.activityManager.setAutoCollapsePaused(true)
+            } else {
+                container.activityManager.restartAutoCollapse(container.currentPreferences.expandedAutoCollapseSec)
+            }
         }
         override fun onMediaTogglePlayPause() = container.mediaIntegration.togglePlayPause()
         override fun onMediaNext() = container.mediaIntegration.skipToNext()
@@ -876,6 +920,21 @@ class IslandOverlayHost(
         override fun onRemovePinnedDrop(id: String) {
             container.clipboardAndDropIntegration.removePinnedDrop(id)
         }
+        override fun onAiLaunchVoice() {
+            container.activityManager.collapse()
+            container.openAiScreen(startLive = false, autoListen = true)
+        }
+        override fun onAiLaunchLive() {
+            container.activityManager.collapse()
+            container.openAiScreen(startLive = true, autoListen = false)
+        }
+        override fun onAiToggleMute() {
+            container.geminiLiveClient.toggleMute()
+        }
+        override fun onAiStop() {
+            container.geminiLiveClient.stopSession()
+            container.geminiAgentEngine.stopAndClearCard()
+        }
     }
 
     private data class DeviceSnapshot(
@@ -901,6 +960,7 @@ class IslandOverlayHost(
         val hasActivity: Boolean,
         val hasSecondary: Boolean,
         val isDragTargetActive: Boolean,
+        val isIdleHubOpen: Boolean,
         val replyFocused: Boolean,
         val isLocked: Boolean,
         val isLandscape: Boolean,

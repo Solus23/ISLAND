@@ -57,7 +57,8 @@ class IslandActivityManager(
                 displayState = nextDisplayState,
                 activities = sorted,
                 selectedActivityId = resolvedSelected,
-                showContextMenu = prev.showContextMenu && nextDisplayState == IslandDisplayState.EXPANDED
+                showContextMenu = prev.showContextMenu && nextDisplayState == IslandDisplayState.EXPANDED,
+                isIdleHubOpen = false
             )
         }
 
@@ -117,24 +118,56 @@ class IslandActivityManager(
             _uiState.update {
                 it.copy(
                     displayState = next,
-                    showContextMenu = false
+                    showContextMenu = false,
+                    isIdleHubOpen = false,
+                    autoCollapsePaused = false,
+                    autoCollapseRestartToken = it.autoCollapseRestartToken + 1L
                 )
             }
         }
+        autoCollapsePaused = false
         scheduleAutoCollapse(autoCollapseAfterSec)
     }
 
     fun collapse() {
         autoCollapseJob?.cancel()
+        autoCollapsePaused = false
         synchronized(lock) {
             val next = stateEngine.transition(_uiState.value.displayState, IslandStateEvent.CollapseRequested)
             _uiState.update {
                 it.copy(
                     displayState = next,
-                    showContextMenu = false
+                    showContextMenu = false,
+                    isIdleHubOpen = false,
+                    autoCollapsePaused = false
                 )
             }
         }
+    }
+
+    fun setIdleHubOpen(open: Boolean, autoCollapseAfterSec: Int? = null) {
+        synchronized(lock) {
+            if (open && activeMap.isNotEmpty()) return
+            _uiState.update {
+                it.copy(
+                    isIdleHubOpen = open,
+                    showContextMenu = false,
+                    autoCollapsePaused = if (open) false else it.autoCollapsePaused,
+                    autoCollapseRestartToken = if (open) it.autoCollapseRestartToken + 1L else it.autoCollapseRestartToken
+                )
+            }
+        }
+        if (open) {
+            autoCollapsePaused = false
+            scheduleAutoCollapse(autoCollapseAfterSec)
+        } else {
+            autoCollapseJob?.cancel()
+            autoCollapsePaused = false
+        }
+    }
+
+    fun toggleIdleHub(autoCollapseAfterSec: Int? = null) {
+        setIdleHubOpen(!_uiState.value.isIdleHubOpen, autoCollapseAfterSec)
     }
 
     fun toggleExpanded(autoCollapseAfterSec: Int? = null) {
@@ -231,6 +264,29 @@ class IslandActivityManager(
         autoCollapsePaused = paused
         if (paused) {
             autoCollapseJob?.cancel()
+        }
+        synchronized(lock) {
+            if (_uiState.value.autoCollapsePaused != paused) {
+                _uiState.update { it.copy(autoCollapsePaused = paused) }
+            }
+        }
+    }
+
+    fun restartAutoCollapse(autoCollapseAfterSec: Int?) {
+        autoCollapsePaused = false
+        synchronized(lock) {
+            _uiState.update {
+                it.copy(
+                    autoCollapsePaused = false,
+                    autoCollapseRestartToken = it.autoCollapseRestartToken + 1L
+                )
+            }
+        }
+        val state = _uiState.value
+        val canSchedule = state.isIdleHubOpen ||
+            (state.displayState == IslandDisplayState.EXPANDED && state.primaryActivity != null)
+        if (canSchedule) {
+            scheduleAutoCollapse(autoCollapseAfterSec)
         }
     }
 
@@ -340,11 +396,15 @@ class IslandActivityManager(
             if (autoCollapsePaused) return@launch
             val current = _uiState.value
             val primary = current.primaryActivity
-            if (current.displayState == IslandDisplayState.EXPANDED &&
-                primary?.autoCollapseEligible == true &&
-                !current.showContextMenu
-            ) {
-                collapse()
+            when {
+                current.isIdleHubOpen && !current.showContextMenu -> {
+                    setIdleHubOpen(false)
+                }
+                current.displayState == IslandDisplayState.EXPANDED &&
+                    primary?.autoCollapseEligible == true &&
+                    !current.showContextMenu -> {
+                    collapse()
+                }
             }
         }
     }

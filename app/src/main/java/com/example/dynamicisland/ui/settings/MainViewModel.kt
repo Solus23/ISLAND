@@ -6,7 +6,20 @@ import android.view.DisplayCutout
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.dynamicisland.ai.GeminiAgentUiState
+import com.example.dynamicisland.ai.GeminiLiveUiState
+import com.example.dynamicisland.ai.WakeWordService
+import com.example.dynamicisland.ai.expansion.AiConversationRecord
+import com.example.dynamicisland.ai.expansion.AiMemoryEntry
+import com.example.dynamicisland.ai.expansion.MemoryCategory
+import com.example.dynamicisland.ai.expansion.SpatialCue
+import com.example.dynamicisland.ai.expansion.SpecialistAgentRole
 import com.example.dynamicisland.core.AppContainer
+import com.example.dynamicisland.cursor.CursorThemeConfig
+import com.example.dynamicisland.studio.AnimationRuleConfig
+import com.example.dynamicisland.studio.IslandEventType
+import com.example.dynamicisland.studio.IslandProfileConfig
+import com.example.dynamicisland.studio.QueuedAnimationPlayback
 import com.example.dynamicisland.data.PreferencesBackupManager
 import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.CutoutProfile
@@ -61,6 +74,39 @@ class MainViewModel(
     val notificationHistory: StateFlow<List<NotificationHistoryEntry>> =
         container.notificationHistoryRepository.history
 
+    val aiLaunchRequest: StateFlow<AppContainer.AiLaunchRequest?> = container.aiLaunchRequest
+    val agentState: StateFlow<GeminiAgentUiState> = container.geminiAgentEngine.state
+    val liveState: StateFlow<GeminiLiveUiState> = container.geminiLiveClient.state
+    val wakeWordRunning: StateFlow<Boolean> = WakeWordService.isRunning
+
+    private val _hasSavedApiKey = MutableStateFlow(container.secureApiKeyStore.hasApiKey())
+    val hasSavedApiKey: StateFlow<Boolean> = _hasSavedApiKey.asStateFlow()
+
+    private val _maskedKeySuffix = MutableStateFlow(container.secureApiKeyStore.maskedSuffix())
+    val maskedKeySuffix: StateFlow<String> = _maskedKeySuffix.asStateFlow()
+
+    private val _isValidatingKey = MutableStateFlow(false)
+    val isValidatingKey: StateFlow<Boolean> = _isValidatingKey.asStateFlow()
+
+    private val _keyValidationMessage = MutableStateFlow<String?>(null)
+    val keyValidationMessage: StateFlow<String?> = _keyValidationMessage.asStateFlow()
+
+    val studioRules: StateFlow<List<AnimationRuleConfig>> = container.animationEventManager.rules
+    val studioProfiles: StateFlow<List<IslandProfileConfig>> = container.animationEventManager.profiles
+    val studioActiveQueue: StateFlow<List<QueuedAnimationPlayback>> = container.animationEventManager.activeQueue
+    val studioEventLog: StateFlow<List<String>> = container.animationEventManager.lastEventLog
+
+    val aiMemories: StateFlow<List<AiMemoryEntry>> = container.personalMemoryManager.memories
+    val aiConversations: StateFlow<List<AiConversationRecord>> = container.conversationHistoryManager.conversations
+    val selectedAgentRole: StateFlow<SpecialistAgentRole?> = container.agentOrchestrator.selectedRole
+    val activeAgentRole: StateFlow<SpecialistAgentRole> = container.agentOrchestrator.activeRole
+    val spatialHardwareAvailable: Boolean = container.spatialAudioManager.isSpatialAudioHardwareSupported()
+    val crossDevicePairingCode: StateFlow<String> = container.crossDeviceManager.pairingCode
+    val crossDeviceStatus: StateFlow<String> = container.crossDeviceManager.statusText
+
+    val cursorThemes: StateFlow<List<CursorThemeConfig>> = container.cursorDesignManager.themes
+    val activeCursorTheme: StateFlow<CursorThemeConfig> = container.cursorDesignManager.activeTheme
+
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
@@ -104,6 +150,9 @@ class MainViewModel(
         }
         override fun onReplyFocusChanged(focused: Boolean) {
             container.activityManager.setAutoCollapsePaused(focused)
+            if (!focused) {
+                container.activityManager.restartAutoCollapse(container.currentPreferences.expandedAutoCollapseSec)
+            }
         }
         override fun onMediaTogglePlayPause() {
             val preview = islandUiState.value.primaryActivity as? IslandActivity.MediaPlayback
@@ -203,6 +252,19 @@ class MainViewModel(
         }
         override fun onRemovePinnedDrop(id: String) {
             container.clipboardAndDropIntegration.removePinnedDrop(id)
+        }
+        override fun onAiLaunchVoice() {
+            container.openAiScreen(autoListen = true)
+        }
+        override fun onAiLaunchLive() {
+            container.openAiScreen(startLive = true)
+        }
+        override fun onAiToggleMute() {
+            container.geminiLiveClient.toggleMute()
+        }
+        override fun onAiStop() {
+            container.geminiLiveClient.stopSession()
+            container.geminiAgentEngine.stopAll()
         }
     }
 
@@ -512,8 +574,205 @@ class MainViewModel(
         container.activityManager.toggleExpanded(preferences.value.expandedAutoCollapseSec)
     }
 
+    fun setIdleHubOpen(open: Boolean) {
+        container.activityManager.setIdleHubOpen(open, preferences.value.expandedAutoCollapseSec)
+    }
+
+    fun onAutoCollapseInteraction(paused: Boolean) {
+        container.activityManager.setAutoCollapsePaused(paused)
+        if (!paused) {
+            container.activityManager.restartAutoCollapse(preferences.value.expandedAutoCollapseSec)
+        }
+    }
+
     fun collapseIsland() {
+        container.activityManager.setIdleHubOpen(false)
         container.activityManager.collapse()
+    }
+
+    fun saveApiKey(rawKey: String) {
+        val cleaned = rawKey.trim()
+        if (cleaned.isEmpty()) {
+            _keyValidationMessage.value = "API key cannot be empty."
+            return
+        }
+        val persistedSecurely = container.secureApiKeyStore.saveApiKey(cleaned)
+        _hasSavedApiKey.value = container.secureApiKeyStore.hasApiKey()
+        _maskedKeySuffix.value = container.secureApiKeyStore.maskedSuffix()
+        _keyValidationMessage.value = if (persistedSecurely) {
+            "Key encrypted & saved locally."
+        } else {
+            "Key kept in memory only (Keystore unavailable)."
+        }
+        _statusBannerMessage.value = _keyValidationMessage.value
+    }
+
+    fun validateApiKey(rawInputOrSaved: String) {
+        val candidate = rawInputOrSaved.trim().ifBlank { container.secureApiKeyStore.getApiKey().orEmpty() }
+        if (candidate.isBlank()) {
+            _keyValidationMessage.value = "Enter or save a Gemini API key first."
+            return
+        }
+        _isValidatingKey.value = true
+        _keyValidationMessage.value = "Validating with Gemini API…"
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                container.geminiRestClient.validateApiKey(
+                    apiKey = candidate,
+                    model = preferences.value.aiAgentModel
+                )
+            }
+            _isValidatingKey.value = false
+            _keyValidationMessage.value = result.fold(
+                onSuccess = { msg -> "Key valid: $msg" },
+                onFailure = { err -> "Validation failed: ${err.message ?: "check key & network"}" }
+            )
+        }
+    }
+
+    fun clearApiKey() {
+        container.secureApiKeyStore.clearApiKey()
+        container.geminiLiveClient.stopSession()
+        container.geminiAgentEngine.stopAll()
+        _hasSavedApiKey.value = false
+        _maskedKeySuffix.value = ""
+        _keyValidationMessage.value = "Saved API key cleared."
+        _statusBannerMessage.value = "Saved API key cleared."
+    }
+
+    fun toggleWakeWord(enabled: Boolean) {
+        updatePreferences { it.copy(wakeWordEnabled = enabled) }
+        if (enabled) {
+            WakeWordService.start(container.appContext)
+            _statusBannerMessage.value = "Wake word listener started."
+        } else {
+            WakeWordService.stop(container.appContext)
+            _statusBannerMessage.value = "Wake word listener stopped."
+        }
+    }
+
+    fun startAiVoicePrompt() {
+        container.geminiAgentEngine.startVoicePrompt()
+    }
+
+    fun submitAiTextPrompt(prompt: String) {
+        val memoryCtx = if (preferences.value.aiMemoryEnabled) {
+            container.personalMemoryManager.formatContextPrompt(prompt)
+        } else {
+            ""
+        }
+        val (_, routed) = container.agentOrchestrator.buildRoutedPrompt(prompt, memoryContext = memoryCtx)
+        container.geminiAgentEngine.submitPrompt(routed)
+        container.conversationHistoryManager.saveOrAppend(
+            id = null,
+            prompt = prompt,
+            reply = "Sent via ${container.agentOrchestrator.activeRole.value.label}"
+        )
+    }
+
+    fun selectStudioProfile(profileId: String) {
+        updatePreferences { it.copy(activeProfileId = profileId) }
+        container.animationEventManager.dispatchEvent(
+            eventType = IslandEventType.PROFILE_SWITCH,
+            profileId = profileId,
+            reducedMotion = preferences.value.reducedMotion,
+            performanceMode = preferences.value.performanceMode
+        )
+        container.spatialAudioManager.playCue(SpatialCue.PROFILE_SWITCH, preferences.value.spatialAudioEnabled, preferences.value.spatialAudioVolume)
+    }
+
+    fun addStudioProfile(name: String) = container.animationEventManager.addCustomProfile(name, "Custom user profile")
+    fun toggleStudioEffect(effectId: String, eventType: IslandEventType, profileId: String) =
+        container.animationEventManager.toggleEffectForEvent(effectId, eventType, profileId)
+    fun updateStudioRule(rule: AnimationRuleConfig) = container.animationEventManager.upsertRule(rule)
+    fun moveStudioRuleOrder(ruleId: String, delta: Int) = container.animationEventManager.moveRuleOrder(ruleId, delta)
+    fun duplicateStudioRule(ruleId: String) = container.animationEventManager.duplicateRule(ruleId)
+    fun removeStudioRule(ruleId: String) = container.animationEventManager.removeRule(ruleId)
+    fun previewStudioEvent(eventType: IslandEventType) {
+        container.animationEventManager.dispatchEvent(
+            eventType = eventType,
+            profileId = preferences.value.activeProfileId,
+            reducedMotion = preferences.value.reducedMotion,
+            performanceMode = preferences.value.performanceMode,
+            isManualPreview = true
+        )
+    }
+    fun resetStudioDefaults() {
+        container.animationEventManager.resetDefaults()
+        _statusBannerMessage.value = "Animation Studio rules reset."
+    }
+    fun exportStudioRulesJson() {
+        container.copyText("Animation Studio JSON", container.animationEventManager.exportJson())
+        _statusBannerMessage.value = "Copied Animation Studio JSON."
+    }
+
+    fun addAiMemory(cat: MemoryCategory, title: String, content: String) =
+        container.personalMemoryManager.addOrUpdate(cat, title, content)
+    fun deleteAiMemory(id: String) = container.personalMemoryManager.delete(id)
+    fun clearAiMemories() = container.personalMemoryManager.clearAll()
+    fun selectAgentRole(role: SpecialistAgentRole?) = container.agentOrchestrator.setManualRole(role)
+    fun pinConversation(id: String) = container.conversationHistoryManager.togglePin(id)
+    fun deleteConversation(id: String) = container.conversationHistoryManager.delete(id)
+    fun resumeConversation(id: String) {
+        val ctx = container.conversationHistoryManager.buildResumeContext(id)
+        if (ctx.isNotBlank()) {
+            container.geminiAgentEngine.submitPrompt(ctx)
+            _statusBannerMessage.value = "Restored conversation context."
+        }
+    }
+    fun testSpatialCue() =
+        container.spatialAudioManager.playCue(SpatialCue.EXPAND, enabled = true, volumeFraction = preferences.value.spatialAudioVolume)
+    fun regeneratePairingCode() = container.crossDeviceManager.regeneratePairingCode()
+
+    fun selectCursorTheme(theme: CursorThemeConfig) = container.cursorDesignManager.selectTheme(theme)
+    fun updateCursorTheme(transform: (CursorThemeConfig) -> CursorThemeConfig) = container.cursorDesignManager.updateActive(transform)
+    fun toggleCursorEffect(code: Int) = container.cursorDesignManager.toggleEffect(code)
+    fun saveNewCursorTheme(name: String) {
+        container.cursorDesignManager.saveAsNewTheme(name)
+        _statusBannerMessage.value = "Saved cursor theme \"$name\"."
+    }
+    fun duplicateCursorTheme() = container.cursorDesignManager.duplicateActive()
+    fun deleteCursorTheme(id: String) = container.cursorDesignManager.deleteTheme(id)
+    fun resetCursorDefaults() {
+        container.cursorDesignManager.resetDefaults()
+        _statusBannerMessage.value = "Cursor themes reset."
+    }
+    fun exportCursorThemeJson() {
+        container.copyText("Cursor Theme JSON", container.cursorDesignManager.exportActiveJson())
+        _statusBannerMessage.value = "Copied Cursor Theme JSON."
+    }
+    fun proposeCursorFromPrompt(prompt: String) {
+        val candidate = container.cursorDesignManager.proposeFromNaturalLanguage(prompt)
+        container.cursorDesignManager.updateActive { candidate }
+        _statusBannerMessage.value = "Updated cursor style from description."
+    }
+
+    fun startLiveSession(enableVision: Boolean) {
+        container.geminiLiveClient.startSession(enableVision = enableVision)
+    }
+
+    fun stopLiveSession() {
+        container.geminiLiveClient.stopSession()
+    }
+
+    fun toggleLiveMute() {
+        container.geminiLiveClient.toggleMute()
+    }
+
+    fun toggleLiveVision() {
+        container.geminiLiveClient.toggleVisionEnabled()
+    }
+
+    fun toggleLiveVisionPaused() {
+        container.geminiLiveClient.toggleVisionPaused()
+    }
+
+    fun sendLiveVisionFrame(jpegBytes: ByteArray) {
+        container.geminiLiveClient.sendVisionFrame(jpegBytes)
+    }
+
+    fun consumeAiLaunchRequest() {
+        container.consumeAiLaunchRequest()
     }
 
     fun toggleContextMenu() {

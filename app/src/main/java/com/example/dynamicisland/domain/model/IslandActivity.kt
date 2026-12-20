@@ -19,7 +19,8 @@ enum class ActivityType {
     BLUETOOTH,
     BATTERY,
     VOLUME,
-    DEVICE_STATUS
+    DEVICE_STATUS,
+    AI_ASSISTANT
 }
 
 enum class DeviceStatusKind(val label: String) {
@@ -351,6 +352,28 @@ sealed class IslandActivity {
     ) : IslandActivity() {
         override val type: ActivityType = ActivityType.DEVICE_STATUS
     }
+
+    /**
+     * Live Gemini AI voice assistant / automated task / Live Talking & Live Vision activity.
+     */
+    data class AiAssistantActivity(
+        override val id: String = "gemini_ai_assistant",
+        val statusLabel: String,
+        val transcript: String = "",
+        val replySummary: String = "",
+        val executedTools: List<String> = emptyList(),
+        val isListening: Boolean = false,
+        val isThinking: Boolean = false,
+        val isLiveSession: Boolean = false,
+        val isMuted: Boolean = false,
+        val isVisionActive: Boolean = false,
+        val micLevel: Float = 0f,
+        override val priority: ActivityPriority = ActivityPriority.HIGH,
+        override val updatedAtMs: Long = System.currentTimeMillis(),
+        override val autoCollapseEligible: Boolean = false
+    ) : IslandActivity() {
+        override val type: ActivityType = ActivityType.AI_ASSISTANT
+    }
 }
 
 data class IslandUiState(
@@ -361,7 +384,10 @@ data class IslandUiState(
     val isDragTargetActive: Boolean = false,
     val isDragHovered: Boolean = false,
     val pinnedDrops: List<PinnedDropItem> = emptyList(),
-    val privacyDots: PrivacyDotState = PrivacyDotState()
+    val privacyDots: PrivacyDotState = PrivacyDotState(),
+    val isIdleHubOpen: Boolean = false,
+    val autoCollapsePaused: Boolean = false,
+    val autoCollapseRestartToken: Long = 0L
 ) {
     val primaryActivity: IslandActivity?
         get() = activities.firstOrNull { it.id == selectedActivityId } ?: activities.firstOrNull()

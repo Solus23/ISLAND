@@ -157,6 +157,29 @@ fun DynamicIslandApp(
         val neu = MaterialTheme.neu
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route ?: DashboardDestination.HOME.route
+        val hideChrome = currentRoute == "gemini_live"
+        val aiLaunchRequest by viewModel.aiLaunchRequest.collectAsStateWithLifecycle()
+
+        LaunchedEffect(aiLaunchRequest?.id) {
+            val req = aiLaunchRequest ?: return@LaunchedEffect
+            when {
+                req.startVision -> {
+                    viewModel.startLiveSession(enableVision = true)
+                    navController.navigate("gemini_live") { launchSingleTop = true }
+                }
+                req.startLive -> {
+                    viewModel.startLiveSession(enableVision = false)
+                    navController.navigate("gemini_live") { launchSingleTop = true }
+                }
+                else -> {
+                    navController.navigate("gemini_ai") { launchSingleTop = true }
+                    if (req.autoListen) {
+                        viewModel.startAiVoicePrompt()
+                    }
+                }
+            }
+            viewModel.consumeAiLaunchRequest()
+        }
 
         val dockItems = DashboardDestination.entries.map { dest ->
             DockNavItem(
@@ -222,7 +245,7 @@ fun DynamicIslandApp(
                     }
                 },
                 bottomBar = {
-                    if (!useRail) {
+                    if (!useRail && !hideChrome) {
                         NeumorphicDock(
                             items = dockItems,
                             selectedRouteKey = currentRoute,
@@ -236,7 +259,7 @@ fun DynamicIslandApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (useRail) {
+                    if (useRail && !hideChrome) {
                         NeumorphicRail(
                             items = dockItems,
                             selectedRouteKey = currentRoute,
@@ -325,7 +348,10 @@ fun DynamicIslandApp(
                                     onSwipeSwitchActivity = viewModel::switchActivity,
                                     onSwipeDismiss = viewModel::dismissPrimaryActivity,
                                     onCollapseOutside = viewModel::collapseIsland,
-                                    onUpdatePrefs = viewModel::updatePreferences
+                                    onUpdatePrefs = viewModel::updatePreferences,
+                                    onOpenAiAgent = { navController.navigate("gemini_ai") { launchSingleTop = true } },
+                                    onToggleIdleHub = viewModel::setIdleHubOpen,
+                                    onAutoCollapseInteraction = viewModel::onAutoCollapseInteraction
                                 )
                             }
 
@@ -456,7 +482,152 @@ fun DynamicIslandApp(
                                     },
                                     onImportBackup = {
                                         importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    },
+                                    onOpenAiAgent = { navController.navigate("gemini_ai") { launchSingleTop = true } },
+                                    onOpenAnimationStudio = { navController.navigate("animation_studio") { launchSingleTop = true } },
+                                    onOpenAiHub = { navController.navigate("ai_hub") { launchSingleTop = true } },
+                                    onOpenCursorStudio = { navController.navigate("cursor_studio") { launchSingleTop = true } }
+                                )
+                            }
+
+                            composable("gemini_ai") {
+                                val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
+                                val currentAgent by viewModel.agentState.collectAsStateWithLifecycle()
+                                val hasKey by viewModel.hasSavedApiKey.collectAsStateWithLifecycle()
+                                val maskedSuffix by viewModel.maskedKeySuffix.collectAsStateWithLifecycle()
+                                val validating by viewModel.isValidatingKey.collectAsStateWithLifecycle()
+                                val validationMsg by viewModel.keyValidationMessage.collectAsStateWithLifecycle()
+                                val wakeRunning by viewModel.wakeWordRunning.collectAsStateWithLifecycle()
+
+                                GeminiAiScreen(
+                                    prefs = currentPrefs,
+                                    agentState = currentAgent,
+                                    hasSavedKey = hasKey,
+                                    maskedKeySuffix = maskedSuffix,
+                                    isValidatingKey = validating,
+                                    keyValidationMessage = validationMsg,
+                                    wakeWordRunning = wakeRunning,
+                                    onBack = { navController.popBackStack() },
+                                    onUpdatePrefs = viewModel::updatePreferences,
+                                    onSaveApiKey = viewModel::saveApiKey,
+                                    onValidateApiKey = viewModel::validateApiKey,
+                                    onClearApiKey = viewModel::clearApiKey,
+                                    onStartVoicePrompt = viewModel::startAiVoicePrompt,
+                                    onSubmitTextPrompt = viewModel::submitAiTextPrompt,
+                                    onOpenLiveVoice = {
+                                        viewModel.startLiveSession(enableVision = false)
+                                        navController.navigate("gemini_live") { launchSingleTop = true }
+                                    },
+                                    onOpenLiveVision = {
+                                        viewModel.startLiveSession(enableVision = true)
+                                        navController.navigate("gemini_live") { launchSingleTop = true }
+                                    },
+                                    onToggleWakeWord = viewModel::toggleWakeWord
+                                )
+                            }
+
+                            composable("gemini_live") {
+                                val currentLive by viewModel.liveState.collectAsStateWithLifecycle()
+
+                                GeminiLiveScreen(
+                                    liveState = currentLive,
+                                    onToggleMute = viewModel::toggleLiveMute,
+                                    onToggleVision = viewModel::toggleLiveVision,
+                                    onToggleVisionPaused = viewModel::toggleLiveVisionPaused,
+                                    onVisionFrame = viewModel::sendLiveVisionFrame,
+                                    onEndSession = {
+                                        viewModel.stopLiveSession()
+                                        navController.popBackStack()
                                     }
+                                )
+                            }
+
+                            composable("animation_studio") {
+                                val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
+                                val rules by viewModel.studioRules.collectAsStateWithLifecycle()
+                                val profiles by viewModel.studioProfiles.collectAsStateWithLifecycle()
+                                val queue by viewModel.studioActiveQueue.collectAsStateWithLifecycle()
+                                val log by viewModel.studioEventLog.collectAsStateWithLifecycle()
+
+                                com.example.dynamicisland.studio.AnimationStudioScreen(
+                                    prefs = currentPrefs,
+                                    rules = rules,
+                                    profiles = profiles,
+                                    activeQueue = queue,
+                                    eventLog = log,
+                                    onBack = { navController.popBackStack() },
+                                    onSelectProfile = viewModel::selectStudioProfile,
+                                    onAddProfile = viewModel::addStudioProfile,
+                                    onSelectPerformanceMode = { mode ->
+                                        viewModel.updatePreferences { it.copy(performanceMode = mode) }
+                                    },
+                                    onToggleEffectForEvent = viewModel::toggleStudioEffect,
+                                    onUpdateRule = viewModel::updateStudioRule,
+                                    onMoveRuleOrder = viewModel::moveStudioRuleOrder,
+                                    onDuplicateRule = viewModel::duplicateStudioRule,
+                                    onRemoveRule = viewModel::removeStudioRule,
+                                    onPreviewEvent = viewModel::previewStudioEvent,
+                                    onResetDefaults = viewModel::resetStudioDefaults,
+                                    onExportRules = viewModel::exportStudioRulesJson
+                                )
+                            }
+
+                            composable("ai_hub") {
+                                val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
+                                val memories by viewModel.aiMemories.collectAsStateWithLifecycle()
+                                val conversations by viewModel.aiConversations.collectAsStateWithLifecycle()
+                                val selectedRole by viewModel.selectedAgentRole.collectAsStateWithLifecycle()
+                                val activeRole by viewModel.activeAgentRole.collectAsStateWithLifecycle()
+                                val pairingCode by viewModel.crossDevicePairingCode.collectAsStateWithLifecycle()
+                                val crossStatus by viewModel.crossDeviceStatus.collectAsStateWithLifecycle()
+
+                                com.example.dynamicisland.ai.expansion.AiBrainHubScreen(
+                                    prefs = currentPrefs,
+                                    memories = memories,
+                                    conversations = conversations,
+                                    selectedAgentRole = selectedRole,
+                                    activeAgentRole = activeRole,
+                                    spatialHardwareAvailable = viewModel.spatialHardwareAvailable,
+                                    pairingCode = pairingCode,
+                                    crossDeviceStatus = crossStatus,
+                                    onBack = { navController.popBackStack() },
+                                    onUpdatePrefs = viewModel::updatePreferences,
+                                    onAddMemory = viewModel::addAiMemory,
+                                    onDeleteMemory = viewModel::deleteAiMemory,
+                                    onClearMemories = viewModel::clearAiMemories,
+                                    onSelectAgentRole = viewModel::selectAgentRole,
+                                    onPinConversation = viewModel::pinConversation,
+                                    onDeleteConversation = viewModel::deleteConversation,
+                                    onResumeConversation = viewModel::resumeConversation,
+                                    onTranslateText = viewModel::submitAiTextPrompt,
+                                    onOpenLiveVision = {
+                                        viewModel.startLiveSession(enableVision = true)
+                                        navController.navigate("gemini_live") { launchSingleTop = true }
+                                    },
+                                    onTestSpatialCue = viewModel::testSpatialCue,
+                                    onRegeneratePairingCode = viewModel::regeneratePairingCode
+                                )
+                            }
+
+                            composable("cursor_studio") {
+                                val themes by viewModel.cursorThemes.collectAsStateWithLifecycle()
+                                val activeTheme by viewModel.activeCursorTheme.collectAsStateWithLifecycle()
+                                val a11yReady by viewModel.accessibilityRunning.collectAsStateWithLifecycle()
+
+                                com.example.dynamicisland.cursor.CursorDesignStudioScreen(
+                                    themes = themes,
+                                    activeTheme = activeTheme,
+                                    accessibilityReady = a11yReady,
+                                    onBack = { navController.popBackStack() },
+                                    onSelectTheme = viewModel::selectCursorTheme,
+                                    onUpdateTheme = viewModel::updateCursorTheme,
+                                    onToggleEffect = viewModel::toggleCursorEffect,
+                                    onSaveNewTheme = viewModel::saveNewCursorTheme,
+                                    onDuplicateTheme = viewModel::duplicateCursorTheme,
+                                    onDeleteTheme = viewModel::deleteCursorTheme,
+                                    onResetDefaults = viewModel::resetCursorDefaults,
+                                    onExportThemeJson = viewModel::exportCursorThemeJson,
+                                    onProposeFromPrompt = viewModel::proposeCursorFromPrompt
                                 )
                             }
                         }
