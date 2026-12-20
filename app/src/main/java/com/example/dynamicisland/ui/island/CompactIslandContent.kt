@@ -84,15 +84,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dynamicisland.domain.model.BluetoothCategory
@@ -110,7 +117,9 @@ import com.example.dynamicisland.engine.LiquidGlassTokens
 import com.example.dynamicisland.engine.SmartIntentKind
 import com.example.dynamicisland.ui.glass.DarkGlassSurface
 import com.example.dynamicisland.utils.TimeFormatter
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun CompactIslandContent(
@@ -123,12 +132,20 @@ fun CompactIslandContent(
     privacyDots: PrivacyDotState = PrivacyDotState(),
     activityCount: Int = if (primaryActivity != null) 1 else 0,
     cutoutNoGoWidthDp: Float = 0f,
+    hasPixelFlow: Boolean = false,
+    hasBottomProgressRail: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val accentColor = tokens.accentColor
     val textColor = tokens.primaryTextColor
     val showPrivacyDots = prefs.enablePrivacyDots && privacyDots.anyActive
     val useSplitWings = cutoutNoGoWidthDp > 0f && prefs.pillAlignment == PillAlignment.CENTER
+    val topLanePad = if (hasPixelFlow) 4.dp else 0.dp
+    val bottomLanePad = when {
+        hasBottomProgressRail -> 4.dp
+        hasPixelFlow -> 3.dp
+        else -> 0.dp
+    }
 
     if (primaryActivity == null) {
         val idleWidthDp = if (useSplitWings) {
@@ -179,12 +196,12 @@ fun CompactIslandContent(
         Row(
             modifier = modifier
                 .height(prefs.compactHeightDp.coerceAtLeast(32f).dp)
-                .padding(horizontal = 9.dp)
+                .padding(start = 11.dp, end = 11.dp, top = topLanePad, bottom = bottomLanePad)
                 .testTag("compact_active_pill"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.widthIn(min = 26.dp, max = 44.dp),
+                modifier = Modifier.widthIn(min = 24.dp, max = 42.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 CompactLeadingVisual(
@@ -226,7 +243,7 @@ fun CompactIslandContent(
     Row(
         modifier = modifier
             .height(prefs.compactHeightDp.coerceAtLeast(32f).dp)
-            .padding(horizontal = 10.dp)
+            .padding(start = 11.dp, end = 11.dp, top = topLanePad, bottom = bottomLanePad)
             .testTag("compact_active_pill"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -556,27 +573,13 @@ private fun CompactLeadingVisual(
     Box(contentAlignment = Alignment.BottomEnd) {
         when (activity) {
             is IslandActivity.MediaPlayback -> {
-                Box(
-                    modifier = Modifier
-                        .size((badgeSizeDp + 2).dp)
-                        .clip(RoundedCornerShape(((badgeSizeDp + 2) * 0.28f).dp))
-                        .border(
-                            width = 1.dp,
-                            color = accentColor.copy(alpha = if (activity.isPlaying) 0.55f else 0.22f),
-                            shape = RoundedCornerShape(((badgeSizeDp + 2) * 0.28f).dp)
-                        )
-                        .testTag("compact_media_cover_art"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    BitmapOrIconBadge(
-                        bitmap = activity.artwork,
-                        fallbackIcon = Icons.Rounded.MusicNote,
-                        tint = accentColor,
-                        contentDescription = "${activity.title} cover art",
-                        sizeDp = badgeSizeDp,
-                        roundedSquare = true
-                    )
-                }
+                AnimatedTexturedMusicIcon(
+                    accentColor = accentColor,
+                    isPlaying = activity.isPlaying,
+                    reducedMotion = prefs.reducedMotion,
+                    iconSize = (badgeSizeDp + 3).dp,
+                    modifier = Modifier.testTag("compact_animated_music_icon")
+                )
             }
             is IslandActivity.NotificationAlert -> {
                 BitmapOrIconBadge(
@@ -656,6 +659,309 @@ private fun CompactLeadingVisual(
                         .testTag("compact_app_icon_badge")
                 )
             }
+        }
+    }
+}
+
+/**
+ * Richly textured, polished 2D animated music emblem for the compact pill (no cover thumbnail):
+ *  - Brushed anodized metallic outer bezel with dual highlight arcs
+ *  - Obsidian vinyl surface with concentric micro-grooves
+ *  - Rotating anisotropic specular sheen wedges when playing
+ *  - Vibrant radial-gradient inner disc label infused with accentColor + spindle ring + catchlight
+ *  - Sculpted 2D beamed eighth-note silhouette gently bobbing on beat with metallic rim & sparkle glints
+ * Zero blur APIs; all infinite animations halt automatically when paused or reducedMotion=true.
+ */
+@Composable
+private fun AnimatedTexturedMusicIcon(
+    accentColor: Color,
+    isPlaying: Boolean,
+    reducedMotion: Boolean,
+    iconSize: Dp = 25.dp,
+    modifier: Modifier = Modifier
+) {
+    val shouldAnimate = isPlaying && !reducedMotion
+    val spinDeg: Float
+    val beatPhase: Float
+    if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "textured_music_icon")
+        val angle by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
+            label = "vinyl_spin_angle"
+        )
+        val beat by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(920, easing = LinearEasing), RepeatMode.Restart),
+            label = "note_beat_phase"
+        )
+        spinDeg = angle
+        beatPhase = beat
+    } else {
+        spinDeg = 28f
+        beatPhase = 0f
+    }
+
+    val brightAccent = remember(accentColor) {
+        Color(
+            red = (accentColor.red + (1f - accentColor.red) * 0.56f).coerceIn(0f, 1f),
+            green = (accentColor.green + (1f - accentColor.green) * 0.56f).coerceIn(0f, 1f),
+            blue = (accentColor.blue + (1f - accentColor.blue) * 0.56f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    }
+    val deepAccent = remember(accentColor) {
+        Color(
+            red = accentColor.red * 0.36f,
+            green = accentColor.green * 0.36f,
+            blue = accentColor.blue * 0.36f,
+            alpha = 1f
+        )
+    }
+    val beamPath = remember { Path() }
+
+    Canvas(modifier = modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val outerR = minOf(w, h) * 0.49f
+
+        // 1. Subtle ambient accent halo ring behind the disc (zero-blur radial gradient)
+        if (isPlaying) {
+            val haloPulse = 0.78f + 0.22f * sin(beatPhase)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.48f * haloPulse),
+                        accentColor.copy(alpha = 0.16f * haloPulse),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = outerR * 1.18f
+                ),
+                radius = outerR * 1.18f,
+                center = Offset(cx, cy)
+            )
+        }
+
+        // 2. Brushed anodized metallic outer bevel rim
+        drawCircle(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFE6EDF8).copy(alpha = if (isPlaying) 0.78f else 0.42f),
+                    Color(0xFF282E3E),
+                    accentColor.copy(alpha = if (isPlaying) 0.72f else 0.32f),
+                    Color(0xFF141822)
+                ),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            ),
+            radius = outerR,
+            center = Offset(cx, cy)
+        )
+
+        // 3. Textured obsidian vinyl platter
+        val discR = outerR * 0.89f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF242838),
+                    Color(0xFF0E1018),
+                    Color(0xFF07080D)
+                ),
+                center = Offset(cx - discR * 0.18f, cy - discR * 0.18f),
+                radius = discR * 1.25f
+            ),
+            radius = discR,
+            center = Offset(cx, cy)
+        )
+
+        // 4. Concentric micro-grooves catching iridescent light
+        val grooveFractions = floatArrayOf(0.84f, 0.74f, 0.64f, 0.54f)
+        grooveFractions.forEachIndexed { idx, frac ->
+            val gAlpha = if (idx % 2 == 0) 0.22f else 0.11f
+            drawCircle(
+                color = if (idx == 1) brightAccent.copy(alpha = gAlpha) else Color.White.copy(alpha = gAlpha),
+                radius = discR * frac,
+                center = Offset(cx, cy),
+                style = Stroke(width = 0.65.dp.toPx())
+            )
+        }
+
+        // 5. Spinning anisotropic vinyl light sheen wedges
+        rotate(degrees = spinDeg, pivot = Offset(cx, cy)) {
+            drawArc(
+                color = brightAccent.copy(alpha = if (isPlaying) 0.34f else 0.16f),
+                startAngle = -55f,
+                sweepAngle = 42f,
+                useCenter = true,
+                topLeft = Offset(cx - discR * 0.92f, cy - discR * 0.92f),
+                size = androidx.compose.ui.geometry.Size(discR * 1.84f, discR * 1.84f)
+            )
+            drawArc(
+                color = Color.White.copy(alpha = if (isPlaying) 0.24f else 0.10f),
+                startAngle = 125f,
+                sweepAngle = 36f,
+                useCenter = true,
+                topLeft = Offset(cx - discR * 0.92f, cy - discR * 0.92f),
+                size = androidx.compose.ui.geometry.Size(discR * 1.84f, discR * 1.84f)
+            )
+        }
+
+        // 6. Sculpted vibrant inner label dome + glossy rim catchlight
+        val labelR = discR * 0.50f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    brightAccent.copy(alpha = if (isPlaying) 0.96f else 0.65f),
+                    accentColor,
+                    deepAccent
+                ),
+                center = Offset(cx - labelR * 0.28f, cy - labelR * 0.32f),
+                radius = labelR * 1.45f
+            ),
+            radius = labelR,
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.38f),
+            radius = labelR,
+            center = Offset(cx, cy),
+            style = Stroke(width = 0.6.dp.toPx())
+        )
+
+        // 7. Upper-left glass dome specular arc
+        drawArc(
+            color = Color.White.copy(alpha = if (isPlaying) 0.52f else 0.28f),
+            startAngle = -148f,
+            sweepAngle = 68f,
+            useCenter = false,
+            topLeft = Offset(cx - discR * 0.80f, cy - discR * 0.80f),
+            size = androidx.compose.ui.geometry.Size(discR * 1.60f, discR * 1.60f),
+            style = Stroke(width = 1.0.dp.toPx(), cap = StrokeCap.Round)
+        )
+
+        // 8. Layered sculpted 2D beamed eighth-note (♫) gently bouncing & tilting on beat
+        val bobY = if (shouldAnimate) sin(beatPhase) * (h * 0.055f) else 0f
+        val tiltDeg = if (shouldAnimate) sin(beatPhase) * 9f else 0f
+        val noteW = w * 0.42f
+        val noteH = h * 0.42f
+
+        rotate(degrees = tiltDeg, pivot = Offset(cx, cy + bobY)) {
+            translate(left = cx - noteW * 0.48f, top = cy - noteH * 0.50f + bobY) {
+                val headRx = noteW * 0.21f
+                val headRy = noteH * 0.16f
+                val stemW = (w * 0.072f).coerceAtLeast(1.3.dp.toPx())
+
+                val leftHeadCx = noteW * 0.22f
+                val leftHeadCy = noteH * 0.82f
+                val rightHeadCx = noteW * 0.80f
+                val rightHeadCy = noteH * 0.72f
+
+                // Soft dark drop shadow beneath note for crisp 2D depth separation
+                val shadowOffset = 0.75.dp.toPx()
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    topLeft = Offset(leftHeadCx - headRx + shadowOffset, leftHeadCy - headRy + shadowOffset),
+                    size = androidx.compose.ui.geometry.Size(headRx * 2f, headRy * 2f)
+                )
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    topLeft = Offset(rightHeadCx - headRx + shadowOffset, rightHeadCy - headRy + shadowOffset),
+                    size = androidx.compose.ui.geometry.Size(headRx * 2f, headRy * 2f)
+                )
+
+                // Slanted top beam path connecting both stems
+                val leftStemX = leftHeadCx + headRx * 0.62f
+                val rightStemX = rightHeadCx + headRx * 0.62f
+                val topLeftY = noteH * 0.20f
+                val topRightY = noteH * 0.08f
+                val beamThickness = (h * 0.095f).coerceAtLeast(1.8.dp.toPx())
+
+                beamPath.reset()
+                beamPath.moveTo(leftStemX - stemW * 0.5f, topLeftY)
+                beamPath.lineTo(rightStemX + stemW * 0.5f, topRightY)
+                beamPath.lineTo(rightStemX + stemW * 0.5f, topRightY + beamThickness)
+                beamPath.lineTo(leftStemX - stemW * 0.5f, topLeftY + beamThickness)
+                beamPath.close()
+
+                val noteBrush = Brush.verticalGradient(
+                    colors = listOf(Color.White, Color(0xFFEBF3FF), brightAccent)
+                )
+
+                // Stems
+                drawLine(
+                    brush = noteBrush,
+                    start = Offset(leftStemX, leftHeadCy - headRy * 0.3f),
+                    end = Offset(leftStemX, topLeftY + beamThickness * 0.4f),
+                    strokeWidth = stemW,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    brush = noteBrush,
+                    start = Offset(rightStemX, rightHeadCy - headRy * 0.3f),
+                    end = Offset(rightStemX, topRightY + beamThickness * 0.4f),
+                    strokeWidth = stemW,
+                    cap = StrokeCap.Round
+                )
+
+                // Beam + metallic bevel highlight
+                drawPath(path = beamPath, brush = noteBrush)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.90f),
+                    start = Offset(leftStemX - stemW * 0.2f, topLeftY + 0.5.dp.toPx()),
+                    end = Offset(rightStemX + stemW * 0.2f, topRightY + 0.5.dp.toPx()),
+                    strokeWidth = 0.7.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                // Tilted glossy note heads
+                rotate(degrees = -18f, pivot = Offset(leftHeadCx, leftHeadCy)) {
+                    drawOval(
+                        brush = noteBrush,
+                        topLeft = Offset(leftHeadCx - headRx, leftHeadCy - headRy),
+                        size = androidx.compose.ui.geometry.Size(headRx * 2f, headRy * 2f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.92f),
+                        radius = headRy * 0.34f,
+                        center = Offset(leftHeadCx - headRx * 0.32f, leftHeadCy - headRy * 0.28f)
+                    )
+                }
+                rotate(degrees = -18f, pivot = Offset(rightHeadCx, rightHeadCy)) {
+                    drawOval(
+                        brush = noteBrush,
+                        topLeft = Offset(rightHeadCx - headRx, rightHeadCy - headRy),
+                        size = androidx.compose.ui.geometry.Size(headRx * 2f, headRy * 2f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.92f),
+                        radius = headRy * 0.34f,
+                        center = Offset(rightHeadCx - headRx * 0.32f, rightHeadCy - headRy * 0.28f)
+                    )
+                }
+            }
+        }
+
+        // 9. Twinkling micro-sparkle glints along top rim while playing
+        if (shouldAnimate) {
+            val spAlpha = (0.35f + 0.65f * kotlin.math.abs(sin(beatPhase * 0.9f))).coerceIn(0f, 1f)
+            val sx1 = cx + outerR * 0.68f
+            val sy1 = cy - outerR * 0.64f
+            drawCircle(
+                color = Color.White.copy(alpha = 0.95f * spAlpha),
+                radius = 1.05.dp.toPx(),
+                center = Offset(sx1, sy1)
+            )
+            val spAlpha2 = (0.30f + 0.70f * kotlin.math.abs(sin(beatPhase * 0.9f + 1.4f))).coerceIn(0f, 1f)
+            drawCircle(
+                color = brightAccent.copy(alpha = 0.92f * spAlpha2),
+                radius = 0.9.dp.toPx(),
+                center = Offset(cx - outerR * 0.72f, cy + outerR * 0.56f)
+            )
         }
     }
 }

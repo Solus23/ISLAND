@@ -81,6 +81,25 @@ class GeminiDeviceToolExecutor(
                 body = args.optString("body", "")
             )
             "control_media" -> controlMedia(args.optString("action", "toggle"))
+            "search_and_play_song" -> {
+                val query = args.optString("query", "")
+                val app = args.optString("app", "").ifBlank { null }
+                val msg = mediaIntegration.searchAndPlaySong(query, app)
+                if (query.isBlank()) err(msg) else ok(msg)
+            }
+            "set_music_sleep_timer" -> {
+                val minutes = args.optInt("minutes", 0).coerceIn(0, 180)
+                mediaIntegration.setSleepTimerMinutes(minutes)
+                if (minutes <= 0) ok("Music sleep timer cancelled") else ok("Music sleep timer set for $minutes min")
+            }
+            "play_queue_song" -> {
+                val title = args.optString("title", "")
+                if (mediaIntegration.playQueueItemByQuery(title)) {
+                    ok("Playing '$title' from queue")
+                } else {
+                    ok(mediaIntegration.searchAndPlaySong(title))
+                }
+            }
             "system_action" -> performSystemAction(args.optString("action", ""))
             "get_active_notifications" -> readActiveNotifications()
             "reply_notification" -> replyToNotification(
@@ -258,6 +277,15 @@ class GeminiDeviceToolExecutor(
                 mediaIntegration.skipToPrevious()
                 ok("Skipped to previous track")
             }
+            "shuffle" -> {
+                val direct = mediaIntegration.toggleShuffle()
+                ok(if (direct) "Toggled shuffle on player" else "Toggled shuffle preference")
+            }
+            "repeat", "loop", "unloop" -> {
+                val mode = mediaIntegration.cycleRepeatMode()
+                val label = when (mode) { 1 -> "Repeat all"; 2 -> "Repeat one"; else -> "Repeat off" }
+                ok("Set loop mode: $label")
+            }
             else -> err("Unsupported media action: $action")
         }
     }
@@ -388,9 +416,25 @@ class GeminiDeviceToolExecutor(
                 ), listOf("body"))
             )
             put(
-                fn("control_media", "Control active music playback.", obj(
-                    "action" to prop("string", "play, pause, toggle, next, or previous")
+                fn("control_media", "Control active music playback including shuffle and loop/repeat.", obj(
+                    "action" to prop("string", "play, pause, toggle, next, previous, shuffle, repeat, loop, or unloop")
                 ), listOf("action"))
+            )
+            put(
+                fn("search_and_play_song", "Search and play a song in Spotify, Samsung Music, YT Music, or YouTube.", obj(
+                    "query" to prop("string", "Song title and optional artist"),
+                    "app" to prop("string", "Optional app: spotify, samsung music, yt music, or youtube")
+                ), listOf("query"))
+            )
+            put(
+                fn("set_music_sleep_timer", "Set or cancel a music sleep timer that pauses playback automatically.", obj(
+                    "minutes" to prop("integer", "Minutes until playback pauses (0 to cancel)")
+                ), listOf("minutes"))
+            )
+            put(
+                fn("play_queue_song", "Choose and play a song from the current player's up-next queue by title.", obj(
+                    "title" to prop("string", "Song title to select from queue")
+                ), listOf("title"))
             )
             put(
                 fn("system_action", "Perform screenshot, lock screen, or open notification shade (requires Accessibility).", obj(

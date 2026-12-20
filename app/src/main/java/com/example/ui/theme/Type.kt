@@ -8,76 +8,142 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val PlusJakartaSansFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+/**
+ * Distinctive cyber-luxury Dynamic Island font pairing:
+ * - [SyneDisplayFamily]: bold geometric display headlines, hero titles, expanded card headers.
+ * - [SoraBodyFamily]: crisp neo-tech geometric sans for body copy, lyrics, and compact pill readouts.
+ * - [SpaceMonoFamily]: retro-futuristic technical monospace for clocks, timers, speeds, and badges.
+ */
+val SyneDisplayFamily = FontFamily(
+    Font(R.font.syne, FontWeight.Normal),
+    Font(R.font.syne, FontWeight.Medium),
+    Font(R.font.syne, FontWeight.SemiBold),
+    Font(R.font.syne, FontWeight.Bold),
+    Font(R.font.syne, FontWeight.ExtraBold)
 )
 
-val JetBrainsMonoFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.SemiBold)
+val SoraBodyFamily = FontFamily(
+    Font(R.font.sora, FontWeight.Normal),
+    Font(R.font.sora, FontWeight.Medium),
+    Font(R.font.sora, FontWeight.SemiBold),
+    Font(R.font.sora, FontWeight.Bold)
 )
+
+val SpaceMonoFamily = FontFamily(
+    Font(R.font.space_mono, FontWeight.Normal),
+    Font(R.font.space_mono, FontWeight.Medium),
+    Font(R.font.space_mono, FontWeight.SemiBold),
+    Font(R.font.space_mono, FontWeight.Bold)
+)
+
+// Backwards-compatible aliases pointing to the new signature pairing
+val PlusJakartaSansFamily = SoraBodyFamily
+val JetBrainsMonoFamily = SpaceMonoFamily
 
 val Typography = Typography(
-    displaySmall = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+    displayLarge = TextStyle(
+        fontFamily = SyneDisplayFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 44.sp,
+        lineHeight = 50.sp,
+        letterSpacing = (-1.0).sp
+    ),
+    displayMedium = TextStyle(
+        fontFamily = SyneDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 36.sp,
+        lineHeight = 42.sp,
+        letterSpacing = (-0.75).sp
+    ),
+    displaySmall = TextStyle(
+        fontFamily = SyneDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.6).sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = SyneDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.45).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SyneDisplayFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontSize = 23.sp,
+        lineHeight = 29.sp,
+        letterSpacing = (-0.35).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = SyneDisplayFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
         letterSpacing = (-0.25).sp
     ),
     titleLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp
+        fontFamily = SyneDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SyneDisplayFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.1.sp
+        fontSize = 15.5.sp,
+        lineHeight = 21.sp,
+        letterSpacing = (-0.05).sp
     ),
     titleSmall = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+        fontFamily = SoraBodyFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.05.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SoraBodyFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
+        fontSize = 14.5.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.05.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SoraBodyFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
+        fontSize = 12.5.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.1.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = SoraBodyFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.5.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.15.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
+        fontFamily = SoraBodyFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.15.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = SoraBodyFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.25.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = SpaceMonoFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 10.5.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.45.sp
     )
 )

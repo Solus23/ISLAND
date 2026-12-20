@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +54,8 @@ import com.example.dynamicisland.domain.model.NotchPetStyle
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalInset
 import com.example.ui.theme.CrystalWhite
+import com.example.ui.theme.OriginViolet
+import com.example.ui.theme.SpaceMonoFamily
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -132,8 +133,13 @@ fun Modifier.dualRgbCircularBorder(
 }
 
 /**
- * Batched LED dot-matrix animation + reactive Pixel Notch Pet rendered inside the opaque #000000 pill.
- * Zero blur, zero glass — pure crisp drawPoints dots.
+ * Sleek, compact, always-on Pixel Flow Ribbon + reactive Pixel Notch Pet rendered inside
+ * the opaque #000000 pill. Zero blur, zero overlap:
+ *  - Top rim lane carries a gentle flowing aurora pixel ribbon on both idle and active pills.
+ *  - Bottom rim lane carries a mirrored ribbon ONLY when [hasBottomProgressRail] is false so
+ *    it never collides with CompactWingProgressRail.
+ *  - Camera cutout no-go zone is strictly skipped with a 2.dp safety cushion.
+ *  - Center content & Notch Pet stay cleanly inside the reserved inner vertical band.
  */
 @Composable
 fun BatchedPixelMatrixCanvas(
@@ -150,10 +156,11 @@ fun BatchedPixelMatrixCanvas(
     speedMultiplier: Float = 1.0f,
     transferFraction: Float? = null,
     cutoutExclusionWidthDp: Float = 0f,
+    hasBottomProgressRail: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val shouldShowPet = isIdleCollar && petStyle != NotchPetStyle.NONE
-    val shouldDrawMatrix = pixelMatrixEnabled && !isIdleCollar
+    val shouldDrawRibbon = pixelMatrixEnabled
     val petAlpha by animateFloatAsState(
         targetValue = if (shouldShowPet) 1f else 0f,
         animationSpec = tween(
@@ -163,49 +170,49 @@ fun BatchedPixelMatrixCanvas(
         label = "pixel_pet_alpha"
     )
     val shouldAnimatePet = shouldShowPet && !reducedMotion
-    val needsWaveLoop = !reducedMotion && (shouldDrawMatrix || shouldAnimatePet)
+    val needsWaveLoop = !reducedMotion && (shouldDrawRibbon || shouldAnimatePet)
 
-    if (!shouldDrawMatrix && !shouldShowPet && petAlpha <= 0.01f) return
+    if (!shouldDrawRibbon && !shouldShowPet && petAlpha <= 0.01f) return
 
     val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
-    val wavePhase: Float
-    val shimmerSweep: Float
+    val flowPhase: Float
+    val pulsePhase: Float
     val patrolProgress: Float
     if (needsWaveLoop) {
-        val infinite = rememberInfiniteTransition(label = "pixel_matrix_loop")
-        val wave by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = (1350 / clampedSpeed).toInt().coerceAtLeast(700),
-                    easing = LinearEasing
-                ),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "pixel_wave_phase"
-        )
-        val shimmer by infinite.animateFloat(
+        val infinite = rememberInfiniteTransition(label = "pixel_flow_ribbon_loop")
+        val flow by infinite.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = (1900 / clampedSpeed).toInt().coerceAtLeast(900),
-                    easing = FastOutSlowInEasing
+                    durationMillis = ((if (isActiveAudio || isRinging) 1700 else 2900) / clampedSpeed).toInt().coerceAtLeast(900),
+                    easing = LinearEasing
                 ),
-                repeatMode = RepeatMode.Reverse
+                repeatMode = RepeatMode.Restart
             ),
-            label = "pixel_shimmer_sweep"
+            label = "pixel_flow_phase"
         )
-        wavePhase = wave
-        shimmerSweep = shimmer
+        val pulse by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = (2100 / clampedSpeed).toInt().coerceAtLeast(950),
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "pixel_pulse_phase"
+        )
+        flowPhase = flow
+        pulsePhase = pulse
     } else {
-        wavePhase = 0f
-        shimmerSweep = -1f
+        flowPhase = 0.25f
+        pulsePhase = 0f
     }
 
     var petFrameTick by remember { mutableIntStateOf(0) }
-    val patrolTracker = remember { FloatArray(2) { i -> if (i == 0) 0.5f else 1f } } // [0]=lastProgress, [1]=facingRight(1/0)
+    val patrolTracker = remember { FloatArray(2) { i -> if (i == 0) 0.5f else 1f } }
 
     LaunchedEffect(shouldAnimatePet, isPetSleeping, clampedSpeed) {
         if (!shouldAnimatePet) return@LaunchedEffect
@@ -235,72 +242,117 @@ fun BatchedPixelMatrixCanvas(
         patrolProgress = 0.5f
     }
 
-    val subtlePoints = remember { ArrayList<Offset>(96) }
-    val brightPoints = remember { ArrayList<Offset>(64) }
+    val dimAccentPoints = remember { ArrayList<Offset>(64) }
+    val brightAccentPoints = remember { ArrayList<Offset>(32) }
+    val violetTrailPoints = remember { ArrayList<Offset>(32) }
+    val sparkleHeadPoints = remember { ArrayList<Offset>(16) }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        subtlePoints.clear()
-        brightPoints.clear()
+        dimAccentPoints.clear()
+        brightAccentPoints.clear()
+        violetTrailPoints.clear()
+        sparkleHeadPoints.clear()
 
-        val dotDiameter = 2.4.dp.toPx()
         val cutoutPx = cutoutExclusionWidthDp.dp.toPx()
+        val cutoutPad = if (cutoutPx > 0f) 2.5.dp.toPx() else 0f
         val centerX = size.width / 2f
-        val cutoutLeft = centerX - cutoutPx / 2f
-        val cutoutRight = centerX + cutoutPx / 2f
+        val cutoutLeft = centerX - cutoutPx / 2f - cutoutPad
+        val cutoutRight = centerX + cutoutPx / 2f + cutoutPad
 
-        if (shouldDrawMatrix) {
-            val cols = 26
-            val rows = 7
-            val stepX = size.width / (cols + 1)
-            val stepY = size.height / (rows + 1)
+        if (shouldDrawRibbon) {
+            val edgePadX = 15.dp.toPx()
+            val usableW = (size.width - edgePadX * 2f).coerceAtLeast(16.dp.toPx())
+            val pitch = 5.6.dp.toPx()
+            val pixelCount = (usableW / pitch).toInt().coerceIn(8, 36)
+            val topY = 2.6.dp.toPx()
+            val bottomY = (size.height - 2.6.dp.toPx()).coerceAtLeast(topY + 4.dp.toPx())
+            val drawBottomRibbon = !hasBottomProgressRail
+            val ringFactor = if (isRinging && !reducedMotion) (0.6f + 0.4f * sin(pulsePhase * 2.5f)) else 1f
+            val packetA = flowPhase
+            val packetB = (flowPhase + 0.52f) % 1f
+            val idleDimScale = if (isIdleCollar) 0.72f else 1.0f
 
-            for (c in 1..cols) {
-                val normX = c.toFloat() / cols
-                val x = c * stepX
-                // Never draw LED dots inside the camera cutout no-go zone
-                if (cutoutPx > 0f && x >= cutoutLeft && x <= cutoutRight) continue
-                val bandVal = DefaultBeatBands[c % DefaultBeatBands.size]
-                val audioWave = if (isActiveAudio) {
-                    (0.35f + 0.65f * bandVal * abs(sin(wavePhase + normX * 8f))).coerceIn(0.2f, 1f)
-                } else {
-                    0.25f + 0.25f * sin(wavePhase + normX * 5f)
+            for (i in 0..pixelCount) {
+                val normX = i.toFloat() / pixelCount.coerceAtLeast(1)
+                val x = edgePadX + normX * usableW
+                // Strictly stay outside camera cutout no-go zone
+                if (cutoutPx > 0f && x in cutoutLeft..cutoutRight) continue
+
+                val distA = circularDist(normX, packetA)
+                val distB = circularDist(normX, packetB)
+                val reverseNormX = 1f - normX
+                val revDistA = circularDist(reverseNormX, packetA)
+
+                // Top rim packet flow (left -> right)
+                val isProgressLit = transferFraction != null && normX <= transferFraction
+                val waveLift = if (isActiveAudio && !reducedMotion) {
+                    (sin(pulsePhase * 1.8f + normX * 9f) * 0.75.dp.toPx())
+                } else 0f
+                val ty = (topY + waveLift).coerceIn(1.8.dp.toPx(), 4.2.dp.toPx())
+
+                when {
+                    distA < 0.045f || (isActiveAudio && distB < 0.038f) -> sparkleHeadPoints.add(Offset(x, ty))
+                    distA < 0.13f || isProgressLit -> brightAccentPoints.add(Offset(x, ty))
+                    distB < 0.16f -> violetTrailPoints.add(Offset(x, ty))
+                    else -> dimAccentPoints.add(Offset(x, ty))
                 }
-                for (r in 1..rows) {
-                    val normY = r.toFloat() / rows
-                    val y = r * stepY
-                    val isBorderPixel = r == 1 || r == rows || c <= 2 || c >= cols - 1
-                    val isProgressFill = transferFraction != null && normX <= transferFraction && r >= rows - 1
-                    val isWavePixel = isActiveAudio && abs(normY - 0.5f) <= (audioWave * 0.44f) &&
-                        (c <= 4 || c >= cols - 3)
-                    if (!isBorderPixel && !isProgressFill && !isWavePixel) continue
-                    val shimmerHit = abs(normX - shimmerSweep) < 0.16f
-                    if (isProgressFill || isWavePixel || shimmerHit) {
-                        brightPoints.add(Offset(x, y))
-                    } else {
-                        subtlePoints.add(Offset(x, y))
+
+                // Bottom rim packet flow (right -> left) — only when no progress rail occupies bottom lane
+                if (drawBottomRibbon) {
+                    val by = (bottomY - waveLift).coerceIn((size.height - 4.2.dp.toPx()).coerceAtLeast(ty + 6.dp.toPx()), size.height - 1.8.dp.toPx())
+                    when {
+                        revDistA < 0.045f -> sparkleHeadPoints.add(Offset(x, by))
+                        revDistA < 0.13f || isProgressLit -> brightAccentPoints.add(Offset(x, by))
+                        circularDist(reverseNormX, packetB) < 0.16f -> violetTrailPoints.add(Offset(x, by))
+                        else -> dimAccentPoints.add(Offset(x, by))
                     }
                 }
             }
-        }
 
-        val pulseFactor = if (isRinging && !reducedMotion) (0.55f + 0.45f * sin(wavePhase * 2.2f)) else 1f
-        if (subtlePoints.isNotEmpty()) {
-            drawPoints(
-                points = subtlePoints,
-                pointMode = PointMode.Points,
-                color = accentColor.copy(alpha = 0.24f * pulseFactor),
-                strokeWidth = dotDiameter,
-                cap = StrokeCap.Round
-            )
-        }
-        if (brightPoints.isNotEmpty()) {
-            drawPoints(
-                points = brightPoints,
-                pointMode = PointMode.Points,
-                color = accentColor.copy(alpha = 0.86f * pulseFactor),
-                strokeWidth = dotDiameter * 1.12f,
-                cap = StrokeCap.Round
-            )
+            val basePixel = if (isIdleCollar) 1.75.dp.toPx() else 2.0.dp.toPx()
+            if (dimAccentPoints.isNotEmpty()) {
+                drawPoints(
+                    points = dimAccentPoints,
+                    pointMode = PointMode.Points,
+                    color = accentColor.copy(alpha = 0.22f * idleDimScale * ringFactor),
+                    strokeWidth = basePixel,
+                    cap = StrokeCap.Square
+                )
+            }
+            if (violetTrailPoints.isNotEmpty()) {
+                drawPoints(
+                    points = violetTrailPoints,
+                    pointMode = PointMode.Points,
+                    color = OriginViolet.copy(alpha = (if (isIdleCollar) 0.56f else 0.78f) * ringFactor),
+                    strokeWidth = basePixel * 1.15f,
+                    cap = StrokeCap.Square
+                )
+            }
+            if (brightAccentPoints.isNotEmpty()) {
+                drawPoints(
+                    points = brightAccentPoints,
+                    pointMode = PointMode.Points,
+                    color = accentColor.copy(alpha = (if (isIdleCollar) 0.74f else 0.96f) * ringFactor),
+                    strokeWidth = basePixel * 1.25f,
+                    cap = StrokeCap.Square
+                )
+            }
+            if (sparkleHeadPoints.isNotEmpty()) {
+                drawPoints(
+                    points = sparkleHeadPoints,
+                    pointMode = PointMode.Points,
+                    color = accentColor.copy(alpha = 0.40f * ringFactor),
+                    strokeWidth = basePixel * 2.15f,
+                    cap = StrokeCap.Round
+                )
+                drawPoints(
+                    points = sparkleHeadPoints,
+                    pointMode = PointMode.Points,
+                    color = Color.White.copy(alpha = 0.95f * ringFactor),
+                    strokeWidth = basePixel * 1.15f,
+                    cap = StrokeCap.Square
+                )
+            }
         }
 
         if (petStyle != NotchPetStyle.NONE && petAlpha > 0.01f) {
@@ -310,24 +362,25 @@ fun BatchedPixelMatrixCanvas(
             }
             val facingRightNow = if (isPetSleeping) true else (patrolTracker[1] > 0.5f)
             val isJumping = !reducedMotion && (System.currentTimeMillis() - petJumpTick) < 420L
-            val jumpOffset = if (isJumping) -2.4.dp.toPx() else 0f
+            val jumpOffset = if (isJumping) -1.8.dp.toPx() else 0f
             val gridW = PixelPetSprites.gridWidth(petStyle)
             val gridH = PixelPetSprites.gridHeight(petStyle)
-            val maxPetHeightPx = (size.height - 6.dp.toPx()).coerceAtLeast(16.dp.toPx())
+            // Reserve clean vertical margin when Pixel Flow Ribbon is active so the pet never collides with top/bottom pixels
+            val verticalClearance = if (shouldDrawRibbon) 10.dp.toPx() else 6.dp.toPx()
+            val maxPetHeightPx = (size.height - verticalClearance).coerceAtLeast(14.dp.toPx())
             val availableWingW = if (cutoutPx > 0f) {
                 (size.width - cutoutRight - 10.dp.toPx()).coerceAtLeast(18.dp.toPx())
             } else {
-                (size.width - 20.dp.toPx()).coerceAtLeast(24.dp.toPx())
+                (size.width - 24.dp.toPx()).coerceAtLeast(24.dp.toPx())
             }
             val pixelSizeByH = maxPetHeightPx / gridH.coerceAtLeast(1)
             val pixelSizeByW = availableWingW / gridW.coerceAtLeast(1)
-            val pixelSizePx = minOf(pixelSizeByH, pixelSizeByW, 2.2.dp.toPx()).coerceAtLeast(1.1.dp.toPx())
+            val pixelSizePx = minOf(pixelSizeByH, pixelSizeByW, 2.05.dp.toPx()).coerceAtLeast(1.0.dp.toPx())
             val spriteW = gridW * pixelSizePx
             val spriteH = gridH * pixelSizePx
 
-            val safeMarginX = 8.dp.toPx()
+            val safeMarginX = 9.dp.toPx()
             val (minX, maxX) = if (cutoutPx > 0f) {
-                // Keep Notch Pet strictly in the safe right wing outside the physical camera lens
                 val wingStart = (cutoutRight + 3.dp.toPx()).coerceAtMost((size.width - spriteW - 4.dp.toPx()).coerceAtLeast(0f))
                 val wingEnd = (size.width - safeMarginX - spriteW).coerceAtLeast(wingStart)
                 wingStart to wingEnd
@@ -337,15 +390,16 @@ fun BatchedPixelMatrixCanvas(
             }
             val floatBob = if (reducedMotion) 0f else {
                 when (petStyle) {
-                    NotchPetStyle.GHOST -> sin(wavePhase * 1.15f) * 1.4.dp.toPx()
-                    NotchPetStyle.CYBER_CAT -> if (isPetSleeping) 0f else sin(wavePhase * 2.0f) * 0.45.dp.toPx()
-                    NotchPetStyle.ORB -> sin(wavePhase * 1.4f) * 1.1.dp.toPx()
+                    NotchPetStyle.GHOST -> sin(pulsePhase * 1.15f) * 1.0.dp.toPx()
+                    NotchPetStyle.CYBER_CAT -> if (isPetSleeping) 0f else sin(pulsePhase * 2.0f) * 0.35.dp.toPx()
+                    NotchPetStyle.ORB -> sin(pulsePhase * 1.4f) * 0.85.dp.toPx()
                     NotchPetStyle.NONE -> 0f
                 }
             }
+            val minY = if (shouldDrawRibbon) 5.dp.toPx() else 2.dp.toPx()
+            val maxY = (size.height - spriteH - minY).coerceAtLeast(minY)
             val baseX = minX + (maxX - minX) * patrolProgress
-            val baseY = ((size.height - spriteH) * 0.5f + floatBob + jumpOffset)
-                .coerceIn(1.dp.toPx(), (size.height - spriteH - 1.dp.toPx()).coerceAtLeast(1.dp.toPx()))
+            val baseY = ((size.height - spriteH) * 0.5f + floatBob + jumpOffset).coerceIn(minY, maxY)
 
             with(PixelPetSprites) {
                 drawPetSprite(
@@ -363,6 +417,11 @@ fun BatchedPixelMatrixCanvas(
             }
         }
     }
+}
+
+private fun circularDist(a: Float, b: Float): Float {
+    val d = abs(a - b)
+    return minOf(d, 1f - d)
 }
 
 /**
@@ -459,7 +518,7 @@ fun FlipClockGlanceChip(
             text = timeLabel,
             color = CrystalWhite,
             fontSize = if (compact) 11.sp else 13.sp,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = SpaceMonoFamily,
             fontWeight = FontWeight.Bold,
             maxLines = 1
         )
@@ -467,7 +526,7 @@ fun FlipClockGlanceChip(
             text = if (speedKbps > 0) "$speedKbps KB/s" else "LIVE",
             color = accentColor,
             fontSize = if (compact) 10.sp else 11.sp,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = SpaceMonoFamily,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -514,7 +573,7 @@ fun QuickCalcBar(
                 text = expr.ifEmpty { "Quick Calc: 499*2" },
                 color = CrystalWhite,
                 fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = SpaceMonoFamily,
                 maxLines = 1
             )
             if (result.isNotEmpty()) {

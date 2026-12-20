@@ -71,30 +71,54 @@ data class LyricsSnapshot(
  */
 object LyricsCompanion {
 
-    private val lrcRegex = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?](.*)""")
+    private val lrcTagRegex = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
+    private val offsetHeaderRegex = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+    private val metaHeaderRegex = Regex("""^\[(?:ar|ti|al|au|by|length|re|ve):.*]$""", RegexOption.IGNORE_CASE)
+
+    fun extractOffsetMs(rawLyrics: String?): Long {
+        if (rawLyrics.isNullOrBlank()) return 0L
+        return offsetHeaderRegex.find(rawLyrics)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    }
 
     fun parse(rawLyrics: String): List<LyricLine> {
         if (rawLyrics.isBlank()) return emptyList()
+        val offsetMs = extractOffsetMs(rawLyrics)
         val parsed = mutableListOf<LyricLine>()
         var anyTimestamp = false
         rawLyrics.lineSequence().forEach { line ->
             val trimmed = line.trim()
-            if (trimmed.isEmpty()) return@forEach
-            val match = lrcRegex.matchEntire(trimmed)
-            if (match != null) {
-                anyTimestamp = true
-                val min = match.groupValues[1].toLongOrNull() ?: 0L
-                val sec = match.groupValues[2].toLongOrNull() ?: 0L
-                val fracRaw = match.groupValues[3]
-                val ms = when (fracRaw.length) {
-                    1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                    2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                    3 -> fracRaw.toLongOrNull() ?: 0L
-                    else -> 0L
+            if (trimmed.isEmpty() || metaHeaderRegex.matches(trimmed) || offsetHeaderRegex.matches(trimmed)) {
+                return@forEach
+            }
+            val matches = lrcTagRegex.findAll(trimmed).toList()
+            if (matches.isNotEmpty() && matches.first().range.first == 0) {
+                // Collect consecutive leading [mm:ss.xx] tags (supports multi-timestamp chorus lines)
+                val leadingTags = mutableListOf<MatchResult>()
+                var cursor = 0
+                for (m in matches) {
+                    if (m.range.first == cursor) {
+                        leadingTags.add(m)
+                        cursor = m.range.last + 1
+                    } else {
+                        break
+                    }
                 }
-                val text = match.groupValues[4].trim()
-                if (text.isNotEmpty()) {
-                    parsed.add(LyricLine((min * 60 + sec) * 1000 + ms, text))
+                val text = trimmed.substring(cursor).trim()
+                if (leadingTags.isNotEmpty() && text.isNotEmpty()) {
+                    anyTimestamp = true
+                    leadingTags.forEach { m ->
+                        val min = m.groupValues[1].toLongOrNull() ?: 0L
+                        val sec = m.groupValues[2].toLongOrNull() ?: 0L
+                        val fracRaw = m.groupValues[3]
+                        val ms = when (fracRaw.length) {
+                            1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+                            2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                            3 -> fracRaw.toLongOrNull() ?: 0L
+                            else -> 0L
+                        }
+                        val ts = ((min * 60 + sec) * 1000L + ms + offsetMs).coerceAtLeast(0L)
+                        parsed.add(LyricLine(ts, text))
+                    }
                 }
             } else {
                 parsed.add(LyricLine(-1L, trimmed))

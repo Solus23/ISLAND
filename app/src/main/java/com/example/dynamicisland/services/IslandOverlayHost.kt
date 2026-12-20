@@ -319,9 +319,21 @@ class IslandOverlayHost(
                                 cutoutCalibration = cutoutCalibration,
                                 modifier = pillOffsetModifier,
                                 onTapToggleExpand = {
-                                    container.activityManager.toggleExpanded(currentPrefs.expandedAutoCollapseSec)
+                                    if (container.activityManager.uiState.value.primaryActivity == null) {
+                                        container.resyncLiveActivities()
+                                    }
+                                    if (container.activityManager.uiState.value.primaryActivity != null) {
+                                        container.activityManager.toggleExpanded(currentPrefs.expandedAutoCollapseSec)
+                                    }
                                 },
                                 onToggleIdleHub = { open ->
+                                    if (open) {
+                                        container.resyncLiveActivities()
+                                        if (container.activityManager.uiState.value.primaryActivity != null) {
+                                            container.activityManager.expand(currentPrefs.expandedAutoCollapseSec)
+                                            return@DynamicIslandView
+                                        }
+                                    }
                                     container.activityManager.setIdleHubOpen(open, currentPrefs.expandedAutoCollapseSec)
                                 },
                                 onAutoCollapseInteraction = { paused ->
@@ -894,6 +906,24 @@ class IslandOverlayHost(
         override fun onMediaSeekTo(positionMs: Long) = container.seekMediaTo(positionMs)
         override fun onMediaCustomAction(actionId: String) {
             container.mediaIntegration.performCustomAction(actionId)
+        }
+        override fun onMediaToggleShuffle() {
+            container.mediaIntegration.toggleShuffle()
+        }
+        override fun onMediaCycleRepeat() {
+            container.mediaIntegration.cycleRepeatMode()
+        }
+        override fun onMediaCycleSleepTimer() {
+            container.mediaIntegration.cycleSleepTimer()
+        }
+        override fun onMediaSkipToQueueItem(queueId: Long) {
+            container.mediaIntegration.skipToQueueItem(queueId)
+        }
+        override fun onMediaSearchAndPlay(query: String, targetApp: String?) {
+            isReplyFocusedFlow.value = false
+            container.activityManager.setAutoCollapsePaused(false)
+            container.mediaIntegration.searchAndPlaySong(query, targetApp)
+            container.activityManager.collapse()
         }
         override fun onTimerToggle() = container.timerIntegration.toggleTimer()
         override fun onTimerReset() = container.timerIntegration.resetTimer()

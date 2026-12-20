@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,17 +27,21 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Reply
@@ -46,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Check
@@ -58,24 +64,28 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -92,16 +102,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -135,6 +146,11 @@ interface IslandInteractionCallbacks {
     fun onMediaPrevious()
     fun onMediaSeekTo(positionMs: Long) {}
     fun onMediaCustomAction(actionId: String) {}
+    fun onMediaToggleShuffle() {}
+    fun onMediaCycleRepeat() {}
+    fun onMediaCycleSleepTimer() {}
+    fun onMediaSkipToQueueItem(queueId: Long) {}
+    fun onMediaSearchAndPlay(query: String, targetApp: String? = null) {}
     fun onTimerToggle()
     fun onTimerReset()
     fun onTimerToggleById(id: String) {}
@@ -402,17 +418,17 @@ private fun StackedActivityHeaderBar(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         if (hasMultiple) {
-            IconButton(
+            GlowingControlIconButton(
+                icon = Icons.Rounded.ChevronLeft,
+                contentDescription = "Previous active activity",
                 onClick = { onSelectDirection(-1) },
+                tint = tokens.secondaryTextColor,
+                accentColor = accent,
+                reducedMotion = reducedMotion,
+                visualSize = 28.dp,
+                iconSize = 16.dp,
                 modifier = Modifier.testTag("activity_prev_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronLeft,
-                    contentDescription = "Previous active activity",
-                    tint = tokens.secondaryTextColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            )
         }
 
         Row(
@@ -488,40 +504,41 @@ private fun StackedActivityHeaderBar(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (hasMultiple) {
-                IconButton(
+                GlowingControlIconButton(
+                    icon = Icons.Rounded.ChevronRight,
+                    contentDescription = "Next active activity",
                     onClick = { onSelectDirection(1) },
-                    modifier = Modifier.testTag("activity_next_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = "Next active activity",
-                        tint = tokens.secondaryTextColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            IconButton(
-                onClick = onTogglePin,
-                modifier = Modifier.testTag("activity_pin_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PushPin,
-                    contentDescription = if (isPinned) "Unpin activity" else "Pin activity",
-                    tint = if (isPinned) accent else tokens.secondaryTextColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            IconButton(
-                onClick = onDismissCurrent,
-                modifier = Modifier.testTag("activity_remove_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Remove activity from pill",
                     tint = tokens.secondaryTextColor,
-                    modifier = Modifier.size(18.dp)
+                    accentColor = accent,
+                    reducedMotion = reducedMotion,
+                    visualSize = 28.dp,
+                    iconSize = 16.dp,
+                    modifier = Modifier.testTag("activity_next_btn")
                 )
             }
+            GlowingControlIconButton(
+                icon = Icons.Rounded.PushPin,
+                contentDescription = if (isPinned) "Unpin activity" else "Pin activity",
+                onClick = onTogglePin,
+                tint = tokens.secondaryTextColor,
+                accentColor = accent,
+                isActive = isPinned,
+                reducedMotion = reducedMotion,
+                visualSize = 28.dp,
+                iconSize = 14.dp,
+                modifier = Modifier.testTag("activity_pin_btn")
+            )
+            GlowingControlIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Remove activity from pill",
+                onClick = onDismissCurrent,
+                tint = tokens.secondaryTextColor,
+                accentColor = accent,
+                reducedMotion = reducedMotion,
+                visualSize = 28.dp,
+                iconSize = 15.dp,
+                modifier = Modifier.testTag("activity_remove_btn")
+            )
         }
     }
 }
@@ -534,11 +551,27 @@ private fun ExpandedMediaCard(
     callbacks: IslandInteractionCallbacks
 ) {
     val accentColor = tokens.accentColor
+    var showSearchQueue by remember(media.id) { mutableStateOf(false) }
+    var searchQuery by remember(media.id) { mutableStateOf("") }
+    var selectedTargetApp by remember(media.id) { mutableStateOf<String?>(null) }
+
+    val heroHaloPulse: Float = if (media.isPlaying && !prefs.reducedMotion) {
+        val infinite = rememberInfiniteTransition(label = "media_hero_play_halo")
+        val p by infinite.animateFloat(
+            initialValue = 0.72f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse),
+            label = "media_hero_halo_alpha"
+        )
+        p
+    } else if (media.isPlaying) 0.85f else 0.4f
+
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // 1. Track artwork + metadata + Search/Queue & Open actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (prefs.showExpandedArtwork) {
                 AnimatedContent(
@@ -553,27 +586,27 @@ private fun ExpandedMediaCard(
                             contentDescription = "${media.title} cover art",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .border(
-                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                                    RoundedCornerShape(12.dp)
+                                    BorderStroke(1.dp, accentColor.copy(alpha = if (media.isPlaying) 0.55f else 0.22f)),
+                                    RoundedCornerShape(10.dp)
                                 )
                                 .testTag("expanded_media_cover_art")
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(accentColor.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = iconForActivity(media),
+                                imageVector = Icons.Rounded.MusicNote,
                                 contentDescription = media.appName,
                                 tint = accentColor,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -584,25 +617,38 @@ private fun ExpandedMediaCard(
                 Text(
                     text = media.title,
                     color = tokens.primaryTextColor,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     val subtitle = if (media.artist.isNotBlank()) "${media.artist} • ${media.appName}" else media.appName
                     Text(
                         text = subtitle,
                         color = tokens.secondaryTextColor,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (prefs.showAudioOutputChip && !media.audioOutputLabel.isNullOrBlank()) {
+                    if (media.sleepTimerRemainingSec > 0) {
+                        val timerMin = (media.sleepTimerRemainingSec + 59) / 60
+                        Text(
+                            text = "${timerMin}m",
+                            color = accentColor,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(accentColor.copy(alpha = 0.20f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                .testTag("media_sleep_timer_badge")
+                        )
+                    } else if (prefs.showAudioOutputChip && !media.audioOutputLabel.isNullOrBlank()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -617,12 +663,12 @@ private fun ExpandedMediaCard(
                                 imageVector = Icons.Rounded.Headphones,
                                 contentDescription = "Audio output",
                                 tint = tokens.secondaryTextColor,
-                                modifier = Modifier.size(10.dp)
+                                modifier = Modifier.size(9.dp)
                             )
                             Text(
                                 text = media.audioOutputLabel,
                                 color = tokens.secondaryTextColor,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -631,33 +677,76 @@ private fun ExpandedMediaCard(
                 }
             }
 
-            IconButton(
+            // Toggle inline song search & live queue picker
+            GlowingControlIconButton(
+                icon = if (showSearchQueue) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = if (showSearchQueue) "Close song search" else "Search & queue songs",
+                onClick = {
+                    val next = !showSearchQueue
+                    showSearchQueue = next
+                    if (!next) callbacks.onReplyFocusChanged(false)
+                },
+                tint = tokens.secondaryTextColor,
+                accentColor = accentColor,
+                isActive = showSearchQueue,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 30.dp,
+                iconSize = 15.dp,
+                showBadgeDot = media.queueItems.isNotEmpty() && !showSearchQueue,
+                modifier = Modifier.testTag("media_search_queue_btn")
+            )
+
+            GlowingControlIconButton(
+                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = "Open media app",
                 onClick = { callbacks.onOpenSource(media) },
+                tint = tokens.secondaryTextColor,
+                accentColor = accentColor,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 30.dp,
+                iconSize = 15.dp,
                 modifier = Modifier.testTag("media_open_app_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = "Open media app",
-                    tint = tokens.secondaryTextColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            )
         }
 
+        // 2. Windowed word-by-word karaoke synced lyrics (never clips active word off the right!)
         if (prefs.showMediaLyrics && !media.lyricsLine.isNullOrBlank()) {
             val words = remember(media.lyricsLine) {
                 media.lyricsLine.split(Regex("\\s+")).filter { it.isNotBlank() }
             }
             val activeIdx = media.lyricsWordIndex
-            val lyricAnnotated = remember(words, activeIdx, accentColor, tokens.primaryTextColor, tokens.secondaryTextColor) {
+            // Window around active word so active + upcoming words stay visibly centered
+            val windowWords = remember(words, activeIdx) {
+                if (words.size <= 7 || activeIdx < 0) {
+                    words.mapIndexed { idx, w -> idx to w }
+                } else {
+                    val start = (activeIdx - 2).coerceIn(0, (words.size - 7).coerceAtLeast(0))
+                    val end = (start + 7).coerceAtMost(words.size)
+                    (start until end).map { idx -> idx to words[idx] }
+                }
+            }
+            val lyricAnnotated = remember(
+                windowWords,
+                activeIdx,
+                accentColor,
+                tokens.primaryTextColor,
+                tokens.secondaryTextColor
+            ) {
                 buildAnnotatedString {
-                    words.forEachIndexed { i, word ->
-                        if (i > 0) append(' ')
+                    windowWords.forEachIndexed { pos, (realIdx, word) ->
+                        if (pos > 0) append(' ')
                         val style = when {
                             activeIdx < 0 -> SpanStyle(color = tokens.primaryTextColor.copy(alpha = 0.90f))
-                            i < activeIdx -> SpanStyle(color = tokens.primaryTextColor, fontWeight = FontWeight.SemiBold)
-                            i == activeIdx -> SpanStyle(color = accentColor, fontWeight = FontWeight.Bold)
-                            else -> SpanStyle(color = tokens.secondaryTextColor.copy(alpha = 0.52f))
+                            realIdx < activeIdx -> SpanStyle(
+                                color = tokens.primaryTextColor.copy(alpha = 0.96f),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            realIdx == activeIdx -> SpanStyle(
+                                color = accentColor,
+                                background = accentColor.copy(alpha = 0.18f),
+                                fontWeight = FontWeight.Bold
+                            )
+                            else -> SpanStyle(color = tokens.secondaryTextColor.copy(alpha = 0.48f))
                         }
                         withStyle(style) { append(word) }
                     }
@@ -666,13 +755,19 @@ private fun ExpandedMediaCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(tokens.insetColor)
-                    .border(BorderStroke(1.dp, accentColor.copy(alpha = if (media.lyricsIsSynced) 0.36f else 0.16f)), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(tokens.insetColor.copy(alpha = 0.88f))
+                    .border(
+                        BorderStroke(
+                            1.dp,
+                            accentColor.copy(alpha = if (media.lyricsIsSynced) 0.42f else 0.16f)
+                        ),
+                        RoundedCornerShape(9.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
                     .testTag("media_lyrics_line"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (media.lyricsIsSynced) {
                     LivePulseStatusDot(
@@ -684,14 +779,25 @@ private fun ExpandedMediaCard(
                 }
                 Text(
                     text = lyricAnnotated,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (!media.lyricsNextLine.isNullOrBlank()) {
+                    Text(
+                        text = media.lyricsNextLine,
+                        color = tokens.secondaryTextColor.copy(alpha = 0.38f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(64.dp)
+                    )
+                }
             }
         }
 
+        // 3. True animated wavy scrubber / progress bar
         if (prefs.showMediaScrubber && media.durationMs > 0L) {
             var isScrubbing by remember(media.id) { mutableStateOf(false) }
             var scrubFraction by remember(media.id) { mutableFloatStateOf(0f) }
@@ -702,28 +808,30 @@ private fun ExpandedMediaCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = TimeFormatter.formatDurationMs(displayedPosMs),
                     color = tokens.secondaryTextColor,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                     maxLines = 1
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(28.dp),
+                        .height(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    GlowingProgressBar(
+                    WavyProgressBar(
                         progress = displayedFraction,
                         accentColor = accentColor,
                         trackColor = tokens.insetColor,
-                        height = 7.dp,
-                        isActive = media.isPlaying,
+                        height = 12.dp,
+                        strokeWidth = 3.dp,
+                        isActive = media.isPlaying || isScrubbing,
                         reducedMotion = prefs.reducedMotion,
-                        speedMultiplier = prefs.animationSpeed
+                        speedMultiplier = prefs.animationSpeed,
+                        showThumb = true
                     )
                     Slider(
                         value = displayedFraction,
@@ -746,50 +854,49 @@ private fun ExpandedMediaCard(
                     )
                 }
                 Text(
-                    text = "-${TimeFormatter.formatDurationMs((media.durationMs - displayedPosMs).coerceAtLeast(0L))}",
+                    text = TimeFormatter.formatDurationMs(media.durationMs),
                     color = tokens.secondaryTextColor,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                     maxLines = 1
                 )
             }
         }
 
+        // 4. Spotify-inspired glowing transport controls row: Shuffle | Prev | Hero Play/Pause | Next | Repeat
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val customActionId = media.customActionId
-            if (!customActionId.isNullOrBlank()) {
-                IconButton(
-                    onClick = { callbacks.onMediaCustomAction(customActionId) },
-                    modifier = Modifier.testTag("media_custom_action_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FavoriteBorder,
-                        contentDescription = media.customActionLabel ?: "Favorite",
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            GlowingControlIconButton(
+                icon = Icons.Rounded.Shuffle,
+                contentDescription = if (media.isShuffleOn) "Disable shuffle" else "Enable shuffle",
+                onClick = callbacks::onMediaToggleShuffle,
+                tint = tokens.secondaryTextColor,
+                accentColor = accentColor,
+                isActive = media.isShuffleOn,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 32.dp,
+                iconSize = 17.dp,
+                modifier = Modifier.testTag("media_shuffle_btn")
+            )
 
-            IconButton(
+            GlowingControlIconButton(
+                icon = Icons.Rounded.SkipPrevious,
+                contentDescription = "Previous track",
                 onClick = callbacks::onMediaPrevious,
+                tint = tokens.primaryTextColor,
+                accentColor = accentColor,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 34.dp,
+                iconSize = 22.dp,
                 modifier = Modifier.testTag("media_prev_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "Previous track",
-                    tint = tokens.primaryTextColor,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
+            )
 
             val playInteraction = remember { MutableInteractionSource() }
             val playPressed by playInteraction.collectIsPressedAsState()
             val playScale by animateFloatAsState(
-                targetValue = if (playPressed && !prefs.reducedMotion) 0.90f else 1f,
+                targetValue = if (playPressed && !prefs.reducedMotion) 0.88f else 1f,
                 animationSpec = AnimationEngine.iosPressScaleSpec(prefs.reducedMotion),
                 label = "media_play_press_scale"
             )
@@ -800,7 +907,6 @@ private fun ExpandedMediaCard(
                         scaleY = playScale
                     }
                     .size(48.dp)
-                    .clip(CircleShape)
                     .clickable(
                         interactionSource = playInteraction,
                         indication = null,
@@ -809,11 +915,31 @@ private fun ExpandedMediaCard(
                     .testTag("media_play_pause_btn"),
                 contentAlignment = Alignment.Center
             ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.56f * heroHaloPulse),
+                                accentColor.copy(alpha = 0.20f * heroHaloPulse),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = size.minDimension / 2f
+                        ),
+                        radius = size.minDimension / 2f,
+                        center = center
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.28f)),
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(accentColor, accentColor.copy(alpha = 0.72f))
+                            )
+                        )
+                        .border(BorderStroke(1.2.dp, Color.White.copy(alpha = 0.45f)), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
@@ -824,23 +950,286 @@ private fun ExpandedMediaCard(
                         Icon(
                             imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playing) "Pause" else "Play",
-                            tint = tokens.primaryTextColor,
-                            modifier = Modifier.size(24.dp)
+                            tint = Color.Black,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
 
-            IconButton(
+            GlowingControlIconButton(
+                icon = Icons.Rounded.SkipNext,
+                contentDescription = "Next track",
                 onClick = callbacks::onMediaNext,
+                tint = tokens.primaryTextColor,
+                accentColor = accentColor,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 34.dp,
+                iconSize = 22.dp,
                 modifier = Modifier.testTag("media_next_btn")
+            )
+
+            val repeatActive = media.repeatMode > 0
+            GlowingControlIconButton(
+                icon = if (media.repeatMode == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                contentDescription = when (media.repeatMode) {
+                    1 -> "Repeat all active, tap for repeat one"
+                    2 -> "Repeat one active, tap to turn off"
+                    else -> "Enable repeat"
+                },
+                onClick = callbacks::onMediaCycleRepeat,
+                tint = tokens.secondaryTextColor,
+                accentColor = accentColor,
+                isActive = repeatActive,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 32.dp,
+                iconSize = 17.dp,
+                showBadgeDot = media.repeatMode == 2,
+                modifier = Modifier.testTag("media_repeat_btn")
+            )
+        }
+
+        // 5. Expandable Song Search, App Picker (Spotify / YT Music / YouTube / Samsung Music), Sleep Timer & Live Queue
+        AnimatedVisibility(
+            visible = showSearchQueue,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.insetColor)
+                    .border(BorderStroke(1.dp, accentColor.copy(alpha = 0.30f)), RoundedCornerShape(12.dp))
+                    .padding(8.dp)
+                    .testTag("media_search_queue_panel"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Next track",
-                    tint = tokens.primaryTextColor,
-                    modifier = Modifier.size(26.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = "Search song to play...",
+                                color = tokens.secondaryTextColor,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                val trimmed = searchQuery.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    callbacks.onMediaSearchAndPlay(trimmed, selectedTargetApp)
+                                    searchQuery = ""
+                                    showSearchQueue = false
+                                }
+                            }
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = tokens.primaryTextColor,
+                            unfocusedTextColor = tokens.primaryTextColor,
+                            focusedBorderColor = accentColor,
+                            unfocusedBorderColor = tokens.borderColor,
+                            cursorColor = accentColor
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { callbacks.onReplyFocusChanged(it.isFocused) }
+                            .testTag("media_search_input")
+                    )
+                    GlowingControlIconButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        contentDescription = "Search and play song",
+                        onClick = {
+                            val trimmed = searchQuery.trim()
+                            if (trimmed.isNotEmpty()) {
+                                callbacks.onMediaSearchAndPlay(trimmed, selectedTargetApp)
+                                searchQuery = ""
+                                showSearchQueue = false
+                            }
+                        },
+                        tint = tokens.primaryTextColor,
+                        accentColor = accentColor,
+                        isActive = searchQuery.isNotBlank(),
+                        reducedMotion = prefs.reducedMotion,
+                        visualSize = 34.dp,
+                        iconSize = 18.dp,
+                        modifier = Modifier.testTag("media_search_submit_btn")
+                    )
+                }
+
+                // Target app selector + Sleep Timer + Favorite utility chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val sleepLabel = if (media.sleepTimerRemainingSec > 0) {
+                        val m = (media.sleepTimerRemainingSec + 59) / 60
+                        "Sleep ${m}m"
+                    } else {
+                        "Sleep Timer"
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (media.sleepTimerRemainingSec > 0) accentColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f)
+                            )
+                            .border(
+                                BorderStroke(1.dp, if (media.sleepTimerRemainingSec > 0) accentColor.copy(alpha = 0.55f) else tokens.borderColor),
+                                RoundedCornerShape(50)
+                            )
+                            .clickable(onClick = callbacks::onMediaCycleSleepTimer)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .testTag("media_sleep_timer_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bedtime,
+                            contentDescription = "Cycle sleep timer",
+                            tint = if (media.sleepTimerRemainingSec > 0) accentColor else tokens.secondaryTextColor,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = sleepLabel,
+                            color = if (media.sleepTimerRemainingSec > 0) accentColor else tokens.primaryTextColor,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                        )
+                    }
+
+                    val customActionId = media.customActionId
+                    if (!customActionId.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .background(accentColor.copy(alpha = 0.16f))
+                                .border(BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)), RoundedCornerShape(50))
+                                .clickable { callbacks.onMediaCustomAction(customActionId) }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .testTag("media_custom_action_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FavoriteBorder,
+                                contentDescription = media.customActionLabel ?: "Favorite",
+                                tint = accentColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = media.customActionLabel ?: "Like",
+                                color = tokens.primaryTextColor,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                            )
+                        }
+                    }
+
+                    listOf("Spotify", "YT Music", "YouTube", "Samsung Music").forEach { appName ->
+                        val selected = selectedTargetApp == appName
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) accentColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f))
+                                .border(
+                                    BorderStroke(1.dp, if (selected) accentColor.copy(alpha = 0.65f) else tokens.borderColor),
+                                    RoundedCornerShape(50)
+                                )
+                                .clickable { selectedTargetApp = if (selected) null else appName }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .testTag("media_app_chip_${appName.lowercase().replace(' ', '_')}")
+                        ) {
+                            Text(
+                                text = appName,
+                                color = if (selected) accentColor else tokens.secondaryTextColor,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                            )
+                        }
+                    }
+                }
+
+                // Live player queue picker
+                if (media.queueItems.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QueueMusic,
+                            contentDescription = "Up next queue",
+                            tint = accentColor,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Up Next (${media.queueItems.size})",
+                            color = tokens.secondaryTextColor,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    media.queueItems.take(6).forEach { entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .clickable {
+                                    callbacks.onMediaSkipToQueueItem(entry.queueId)
+                                    showSearchQueue = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("media_queue_item_${entry.queueId}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    color = tokens.primaryTextColor,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (entry.subtitle.isNotBlank()) {
+                                    Text(
+                                        text = entry.subtitle,
+                                        color = tokens.secondaryTextColor,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play ${entry.title}",
+                                tint = accentColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1174,46 +1563,43 @@ private fun ExpandedTimerCard(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                GlowingControlIconButton(
+                    icon = if (timer.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (timer.isRunning) "Pause timer" else "Resume timer",
                     onClick = { callbacks.onTimerToggleById(timer.id) },
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.22f))
-                        .testTag("timer_toggle_btn")
-                ) {
-                    Icon(
-                        imageVector = if (timer.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (timer.isRunning) "Pause timer" else "Resume timer",
-                        tint = accentColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                IconButton(
+                    tint = accentColor,
+                    accentColor = accentColor,
+                    isActive = timer.isRunning,
+                    reducedMotion = prefs.reducedMotion,
+                    visualSize = 36.dp,
+                    iconSize = 20.dp,
+                    modifier = Modifier.testTag("timer_toggle_btn")
+                )
+                GlowingControlIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Reset timer",
                     onClick = { callbacks.onTimerResetById(timer.id) },
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(tokens.insetColor)
-                        .testTag("timer_reset_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Reset timer",
-                        tint = tokens.secondaryTextColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                    tint = tokens.secondaryTextColor,
+                    accentColor = accentColor,
+                    reducedMotion = prefs.reducedMotion,
+                    visualSize = 34.dp,
+                    iconSize = 18.dp,
+                    modifier = Modifier.testTag("timer_reset_btn")
+                )
             }
         }
 
-        GlowingProgressBar(
+        WavyProgressBar(
             progress = animatedProgress,
             accentColor = accentColor,
             trackColor = tokens.insetColor,
-            height = 6.dp,
+            height = 10.dp,
+            strokeWidth = 3.dp,
             isActive = timer.isRunning,
             reducedMotion = prefs.reducedMotion,
-            speedMultiplier = prefs.animationSpeed
+            speedMultiplier = prefs.animationSpeed,
+            showThumb = false
         )
     }
 }
@@ -1248,40 +1634,38 @@ private fun ExpandedStopwatchCard(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            GlowingControlIconButton(
+                icon = Icons.Rounded.Flag,
+                contentDescription = "Lap",
                 onClick = callbacks::onStopwatchLap,
+                tint = tokens.primaryTextColor,
+                accentColor = accentColor,
+                visualSize = 34.dp,
+                iconSize = 18.dp,
                 modifier = Modifier.testTag("stopwatch_lap_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Flag,
-                    contentDescription = "Lap",
-                    tint = tokens.primaryTextColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(
+            )
+            GlowingControlIconButton(
+                icon = if (stopwatch.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (stopwatch.isRunning) "Pause stopwatch" else "Resume stopwatch",
                 onClick = callbacks::onStopwatchToggle,
+                tint = accentColor,
+                accentColor = accentColor,
+                isActive = stopwatch.isRunning,
+                visualSize = 36.dp,
+                iconSize = 20.dp,
                 modifier = Modifier.testTag("stopwatch_toggle_btn")
-            ) {
-                Icon(
-                    imageVector = if (stopwatch.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (stopwatch.isRunning) "Pause stopwatch" else "Resume stopwatch",
-                    tint = accentColor,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            IconButton(
+            )
+            GlowingControlIconButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = "Reset stopwatch",
                 onClick = callbacks::onStopwatchReset,
+                tint = tokens.secondaryTextColor,
+                accentColor = accentColor,
+                visualSize = 34.dp,
+                iconSize = 18.dp,
                 modifier = Modifier.testTag("stopwatch_reset_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Reset stopwatch",
-                    tint = tokens.secondaryTextColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            )
         }
     }
 }
@@ -1367,16 +1751,17 @@ private fun ExpandedCallCard(
                 }
             }
 
-            IconButton(
+            GlowingControlIconButton(
+                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = "Open call app",
                 onClick = { callbacks.onOpenSource(call) },
+                tint = tokens.secondaryTextColor,
+                accentColor = accentColor,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 32.dp,
+                iconSize = 16.dp,
                 modifier = Modifier.testTag("call_open_app_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = "Open call app",
-                    tint = tokens.secondaryTextColor
-                )
-            }
+            )
         }
 
         // Real equal-width call controls row
@@ -1555,14 +1940,16 @@ private fun ExpandedBatteryCard(
                     style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold
                 )
-                IconButton(onClick = { callbacks.onDismiss(battery) }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss battery alert",
-                        tint = tokens.secondaryTextColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                GlowingControlIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Dismiss battery alert",
+                    onClick = { callbacks.onDismiss(battery) },
+                    tint = tokens.secondaryTextColor,
+                    accentColor = accentColor,
+                    reducedMotion = prefs.reducedMotion,
+                    visualSize = 30.dp,
+                    iconSize = 16.dp
+                )
             }
         }
 
@@ -1691,14 +2078,15 @@ private fun ExpandedBluetoothCard(
             }
         }
 
-        IconButton(onClick = { callbacks.onDismiss(device) }) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Dismiss Bluetooth card",
-                tint = tokens.secondaryTextColor,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        GlowingControlIconButton(
+            icon = Icons.Rounded.Close,
+            contentDescription = "Dismiss Bluetooth card",
+            onClick = { callbacks.onDismiss(device) },
+            tint = tokens.secondaryTextColor,
+            accentColor = accentColor,
+            visualSize = 30.dp,
+            iconSize = 16.dp
+        )
     }
 }
 
@@ -1745,14 +2133,16 @@ private fun ExpandedVolumeCard(
             )
         }
 
-        GlowingProgressBar(
+        WavyProgressBar(
             progress = progress,
             accentColor = accentColor,
             trackColor = tokens.insetColor,
-            height = 7.dp,
+            height = 11.dp,
+            strokeWidth = 3.dp,
             isActive = !volume.isMuted,
             reducedMotion = prefs.reducedMotion,
-            speedMultiplier = prefs.animationSpeed
+            speedMultiplier = prefs.animationSpeed,
+            showThumb = true
         )
 
         Row(
@@ -1760,16 +2150,17 @@ private fun ExpandedVolumeCard(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
+            GlowingControlIconButton(
+                icon = Icons.Rounded.Remove,
+                contentDescription = "Decrease volume",
                 onClick = { callbacks.onVolumeStep(-1) },
+                tint = tokens.primaryTextColor,
+                accentColor = accentColor,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 34.dp,
+                iconSize = 18.dp,
                 modifier = Modifier.testTag("volume_down_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Remove,
-                    contentDescription = "Decrease volume",
-                    tint = tokens.primaryTextColor
-                )
-            }
+            )
             FilledTonalButton(
                 onClick = callbacks::onVolumeToggleMute,
                 colors = ButtonDefaults.filledTonalButtonColors(
@@ -1786,16 +2177,17 @@ private fun ExpandedVolumeCard(
                 Spacer(Modifier.width(5.dp))
                 Text(if (volume.isMuted) "Unmute" else "Mute", maxLines = 1)
             }
-            IconButton(
+            GlowingControlIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = "Increase volume",
                 onClick = { callbacks.onVolumeStep(1) },
+                tint = tokens.primaryTextColor,
+                accentColor = accentColor,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 34.dp,
+                iconSize = 18.dp,
                 modifier = Modifier.testTag("volume_up_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Increase volume",
-                    tint = tokens.primaryTextColor
-                )
-            }
+            )
         }
     }
 }
@@ -1845,17 +2237,17 @@ fun IdleQuickHubContent(
                     )
                 }
             }
-            IconButton(
+            GlowingControlIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Close Quick Hub",
                 onClick = onClose,
+                tint = tokens.secondaryTextColor,
+                accentColor = tokens.accentColor,
+                reducedMotion = prefs.reducedMotion,
+                visualSize = 30.dp,
+                iconSize = 16.dp,
                 modifier = Modifier.testTag("idle_hub_close_icon_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close Quick Hub",
-                    tint = tokens.secondaryTextColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            )
         }
 
         if (prefs.showHubQuickCalc && showCalc) {

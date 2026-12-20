@@ -106,11 +106,16 @@ object NotificationParser {
         val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val progressVal = extras.getInt(Notification.EXTRA_PROGRESS, 0)
         val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        val hasChronometer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
+        val actionLabels = parsedActions.joinToString(" ") { it.title }
         val liveProgress = parseLiveProgress(
             title = finalTitle,
             text = finalText,
+            appName = defaultAppName,
+            actionLabels = actionLabels,
             category = notification.category,
             isOngoing = isOngoing,
+            hasChronometer = hasChronometer,
             progress = progressVal,
             progressMax = progressMax,
             indeterminate = indeterminate
@@ -132,14 +137,18 @@ object NotificationParser {
     private fun parseLiveProgress(
         title: String,
         text: String,
+        appName: String = "",
+        actionLabels: String = "",
         category: String?,
         isOngoing: Boolean,
+        hasChronometer: Boolean = false,
         progress: Int,
         progressMax: Int,
         indeterminate: Boolean
     ): ParsedProgress? {
         val hasProgressBar = progressMax > 0 || indeterminate
-        val lower = "$title $text".lowercase()
+        val lower = "$title $text $appName $actionLabels".lowercase()
+        val hasStopRecordingAction = lower.containsAny("save and stop", "stop recording", "pause recording", "finish recording")
 
         val detectedKind = when {
             lower.containsAny("out for delivery", "delivering", "courier", "order arriving", "picked up your order", "preparing your order", "doorstep") ->
@@ -148,7 +157,11 @@ object NotificationParser {
                 JourneyKind.RIDE
             lower.containsAny("boarding", "gate ", "flight ", "departing", "landing in") ->
                 JourneyKind.FLIGHT
-            isOngoing && lower.containsAny("voice recording", "recording audio", "recording in progress", "voice memo", "recorder") ->
+            isOngoing && (
+                lower.containsAny("voice recording", "recording audio", "recording in progress", "voice memo", "screen recorder", "recorder", "starting recorder") ||
+                    hasStopRecordingAction ||
+                    (hasChronometer && lower.containsAny("record", "mic", "glip", "audio"))
+                ) ->
                 JourneyKind.VOICE_RECORDING
             category == Notification.CATEGORY_NAVIGATION ||
                 lower.containsAny(
@@ -302,6 +315,15 @@ class IslandNotificationListenerService : NotificationListenerService() {
         }
         container.activityManager.removeActivity(activityIdFor(sbn.key))
         container.activityManager.removeActivity(progressActivityIdFor(sbn.key))
+        // If an ongoing app swapped notification keys (e.g. "Starting recorder..." -> live timer bar),
+        // re-scan activeNotifications immediately so live recording/delivery stays visible.
+        if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) {
+            val prefs = container.currentPreferences
+            runCatching { activeNotifications }
+                .getOrNull()
+                ?.filter { it.packageName == sbn.packageName && it.key != sbn.key }
+                ?.forEach { processPostedNotification(it, prefs) }
+        }
     }
 
     private fun processPostedNotification(
@@ -533,6 +555,20 @@ class IslandNotificationListenerService : NotificationListenerService() {
             runCatching {
                 requestRebind(ComponentName(context, IslandNotificationListenerService::class.java))
             }
+        }
+
+        fun resyncActiveNotifications(context: Context) {
+            val service = activeInstance?.get() ?: return
+            val container = (context.applicationContext as? DynamicIslandApplication)?.container ?: return
+            val prefs = container.currentPreferences
+            if (!prefs.enableNotifications && !prefs.enableLiveProgress && !prefs.enableNavigationPill && !prefs.enableDownloadProgress) {
+                return
+            }
+            runCatching { service.activeNotifications }
+                .getOrNull()
+                ?.filter { (it.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 || it.notification.category == Notification.CATEGORY_CALL }
+                ?.take(8)
+                ?.forEach { service.processPostedNotification(it, prefs) }
         }
     }
 }

@@ -8,17 +8,28 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -27,11 +38,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.dynamicisland.engine.AnimationEngine
+import androidx.compose.animation.core.Animatable
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -597,8 +612,327 @@ fun LivePulseStatusDot(
 }
 
 /**
- * Slim glowing liquid progress rail along the bottom edge of the compact pill.
- * Strictly splits into safe left/right wings so zero pixels ever touch the center camera no-go zone.
+ * True animated wavy (squiggly) progress bar for the expanded media scrubber and live progress.
+ * Uses multi-layer zero-blur neon stroke halos, a flowing sine wave path with drifting sparkle beads,
+ * and a radiant leading meniscus orb. Smoothly flattens its wave when paused or reducedMotion=true.
+ */
+@Composable
+fun WavyProgressBar(
+    progress: Float,
+    accentColor: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 14.dp,
+    strokeWidth: Dp = 3.2.dp,
+    isActive: Boolean = true,
+    reducedMotion: Boolean = false,
+    speedMultiplier: Float = 1.0f,
+    showThumb: Boolean = true
+) {
+    val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
+    val animatedFill by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = AnimationEngine.floatProgressSpec(reducedMotion, clampedSpeed),
+        label = "wavy_progress_fill"
+    )
+    val amplitudeFactor by animateFloatAsState(
+        targetValue = if (isActive && !reducedMotion) 1f else 0.16f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 80 else 280),
+        label = "wavy_amplitude_factor"
+    )
+    val shouldAnimate = isActive && !reducedMotion
+    val wavePhase: Float
+    val shimmerNorm: Float
+    if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "wavy_bar_loop")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = (1150 / clampedSpeed).toInt().coerceAtLeast(650),
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavy_phase"
+        )
+        val s by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = (2050 / clampedSpeed).toInt().coerceAtLeast(1000),
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavy_shimmer"
+        )
+        wavePhase = p
+        shimmerNorm = s
+    } else {
+        wavePhase = 0.4f
+        shimmerNorm = -1f
+    }
+
+    val wavePath = remember { Path() }
+    val tipLuminous = remember(accentColor) { blendTowardWhite(accentColor, 0.62f) }
+    val deepAccent = remember(accentColor) { darkenColor(accentColor, 0.68f) }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height + 6.dp)
+    ) {
+        val w = size.width
+        val midY = size.height / 2f
+        val strokePx = strokeWidth.toPx().coerceAtLeast(2.2.dp.toPx())
+        val padX = strokePx * 1.4f
+        val usableW = (w - padX * 2f).coerceAtLeast(1f)
+        val fillW = (usableW * animatedFill).coerceIn(0f, usableW)
+        val endX = padX + fillW
+
+        // Inactive recessed straight track beyond thumb
+        val trackStartX = if (fillW > 2f) (endX + 4.dp.toPx()).coerceAtMost(padX + usableW) else padX
+        if (trackStartX < padX + usableW) {
+            drawLine(
+                color = trackColor.copy(alpha = 0.85f),
+                start = Offset(trackStartX, midY),
+                end = Offset(padX + usableW, midY),
+                strokeWidth = strokePx * 0.82f,
+                cap = StrokeCap.Round
+            )
+        }
+
+        if (fillW > 1f) {
+            val wavelength = 24.dp.toPx().coerceAtLeast(14.dp.toPx())
+            val maxAmp = ((height.toPx() * 0.36f)).coerceIn(2.6.dp.toPx(), 5.8.dp.toPx())
+            val amp = maxAmp * amplitudeFactor
+            val steps = ((fillW / 2.2.dp.toPx()).toInt()).coerceIn(12, 110)
+
+            wavePath.reset()
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps.toFloat()
+                val x = padX + fillW * t
+                // Taper smoothly at the start and right behind the thumb orb so the joins feel fluid
+                val edgeTaper = (sin(t * PI.toFloat()).coerceIn(0f, 1f)).let { s ->
+                    when {
+                        t < 0.08f -> (t / 0.08f)
+                        t > 0.92f -> ((1f - t) / 0.08f)
+                        else -> 0.85f + 0.15f * s
+                    }
+                }.coerceIn(0.18f, 1f)
+                val y = midY + sin((x / wavelength) * (2f * PI.toFloat()) - wavePhase) * amp * edgeTaper
+                if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+            }
+
+            val glowScale = if (isActive) 1f else 0.45f
+            // Multi-layer zero-blur outer neon glow along the sine wave
+            drawPath(
+                path = wavePath,
+                color = accentColor.copy(alpha = 0.15f * glowScale),
+                style = Stroke(width = strokePx * 3.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = wavePath,
+                color = accentColor.copy(alpha = 0.28f * glowScale),
+                style = Stroke(width = strokePx * 2.15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            // Main iridescent wave stroke
+            drawPath(
+                path = wavePath,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(deepAccent, accentColor, tipLuminous),
+                    startX = padX,
+                    endX = endX.coerceAtLeast(padX + 1f)
+                ),
+                style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            // Thin white inner specular filament cresting the wave
+            drawPath(
+                path = wavePath,
+                color = Color.White.copy(alpha = 0.44f * glowScale),
+                style = Stroke(width = strokePx * 0.34f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+
+            // Flowing luminous pearl riding the wave
+            if (shouldAnimate && shimmerNorm >= 0f && fillW > 20.dp.toPx()) {
+                for (k in 0 until 2) {
+                    val frac = (shimmerNorm + k * 0.5f) % 1f
+                    val px = padX + fillW * frac
+                    val py = midY + sin((px / wavelength) * (2f * PI.toFloat()) - wavePhase) * amp * 0.88f
+                    val fade = sin(frac * PI.toFloat()).coerceIn(0f, 1f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.9f * fade),
+                                tipLuminous.copy(alpha = 0.35f * fade),
+                                Color.Transparent
+                            ),
+                            center = Offset(px, py),
+                            radius = strokePx * 1.9f
+                        ),
+                        radius = strokePx * 1.9f,
+                        center = Offset(px, py)
+                    )
+                }
+            }
+        }
+
+        if (showThumb) {
+            val thumbX = endX.coerceIn(padX, padX + usableW)
+            val pulse = if (shouldAnimate) (0.88f + 0.12f * sin(wavePhase * 1.5f)) else 0.88f
+            val haloR = strokePx * 2.7f * pulse
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        tipLuminous.copy(alpha = if (isActive) 0.72f else 0.38f),
+                        accentColor.copy(alpha = if (isActive) 0.28f else 0.12f),
+                        Color.Transparent
+                    ),
+                    center = Offset(thumbX, midY),
+                    radius = haloR
+                ),
+                radius = haloR,
+                center = Offset(thumbX, midY)
+            )
+            drawCircle(
+                color = accentColor,
+                radius = (strokePx * 1.18f).coerceAtLeast(3.8.dp.toPx()),
+                center = Offset(thumbX, midY)
+            )
+            drawCircle(
+                color = Color.White,
+                radius = (strokePx * 0.62f).coerceAtLeast(2.dp.toPx()),
+                center = Offset(thumbX, midY)
+            )
+        }
+    }
+}
+
+/**
+ * Premium zero-blur glowing, animated control icon button with >= 48.dp touch target,
+ * translucent rim border, press-scale spring, and optional breathing active aura.
+ */
+@Composable
+fun GlowingControlIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    accentColor: Color = tint,
+    isActive: Boolean = false,
+    reducedMotion: Boolean = false,
+    visualSize: Dp = 36.dp,
+    iconSize: Dp = 18.dp,
+    showBadgeDot: Boolean = false
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion) 0.86f else 1f,
+        animationSpec = AnimationEngine.iosPressScaleSpec(reducedMotion),
+        label = "glow_ctrl_scale"
+    )
+    val glowPulse: Float = if (isActive && !reducedMotion) {
+        val infinite = rememberInfiniteTransition(label = "glow_ctrl_pulse")
+        val p by infinite.animateFloat(
+            initialValue = 0.68f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "glow_ctrl_alpha"
+        )
+        p
+    } else if (isActive) {
+        0.82f
+    } else {
+        0f
+    }
+
+    val containerBg = when {
+        isActive -> accentColor.copy(alpha = 0.22f)
+        pressed -> accentColor.copy(alpha = 0.16f)
+        else -> Color.White.copy(alpha = 0.06f)
+    }
+    val rimColor = when {
+        isActive -> accentColor.copy(alpha = 0.62f * glowPulse)
+        pressed -> accentColor.copy(alpha = 0.45f)
+        else -> Color.White.copy(alpha = 0.14f)
+    }
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(visualSize.coerceAtLeast(48.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(visualSize + 8.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            // Soft zero-blur radial bloom behind active/pressed controls
+            if (isActive || pressed) {
+                val bloomAlpha = if (pressed) 0.44f else 0.34f * glowPulse
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = bloomAlpha),
+                                accentColor.copy(alpha = bloomAlpha * 0.32f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = size.minDimension / 2f
+                        ),
+                        radius = size.minDimension / 2f,
+                        center = center
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(visualSize)
+                    .clip(CircleShape)
+                    .background(containerBg)
+                    .border(BorderStroke(1.dp, rimColor), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = if (isActive) blendTowardWhite(accentColor, 0.28f) else tint,
+                    modifier = Modifier.size(iconSize)
+                )
+            }
+            if (showBadgeDot) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Slim glowing liquid progress rail along the flat bottom edge of the compact pill.
+ * Strictly inset inside the rounded capsule corners and cleanly clipped per wing so zero pixels
+ * ever spill onto the curved corner clip or into the center camera no-go zone.
  */
 @Composable
 fun CompactWingProgressRail(
@@ -607,117 +941,136 @@ fun CompactWingProgressRail(
     cutoutExclusionWidthDp: Float,
     isActive: Boolean,
     reducedMotion: Boolean,
+    progressKey: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val targetProgress = (progress ?: 0f).coerceIn(0f, 1f)
+    val smoothProgress = remember { Animatable(targetProgress) }
+    LaunchedEffect(progressKey) {
+        if (progress != null) {
+            smoothProgress.snapTo(targetProgress)
+        }
+    }
+    LaunchedEffect(targetProgress, progressKey, reducedMotion) {
+        if (progress == null) return@LaunchedEffect
+        // Snap immediately on large seeks or resets (>20% jump) to avoid backwards rewind glitches
+        if (reducedMotion || abs(targetProgress - smoothProgress.value) > 0.20f) {
+            smoothProgress.snapTo(targetProgress)
+        } else {
+            smoothProgress.animateTo(
+                targetValue = targetProgress,
+                animationSpec = AnimationEngine.floatProgressSpec(reducedMotion = false)
+            )
+        }
+    }
+
     if (progress == null) return
-    val animated by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = AnimationEngine.floatProgressSpec(reducedMotion),
-        label = "compact_wing_progress"
-    )
+
     val shimmer = if (isActive && !reducedMotion) {
         val infinite = rememberInfiniteTransition(label = "compact_rail_liquid")
         val s by infinite.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(1650, easing = LinearEasing), RepeatMode.Restart),
+            animationSpec = infiniteRepeatable(tween(1750, easing = LinearEasing), RepeatMode.Restart),
             label = "compact_rail_phase"
         )
         s
     } else -1f
-    val tipBright = remember(accentColor) { blendTowardWhite(accentColor, 0.6f) }
+    val tipBright = remember(accentColor) { blendTowardWhite(accentColor, 0.58f) }
+    val deepAccent = remember(accentColor) { darkenColor(accentColor, 0.68f) }
+    val wingClipPath = remember { Path() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val railH = 2.4.dp.toPx()
-        val y = h - railH - 1.5.dp.toPx()
-        val horizPad = 14.dp.toPx()
+        if (w < 24.dp.toPx() || h < 18.dp.toPx()) return@Canvas
+        val railH = 2.6.dp.toPx()
+        // Sit slightly above the bottom edge and well inside the flat section of the rounded pill corners.
+        val y = h - railH - 2.6.dp.toPx()
+        val horizPad = (h * 0.56f).coerceIn(18.dp.toPx(), 26.dp.toPx())
         val usableLeft = horizPad
         val usableRight = (w - horizPad).coerceAtLeast(usableLeft)
-        val cutoutPx = cutoutExclusionWidthDp.dp.toPx()
+        val cutoutPx = if (cutoutExclusionWidthDp > 0f) (cutoutExclusionWidthDp + 6f).dp.toPx() else 0f
         val cx = w / 2f
+        val animated = smoothProgress.value.coerceIn(0f, 1f)
 
-        fun drawLiquidSegment(left: Float, segW: Float, activeGlow: Boolean) {
-            if (segW <= 1f) return
-            val cr = CornerRadius(railH, railH)
-            if (activeGlow) {
-                drawRoundRect(
-                    color = accentColor.copy(alpha = 0.28f),
-                    topLeft = Offset(left - 1.dp.toPx(), y - 1.6.dp.toPx()),
-                    size = Size(segW + 2.dp.toPx(), railH + 3.2.dp.toPx()),
-                    cornerRadius = CornerRadius(railH * 2f, railH * 2f)
-                )
-            }
-            val waveShift = if (shimmer >= 0f) shimmer else 0.5f
+        fun drawClippedWing(left: Float, wingLen: Float, fillLen: Float, activeGlow: Boolean) {
+            if (wingLen <= 4.dp.toPx()) return
+            val cr = CornerRadius(railH / 2f, railH / 2f)
+            // Always draw subtle base track strictly inside the rounded wing
             drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        darkenColor(accentColor, 0.72f),
-                        accentColor,
-                        blendTowardWhite(accentColor, 0.35f * waveShift + 0.15f),
-                        tipBright
-                    ),
-                    startX = left,
-                    endX = left + segW
-                ),
+                color = accentColor.copy(alpha = 0.16f),
                 topLeft = Offset(left, y),
-                size = Size(segW, railH),
+                size = Size(wingLen, railH),
                 cornerRadius = cr
             )
-            if (activeGlow && shimmer >= 0f && segW > 8.dp.toPx()) {
-                val bx = left + shimmer * segW
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.92f), accentColor.copy(alpha = 0.35f), Color.Transparent),
-                        center = Offset(bx, y + railH / 2f),
-                        radius = 4.2.dp.toPx()
+            if (fillLen <= 1f) return
+            wingClipPath.reset()
+            wingClipPath.addRoundRect(RoundRect(left, y, left + wingLen, y + railH, cr))
+            clipPath(wingClipPath) {
+                val waveShift = if (shimmer >= 0f) (0.5f + 0.5f * sin(shimmer * 2f * PI.toFloat())) else 0.5f
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            deepAccent,
+                            accentColor,
+                            blendTowardWhite(accentColor, 0.25f + waveShift * 0.20f),
+                            tipBright
+                        ),
+                        startX = left,
+                        endX = left + fillLen
                     ),
-                    radius = 4.2.dp.toPx(),
-                    center = Offset(bx, y + railH / 2f)
+                    topLeft = Offset(left, y),
+                    size = Size(fillLen, railH)
+                )
+                if (activeGlow && shimmer >= 0f && fillLen > 6.dp.toPx()) {
+                    val shimmerW = (fillLen * 0.42f).coerceAtLeast(8.dp.toPx())
+                    val sx = left + shimmer * (fillLen + shimmerW) - shimmerW
+                    val sLeft = sx.coerceIn(left, left + fillLen)
+                    val sRight = (sx + shimmerW).coerceIn(left, left + fillLen)
+                    if (sRight > sLeft + 1f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.72f),
+                                    Color.Transparent
+                                ),
+                                startX = sLeft,
+                                endX = sRight
+                            ),
+                            topLeft = Offset(sLeft, y),
+                            size = Size(sRight - sLeft, railH)
+                        )
+                    }
+                }
+            }
+            // Crisp tiny leading bead anchored inside the wing fill (never outside curved corners!)
+            if (activeGlow && fillLen > railH * 1.4f && fillLen < wingLen - 1.dp.toPx()) {
+                val beadX = (left + fillLen - railH * 0.4f).coerceIn(left + railH, left + wingLen - railH)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.92f),
+                    radius = railH * 0.48f,
+                    center = Offset(beadX, y + railH / 2f)
                 )
             }
         }
 
         if (cutoutPx > 0f) {
-            // Split rail strictly into safe left wing and right wing — zero pixels inside camera cutout!
             val leftEnd = (cx - cutoutPx / 2f).coerceAtLeast(usableLeft)
             val rightStart = (cx + cutoutPx / 2f).coerceAtMost(usableRight)
             val leftLen = (leftEnd - usableLeft).coerceAtLeast(0f)
             val rightLen = (usableRight - rightStart).coerceAtLeast(0f)
             val totalLen = (leftLen + rightLen).coerceAtLeast(1f)
             val filledTotal = animated * totalLen
-
-            if (leftLen > 2f) {
-                drawRoundRect(
-                    color = accentColor.copy(alpha = 0.18f),
-                    topLeft = Offset(usableLeft, y),
-                    size = Size(leftLen, railH),
-                    cornerRadius = CornerRadius(railH, railH)
-                )
-            }
-            if (rightLen > 2f) {
-                drawRoundRect(
-                    color = accentColor.copy(alpha = 0.18f),
-                    topLeft = Offset(rightStart, y),
-                    size = Size(rightLen, railH),
-                    cornerRadius = CornerRadius(railH, railH)
-                )
-            }
             val leftFill = filledTotal.coerceIn(0f, leftLen)
             val rightFill = (filledTotal - leftLen).coerceIn(0f, rightLen)
-            drawLiquidSegment(usableLeft, leftFill, activeGlow = isActive && leftFill > 1f)
-            drawLiquidSegment(rightStart, rightFill, activeGlow = isActive && rightFill > 1f)
+            drawClippedWing(usableLeft, leftLen, leftFill, activeGlow = isActive && leftFill > 1f)
+            drawClippedWing(rightStart, rightLen, rightFill, activeGlow = isActive && rightFill > 1f)
         } else {
             val totalLen = (usableRight - usableLeft).coerceAtLeast(1f)
-            drawRoundRect(
-                color = accentColor.copy(alpha = 0.18f),
-                topLeft = Offset(usableLeft, y),
-                size = Size(totalLen, railH),
-                cornerRadius = CornerRadius(railH, railH)
-            )
             val fillW = (totalLen * animated).coerceIn(0f, totalLen)
-            drawLiquidSegment(usableLeft, fillW, activeGlow = isActive && fillW > 1f)
+            drawClippedWing(usableLeft, totalLen, fillW, activeGlow = isActive && fillW > 1f)
         }
     }
 }

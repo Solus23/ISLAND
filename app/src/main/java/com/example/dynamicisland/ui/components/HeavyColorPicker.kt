@@ -55,13 +55,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.dynamicisland.engine.LiquidGlassEngine
 import com.example.ui.theme.AmoledBlack
+import com.example.ui.theme.SpaceMonoFamily
 import com.example.ui.theme.neu
 import kotlin.math.roundToInt
 
@@ -215,7 +215,7 @@ fun HeavyColorPickerDialog(
                                 text = "$currentHex • ${previewBorderWidthPx.roundToInt()}px",
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = SpaceMonoFamily,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -475,7 +475,7 @@ private fun RgbSliderRow(
         )
         Text(
             text = value.toString().padStart(3, ' '),
-            fontFamily = FontFamily.Monospace,
+            fontFamily = SpaceMonoFamily,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.neu.ink,
             modifier = Modifier.width(30.dp)

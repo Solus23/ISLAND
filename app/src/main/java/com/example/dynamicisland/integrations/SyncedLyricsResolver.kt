@@ -26,6 +26,8 @@ data class ParsedSyncedTrack(
 data class SyncedLyricFrame(
     val lineText: String,
     val activeWordIndex: Int,
+    val wordProgress: Float = 0f,
+    val nextLineText: String? = null,
     val isTimestamped: Boolean
 )
 
@@ -109,15 +111,29 @@ class SyncedLyricsResolver {
             }
         }
 
-        // Attempt 2: flexible search (helps YouTube / YT Music titles with suffixes or channel names)
+        // Attempt 2: flexible search (helps YouTube / YT Music titles with suffixes or "Artist - Title")
         if (resolved == null) {
-            val query = if (cleanArtist.isNotBlank()) "$cleanTitle $cleanArtist" else cleanTitle
+            val (splitArtist, splitTitle) = splitDashArtistTitle(cleanTitle)
+            val effectiveTitle = splitTitle.ifBlank { cleanTitle }
+            val effectiveArtist = cleanArtist.ifBlank { splitArtist }
+            val query = if (effectiveArtist.isNotBlank()) "$effectiveTitle $effectiveArtist" else effectiveTitle
             val searchUrl = "https://lrclib.net/api/search?q=${enc(query)}"
             resolved = httpGet(searchUrl)?.let { body ->
                 runCatching {
                     val arr = JSONArray(body)
-                    pickBestSearchResult(arr, durationSec)
+                    pickBestSearchResult(arr, effectiveTitle, effectiveArtist, durationSec)
                 }.getOrNull()
+            }
+
+            // Attempt 3: title-only fallback if channel name / feat. hurt the query
+            if (resolved == null && effectiveArtist.isNotBlank()) {
+                val fallbackUrl = "https://lrclib.net/api/search?q=${enc(effectiveTitle)}"
+                resolved = httpGet(fallbackUrl)?.let { body ->
+                    runCatching {
+                        val arr = JSONArray(body)
+                        pickBestSearchResult(arr, effectiveTitle, effectiveArtist, durationSec)
+                    }.getOrNull()
+                }
             }
         }
 
@@ -139,26 +155,51 @@ class SyncedLyricsResolver {
         return null
     }
 
-    private fun pickBestSearchResult(arr: JSONArray, targetDurationSec: Int): ParsedSyncedTrack? {
+    private fun pickBestSearchResult(
+        arr: JSONArray,
+        targetTitle: String,
+        targetArtist: String,
+        targetDurationSec: Int
+    ): ParsedSyncedTrack? {
         var bestObj: JSONObject? = null
         var bestScore = Int.MIN_VALUE
-        val count = arr.length().coerceAtMost(8)
+        val normTitle = normalizeForMatch(targetTitle)
+        val normArtist = normalizeForMatch(targetArtist)
+        val count = arr.length().coerceAtMost(12)
         for (i in 0 until count) {
             val obj = arr.optJSONObject(i) ?: continue
-            val hasSynced = !obj.optString("syncedLyrics", "").isNullOrBlank() &&
-                obj.optString("syncedLyrics") != "null"
+            val itemSynced = obj.optString("syncedLyrics", "")
+            val hasSynced = itemSynced.isNotBlank() && itemSynced != "null"
+            val itemTitle = normalizeForMatch(obj.optString("trackName", obj.optString("name", "")))
+            val itemArtist = normalizeForMatch(obj.optString("artistName", ""))
             val itemDur = obj.optDouble("duration", 0.0).toInt()
-            var score = if (hasSynced) 100 else 0
+
+            var score = if (hasSynced) 120 else 0
+            // Title similarity (critical to avoid matching wrong songs with similar lengths)
+            score += when {
+                normTitle.isNotEmpty() && itemTitle == normTitle -> 90
+                normTitle.isNotEmpty() && (itemTitle.contains(normTitle) || normTitle.contains(itemTitle)) -> 55
+                else -> tokenOverlapScore(normTitle, itemTitle, maxPoints = 45)
+            }
+            // Artist similarity
+            if (normArtist.isNotEmpty()) {
+                score += when {
+                    itemArtist == normArtist -> 60
+                    itemArtist.contains(normArtist) || normArtist.contains(itemArtist) -> 36
+                    else -> tokenOverlapScore(normArtist, itemArtist, maxPoints = 25)
+                }
+            }
+            // Duration closeness
             if (targetDurationSec > 0 && itemDur > 0) {
                 val diff = kotlin.math.abs(itemDur - targetDurationSec)
-                score -= diff.coerceAtMost(60)
+                score -= (diff * 2).coerceAtMost(70)
             }
             if (score > bestScore) {
                 bestScore = score
                 bestObj = obj
             }
         }
-        return bestObj?.let { parseLrcLibObject(it) }
+        return if (bestScore >= 60) bestObj?.let { parseLrcLibObject(it) } else null
     }
 
     private fun httpGet(urlString: String): String? {
@@ -200,33 +241,90 @@ class SyncedLyricsResolver {
             if (track == null || track.lines.isEmpty()) return null
             if (!track.isTimestamped) {
                 val text = track.lines.first().text.take(90)
-                return SyncedLyricFrame(text, activeWordIndex = -1, isTimestamped = false)
+                val next = track.lines.getOrNull(1)?.text?.take(90)
+                return SyncedLyricFrame(text, activeWordIndex = -1, wordProgress = 0f, nextLineText = next, isTimestamped = false)
             }
             val targetMs = (positionMs + syncOffsetMs).coerceAtLeast(0L)
             val idx = track.lines.indexOfLast { it.timestampMs <= targetMs }
             if (idx < 0) return null
             val current = track.lines[idx]
+            val nextLine = track.lines.getOrNull(idx + 1)
             val words = current.text.split(Regex("\\s+")).filter { it.isNotBlank() }
             if (words.isEmpty()) return null
 
-            // Prefer real per-word timestamps if the LRC provides <mm:ss.xx> tags
+            val nextStart = nextLine?.timestampMs
+                ?: durationMs.takeIf { it > current.timestampMs }
+                ?: (current.timestampMs + estimateNaturalLineMs(words))
+            val rawLineSpan = (nextStart - current.timestampMs).coerceIn(400L, 20_000L)
+
+            // Prefer exact per-word timestamps if the LRC provides <mm:ss.xx> tags
             val timedWords = track.wordLines[current.timestampMs]
-            val wordIndex = if (!timedWords.isNullOrEmpty()) {
-                timedWords.indexOfLast { it.timestampMs <= targetMs }.coerceIn(0, (words.size - 1).coerceAtLeast(0))
+            val (wordIndex, wordProgress) = if (!timedWords.isNullOrEmpty()) {
+                val lastIdx = timedWords.indexOfLast { it.timestampMs <= targetMs }
+                    .coerceIn(0, (timedWords.size - 1).coerceAtLeast(0))
+                val wStart = timedWords[lastIdx].timestampMs
+                val wEnd = timedWords.getOrNull(lastIdx + 1)?.timestampMs ?: nextStart
+                val wSpan = (wEnd - wStart).coerceAtLeast(80L)
+                val prog = ((targetMs - wStart).toFloat() / wSpan.toFloat()).coerceIn(0f, 1f)
+                lastIdx.coerceIn(0, (words.size - 1).coerceAtLeast(0)) to prog
             } else {
-                val nextStart = track.lines.getOrNull(idx + 1)?.timestampMs
-                    ?: durationMs.takeIf { it > current.timestampMs }
-                    ?: (current.timestampMs + 4000L)
-                val lineSpan = (nextStart - current.timestampMs).coerceIn(600L, 12_000L)
-                val frac = ((targetMs - current.timestampMs).toFloat() / lineSpan.toFloat()).coerceIn(0f, 0.999f)
-                (frac * words.size).toInt().coerceIn(0, words.size - 1)
+                // Syllable + punctuation-pause weighted distribution capped to natural vocal phrase duration
+                // so trailing instrumental gaps don't stretch words into slow motion.
+                val naturalCapMs = (estimateNaturalLineMs(words) * 1.38f).toLong().coerceAtLeast(1400L)
+                val vocalSpanMs = minOf(rawLineSpan, naturalCapMs).coerceAtLeast(450L)
+                val weights = FloatArray(words.size) { estimateWordTimingWeight(words[it]) }
+                val totalWeight = weights.sum().coerceAtLeast(1f)
+                val elapsedMs = (targetMs - current.timestampMs).coerceAtLeast(0L)
+                if (elapsedMs >= vocalSpanMs) {
+                    (words.size - 1) to 1f
+                } else {
+                    var acc = 0f
+                    var resolvedIdx = 0
+                    var resolvedProg = 0f
+                    val progressInPhrase = elapsedMs.toFloat() / vocalSpanMs.toFloat()
+                    for (i in weights.indices) {
+                        val wFrac = weights[i] / totalWeight
+                        if (progressInPhrase <= acc + wFrac || i == weights.lastIndex) {
+                            resolvedIdx = i
+                            resolvedProg = ((progressInPhrase - acc) / wFrac.coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                            break
+                        }
+                        acc += wFrac
+                    }
+                    resolvedIdx to resolvedProg
+                }
             }
 
             return SyncedLyricFrame(
-                lineText = current.text.take(110),
+                lineText = current.text.take(120),
                 activeWordIndex = wordIndex,
+                wordProgress = wordProgress,
+                nextLineText = nextLine?.text?.take(100),
                 isTimestamped = true
             )
+        }
+
+        private fun estimateWordTimingWeight(word: String): Float {
+            val cleaned = word.lowercase().filter { it.isLetterOrDigit() }
+            if (cleaned.isEmpty()) return 0.5f
+            val vowelGroups = Regex("[aeiouy]+").findAll(cleaned).count().coerceAtLeast(1)
+            val lengthBonus = (cleaned.length * 0.14f)
+            val pauseBonus = when {
+                word.endsWith("...") || word.endsWith("…") -> 1.1f
+                word.endsWith(".") || word.endsWith("!") || word.endsWith("?") -> 0.85f
+                word.endsWith(",") || word.endsWith(";") || word.endsWith(":") || word.endsWith("—") -> 0.55f
+                else -> 0f
+            }
+            return (0.45f + vowelGroups * 0.65f + lengthBonus + pauseBonus).coerceIn(0.45f, 4.2f)
+        }
+
+        private fun estimateNaturalLineMs(words: List<String>): Long {
+            val totalSyllables = words.sumOf { w ->
+                val cleaned = w.lowercase().filter { it.isLetterOrDigit() }
+                Regex("[aeiouy]+").findAll(cleaned).count().coerceAtLeast(1)
+            }
+            // Average singing pace ~280ms per syllable + 140ms breathing lead/trail
+            return (totalSyllables * 285L + 350L).coerceIn(1200L, 9500L)
         }
 
         fun parseEnhancedWordLines(rawLyrics: String): Map<Long, List<TimedWord>> {
@@ -262,8 +360,35 @@ class SyncedLyricsResolver {
         fun cleanArtistName(raw: String): String {
             return raw.replace(" - Topic", "", ignoreCase = true)
                 .replace("VEVO", "", ignoreCase = true)
+                .replace(Regex("""\s*(?:feat\.?|ft\.?)\s+.*$""", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("\\s+"), " ")
                 .trim()
+        }
+
+        private fun splitDashArtistTitle(title: String): Pair<String, String> {
+            val sep = listOf(" - ", " — ", " – ").firstOrNull { title.contains(it) } ?: return "" to title
+            val parts = title.split(sep, limit = 2)
+            return if (parts.size == 2 && parts[0].length in 2..36 && parts[1].length >= 2) {
+                parts[0].trim() to parts[1].trim()
+            } else {
+                "" to title
+            }
+        }
+
+        private fun normalizeForMatch(s: String): String {
+            return s.lowercase()
+                .replace(Regex("[^a-z0-9\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
+
+        private fun tokenOverlapScore(target: String, candidate: String, maxPoints: Int): Int {
+            if (target.isBlank() || candidate.isBlank()) return 0
+            val a = target.split(" ").filter { it.length >= 2 }.toSet()
+            val b = candidate.split(" ").filter { it.length >= 2 }.toSet()
+            if (a.isEmpty() || b.isEmpty()) return 0
+            val overlap = a.intersect(b).size.toFloat() / a.size.toFloat()
+            return (overlap * maxPoints).toInt()
         }
 
         private fun parseTimestamp(minStr: String, secStr: String, fracStr: String): Long {

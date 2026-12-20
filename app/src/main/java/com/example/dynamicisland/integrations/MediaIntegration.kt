@@ -41,10 +41,17 @@ class MediaIntegration(
     private var activeController: MediaController? = null
     private var progressJob: Job? = null
     private var lyricsFetchJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private val lyricsResolver = SyncedLyricsResolver()
     private var activeTrackKey: String? = null
     @Volatile
     private var activeParsedLyrics: ParsedSyncedTrack? = null
+    @Volatile
+    private var localShuffleOn: Boolean = false
+    @Volatile
+    private var localRepeatMode: Int = 0 // 0=off, 1=all, 2=one
+    @Volatile
+    private var sleepTimerRemainingSec: Int = 0
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
@@ -149,6 +156,162 @@ class MediaIntegration(
         }
     }
 
+    fun toggleShuffle(): Boolean {
+        val controller = activeController
+        val shuffleAction = controller?.playbackState?.customActions?.firstOrNull { ca ->
+            val n = "${ca.action} ${ca.name}".lowercase()
+            n.contains("shuffle")
+        }
+        localShuffleOn = !localShuffleOn
+        if (shuffleAction != null && controller != null) {
+            runCatching { controller.transportControls.sendCustomAction(shuffleAction.action, null) }
+            publishFromController(controller)
+            return true
+        }
+        publishFromController(controller)
+        return false
+    }
+
+    fun cycleRepeatMode(): Int {
+        val controller = activeController
+        val repeatAction = controller?.playbackState?.customActions?.firstOrNull { ca ->
+            val n = "${ca.action} ${ca.name}".lowercase()
+            n.contains("repeat") || n.contains("loop")
+        }
+        localRepeatMode = (localRepeatMode + 1) % 3
+        if (repeatAction != null && controller != null) {
+            runCatching { controller.transportControls.sendCustomAction(repeatAction.action, null) }
+        }
+        publishFromController(controller)
+        return localRepeatMode
+    }
+
+    fun skipToQueueItem(queueId: Long) {
+        val controller = activeController ?: return
+        runCatching { controller.transportControls.skipToQueueItem(queueId) }
+    }
+
+    fun playQueueItemByQuery(query: String): Boolean {
+        val controller = activeController ?: return false
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return false
+        val match = controller.queue.orEmpty().firstOrNull { item ->
+            val t = item.description.title?.toString()?.lowercase().orEmpty()
+            val s = item.description.subtitle?.toString()?.lowercase().orEmpty()
+            t.contains(q) || s.contains(q)
+        } ?: return false
+        runCatching { controller.transportControls.skipToQueueItem(match.queueId) }
+        return true
+    }
+
+    fun cycleSleepTimer(): Int {
+        val nextMinutes = when {
+            sleepTimerRemainingSec <= 0 -> 15
+            sleepTimerRemainingSec <= 15 * 60 -> 30
+            sleepTimerRemainingSec <= 30 * 60 -> 45
+            sleepTimerRemainingSec <= 45 * 60 -> 60
+            else -> 0
+        }
+        setSleepTimerMinutes(nextMinutes)
+        return nextMinutes
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        sleepTimerJob?.cancel()
+        if (minutes <= 0) {
+            sleepTimerRemainingSec = 0
+            publishFromController(activeController)
+            return
+        }
+        sleepTimerRemainingSec = minutes * 60
+        publishFromController(activeController)
+        sleepTimerJob = scope.launch {
+            while (isActive && sleepTimerRemainingSec > 0) {
+                delay(1000L)
+                sleepTimerRemainingSec = (sleepTimerRemainingSec - 1).coerceAtLeast(0)
+                if (sleepTimerRemainingSec == 0) {
+                    activeController?.transportControls?.pause()
+                }
+                publishSleepTimerTick()
+            }
+        }
+    }
+
+    private fun publishSleepTimerTick() {
+        val pkg = activeController?.packageName ?: return
+        val currentState = activityManager.uiState.value.activities
+            .filterIsInstance<IslandActivity.MediaPlayback>()
+            .firstOrNull { it.id == "media_$pkg" } ?: return
+        activityManager.upsertActivity(
+            currentState.copy(
+                sleepTimerRemainingSec = sleepTimerRemainingSec,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /**
+     * Searches and plays a song inside the active or requested music app
+     * (Spotify, Samsung Music, YT Music, YouTube) using real Android intents.
+     * Falls back to queue skipping if a matching song is already queued.
+     */
+    fun searchAndPlaySong(query: String, targetAppName: String? = null): String {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return "Empty song query"
+        // If user didn't request a specific different app and it's in the live queue, jump right to it!
+        if (targetAppName.isNullOrBlank() && playQueueItemByQuery(trimmed)) {
+            return "Playing '$trimmed' from queue"
+        }
+        val targetPkg = resolveTargetMediaPackage(targetAppName)
+        // 1. Direct MediaStore play-from-search intent for supported players (Spotify, Samsung Music, YT Music, YouTube)
+        val searchIntent = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            putExtra(android.app.SearchManager.QUERY, trimmed)
+            putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            if (!targetPkg.isNullOrBlank()) setPackage(targetPkg)
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(searchIntent) }.isSuccess) {
+            return "Searching & playing '$trimmed'"
+        }
+        // 2. App-specific deep-link search URI fallback
+        val encoded = android.net.Uri.encode(trimmed)
+        val fallbackUri = when {
+            targetPkg?.contains("spotify") == true -> "spotify:search:$encoded"
+            targetPkg?.contains("youtube.music") == true -> "https://music.youtube.com/search?q=$encoded"
+            targetPkg?.contains("youtube") == true -> "https://www.youtube.com/results?search_query=$encoded"
+            else -> null
+        }
+        if (fallbackUri != null) {
+            val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUri)).apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(viewIntent) }.isSuccess) {
+                return "Opened search for '$trimmed'"
+            }
+        }
+        // 3. Generic implicit play-from-search fallback
+        val genericIntent = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            putExtra(android.app.SearchManager.QUERY, trimmed)
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return if (runCatching { context.startActivity(genericIntent) }.isSuccess) {
+            "Searching music players for '$trimmed'"
+        } else {
+            "No compatible music player found for '$trimmed'"
+        }
+    }
+
+    private fun resolveTargetMediaPackage(targetAppName: String?): String? {
+        val lower = targetAppName?.trim()?.lowercase().orEmpty()
+        return when {
+            lower.contains("spotify") -> "com.spotify.music"
+            lower.contains("samsung") -> "com.sec.android.app.music"
+            lower.contains("yt music") || lower.contains("youtube music") -> "com.google.android.apps.youtube.music"
+            lower.contains("youtube") -> "com.google.android.youtube"
+            else -> activeController?.packageName
+        }
+    }
+
     fun openMediaApp() {
         val pkg = activeController?.packageName ?: return
         val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
@@ -225,8 +388,28 @@ class MediaIntegration(
             val n = "${ca.action} ${ca.name}".lowercase()
             n.contains("fav") || n.contains("like") || n.contains("heart") || n.contains("save") || n.contains("thumb")
         }
+        val shuffleAction = playbackState?.customActions?.firstOrNull { ca ->
+            val n = "${ca.action} ${ca.name}".lowercase()
+            n.contains("shuffle")
+        }
+        val repeatAction = playbackState?.customActions?.firstOrNull { ca ->
+            val n = "${ca.action} ${ca.name}".lowercase()
+            n.contains("repeat") || n.contains("loop")
+        }
+        val queueEntries = runCatching {
+            controller.queue.orEmpty().take(12).mapNotNull { item ->
+                val qTitle = item.description.title?.toString()?.trim().orEmpty()
+                if (qTitle.isEmpty()) null else IslandActivity.MediaQueueEntry(
+                    queueId = item.queueId,
+                    title = qTitle,
+                    subtitle = item.description.subtitle?.toString()?.trim().orEmpty()
+                )
+            }
+        }.getOrDefault(emptyList())
         val trackKey = "${pkg}|${title.lowercase()}|${artist.lowercase()}|${duration / 5000L}"
         val rawMetadataLyrics = metadata?.getString("android.media.metadata.LYRICS")
+            ?: metadata?.getString("com.google.android.music.lyrics")
+            ?: metadata?.getString("lyrics")
         if (trackKey != activeTrackKey) {
             activeTrackKey = trackKey
             lyricsFetchJob?.cancel()
@@ -271,8 +454,16 @@ class MediaIntegration(
                 audioOutputLabel = audioOutput,
                 customActionLabel = favoriteAction?.name?.toString(),
                 customActionId = favoriteAction?.action,
+                shuffleActionId = shuffleAction?.action,
+                repeatActionId = repeatAction?.action,
+                isShuffleOn = localShuffleOn,
+                repeatMode = localRepeatMode,
+                sleepTimerRemainingSec = sleepTimerRemainingSec,
+                queueItems = queueEntries,
                 lyricsLine = lyricFrame?.lineText,
                 lyricsWordIndex = lyricFrame?.activeWordIndex ?: -1,
+                lyricsWordProgress = lyricFrame?.wordProgress ?: 0f,
+                lyricsNextLine = lyricFrame?.nextLineText,
                 lyricsIsSynced = lyricFrame?.isTimestamped == true,
                 priority = if (isPlaying) ActivityPriority.MEDIUM_HIGH else ActivityPriority.MEDIUM
             )
@@ -290,10 +481,14 @@ class MediaIntegration(
         progressJob = scope.launch {
             while (isActive && enabled && activeController?.sessionToken == controller.sessionToken) {
                 val hasSyncedLyrics = showLyrics && activeParsedLyrics?.isTimestamped == true
-                delay(if (hasSyncedLyrics) 250L else 1000L)
+                delay(if (hasSyncedLyrics) 80L else 1000L)
                 val ps = controller.playbackState ?: break
                 if (ps.state != PlaybackState.STATE_PLAYING) break
                 val currentPos = computeCurrentPosition(ps, durationMs)
+                // Support Repeat-One fallback when player doesn't expose its own repeat custom action
+                if (localRepeatMode == 2 && durationMs > 2000L && currentPos >= durationMs - 350L) {
+                    controller.transportControls.seekTo(0L)
+                }
                 val currentState = activityManager.uiState.value.activities
                     .filterIsInstance<IslandActivity.MediaPlayback>()
                     .firstOrNull { it.id == "media_${controller.packageName}" } ?: break
@@ -303,8 +498,11 @@ class MediaIntegration(
                 activityManager.upsertActivity(
                     currentState.copy(
                         positionMs = currentPos,
+                        sleepTimerRemainingSec = sleepTimerRemainingSec,
                         lyricsLine = lyricFrame?.lineText,
                         lyricsWordIndex = lyricFrame?.activeWordIndex ?: -1,
+                        lyricsWordProgress = lyricFrame?.wordProgress ?: 0f,
+                        lyricsNextLine = lyricFrame?.nextLineText,
                         lyricsIsSynced = lyricFrame?.isTimestamped == true,
                         updatedAtMs = System.currentTimeMillis()
                     )

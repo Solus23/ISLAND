@@ -2,60 +2,60 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Pure AMOLED Black & Charcoal Tokens (used for the floating Dynamic Island pill & classic dark mode)
+// Pure AMOLED Black & Deep Aurora-Midnight Charcoal (Dynamic Island pill & classic dark mode)
 val AmoledBlack = Color(0xFF000000)
-val CharcoalPanel = Color(0xFF12141A)
-val CharcoalCard = Color(0xFF191D26)
-val CharcoalCardHigh = Color(0xFF212633)
-val CharcoalInset = Color(0xFF0D0F14)
-val CharcoalBorder = Color(0xFF2A2F3D)
-val CharcoalBorderSubtle = Color(0xFF1E222D)
+val CharcoalPanel = Color(0xFF0E1119)
+val CharcoalCard = Color(0xFF151A26)
+val CharcoalCardHigh = Color(0xFF1E2434)
+val CharcoalInset = Color(0xFF0A0C12)
+val CharcoalBorder = Color(0xFF2B3348)
+val CharcoalBorderSubtle = Color(0xFF1B2130)
 
-// Refined Accent Palette
-val ElectricCyan = Color(0xFF38BDF8)
-val OriginViolet = Color(0xFF8B5CF6)
-val EmeraldCharge = Color(0xFF22C55E)
-val AmberAlert = Color(0xFFF59E0B)
-val CoralCall = Color(0xFFEF4444)
-val RosePulse = Color(0xFFF43F5E)
+// Cohesive Aurora-Obsidian Jewel Accent Palette (paired with Syne + Sora + Space Mono)
+val ElectricCyan = Color(0xFF2EE6D6)   // Aurora Mint-Cyan primary accent
+val OriginViolet = Color(0xFF9D7BFF)   // Electric Iris secondary accent
+val EmeraldCharge = Color(0xFF2CE59B)  // Bioluminescent Emerald
+val AmberAlert = Color(0xFFFFB03A)     // Solar Amber
+val CoralCall = Color(0xFFFF5470)      // Coral Flare
+val RosePulse = Color(0xFFFF4D8D)      // Neon Rose
 
-// High-Contrast Typography Neutrals
-val CrystalWhite = Color(0xFFF3F4F6)
-val FrostMuted = Color(0xFF9CA3AF)
-val SlateDim = Color(0xFF6B7280)
+// Crisp High-Contrast Typography Neutrals
+val CrystalWhite = Color(0xFFF4F7FC)
+val FrostMuted = Color(0xFF9AA7C0)
+val SlateDim = Color(0xFF68758E)
 
-// Soft Porcelain Light Neumorphism Palette
-val NeuLightBg = Color(0xFFE6EBF3)
-val NeuLightSurface = Color(0xFFECF0F7)
-val NeuLightCard = Color(0xFFEEF2F8)
-val NeuLightInset = Color(0xFFDCE3EE)
-val NeuLightBorder = Color(0xFFCED7E5)
+// Cool Pearl Light Neumorphism Palette
+val NeuLightBg = Color(0xFFEAEFF7)
+val NeuLightSurface = Color(0xFFF0F4FA)
+val NeuLightCard = Color(0xFFF3F6FC)
+val NeuLightInset = Color(0xFFDCE3F0)
+val NeuLightBorder = Color(0xFFC9D3E6)
 val NeuLightHighlight = Color(0xFFFFFFFF)
-val NeuLightShadow = Color(0xFFB8C4D6)
-val NeuLightInk = Color(0xFF192233)
-val NeuLightMuted = Color(0xFF566277)
-val NeuLightPrimary = Color(0xFF0284C7)
+val NeuLightShadow = Color(0xFFB3C0D8)
+val NeuLightInk = Color(0xFF131B2E)
+val NeuLightMuted = Color(0xFF536079)
+val NeuLightPrimary = Color(0xFF0D9488)
 val NeuLightSecondary = Color(0xFF7C3AED)
-val NeuLightSuccess = Color(0xFF16A34A)
-val NeuLightWarning = Color(0xFFD97706)
-val NeuLightDanger = Color(0xFFDC2626)
+val NeuLightSuccess = Color(0xFF10B981)
+val NeuLightWarning = Color(0xFFE08B0A)
+val NeuLightDanger = Color(0xFFE11D48)
 
-// Soft Slate Dark Neumorphism Palette
-val NeuDarkBg = Color(0xFF171B24)
-val NeuDarkSurface = Color(0xFF1D222D)
-val NeuDarkCard = Color(0xFF202633)
-val NeuDarkInset = Color(0xFF12161E)
-val NeuDarkBorder = Color(0xFF2E3648)
-val NeuDarkHighlight = Color(0xFF2D364A)
-val NeuDarkShadow = Color(0xFF090B10)
-val NeuDarkInk = Color(0xFFF3F5FA)
-val NeuDarkMuted = Color(0xFF98A3B8)
+// Deep Twilight Dark Neumorphism Palette
+val NeuDarkBg = Color(0xFF131722)
+val NeuDarkSurface = Color(0xFF181D2B)
+val NeuDarkCard = Color(0xFF1C2232)
+val NeuDarkInset = Color(0xFF0E1119)
+val NeuDarkBorder = Color(0xFF2C354C)
+val NeuDarkHighlight = Color(0xFF2A344D)
+val NeuDarkShadow = Color(0xFF07090E)
+val NeuDarkInk = Color(0xFFF4F7FC)
+val NeuDarkMuted = Color(0xFF97A4BE)
 
 // Crisp Classic Flat Light Palette
-val ClassicLightBg = Color(0xFFF4F6FA)
+val ClassicLightBg = Color(0xFFF3F6FB)
 val ClassicLightSurface = Color(0xFFFFFFFF)
-val ClassicLightInset = Color(0xFFEBEEF5)
-val ClassicLightBorder = Color(0xFFD6DCE8)
+val ClassicLightInset = Color(0xFFEAEFF7)
+val ClassicLightBorder = Color(0xFFD2DBE9)
 
 // Legacy Compatibility Aliases
 val ObsidianBg = AmoledBlack

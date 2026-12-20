@@ -199,10 +199,12 @@ class IslandActivityManager(
     }
 
     fun toggleExpanded(autoCollapseAfterSec: Int? = null) {
-        val current = _uiState.value.displayState
+        val (current, hasActivities) = synchronized(lock) {
+            _uiState.value.displayState to activeMap.isNotEmpty()
+        }
         if (current == IslandDisplayState.EXPANDED) {
             collapse()
-        } else if (current == IslandDisplayState.COMPACT) {
+        } else if (hasActivities) {
             expand(autoCollapseAfterSec)
         }
     }

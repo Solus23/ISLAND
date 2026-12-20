@@ -218,6 +218,58 @@ class MainViewModel(
         override fun onMediaCustomAction(actionId: String) {
             container.mediaIntegration.performCustomAction(actionId)
         }
+        override fun onMediaToggleShuffle() {
+            val preview = islandUiState.value.primaryActivity as? IslandActivity.MediaPlayback
+            if (preview != null && preview.id == "preview_media_demo") {
+                container.activityManager.upsertActivity(
+                    preview.copy(isShuffleOn = !preview.isShuffleOn, updatedAtMs = System.currentTimeMillis())
+                )
+            } else {
+                container.mediaIntegration.toggleShuffle()
+            }
+        }
+        override fun onMediaCycleRepeat() {
+            val preview = islandUiState.value.primaryActivity as? IslandActivity.MediaPlayback
+            if (preview != null && preview.id == "preview_media_demo") {
+                val nextMode = (preview.repeatMode + 1) % 3
+                container.activityManager.upsertActivity(
+                    preview.copy(repeatMode = nextMode, updatedAtMs = System.currentTimeMillis())
+                )
+            } else {
+                val mode = container.mediaIntegration.cycleRepeatMode()
+                val label = when (mode) {
+                    1 -> "Repeat All enabled"
+                    2 -> "Repeat One enabled"
+                    else -> "Repeat Off"
+                }
+                _statusBannerMessage.value = label
+            }
+        }
+        override fun onMediaCycleSleepTimer() {
+            val preview = islandUiState.value.primaryActivity as? IslandActivity.MediaPlayback
+            if (preview != null && preview.id == "preview_media_demo") {
+                val nextSec = when {
+                    preview.sleepTimerRemainingSec <= 0 -> 15 * 60
+                    preview.sleepTimerRemainingSec <= 15 * 60 -> 30 * 60
+                    preview.sleepTimerRemainingSec <= 30 * 60 -> 45 * 60
+                    preview.sleepTimerRemainingSec <= 45 * 60 -> 60 * 60
+                    else -> 0
+                }
+                container.activityManager.upsertActivity(
+                    preview.copy(sleepTimerRemainingSec = nextSec, updatedAtMs = System.currentTimeMillis())
+                )
+            } else {
+                val mins = container.mediaIntegration.cycleSleepTimer()
+                _statusBannerMessage.value = if (mins > 0) "Sleep timer set for $mins min" else "Sleep timer turned off"
+            }
+        }
+        override fun onMediaSkipToQueueItem(queueId: Long) {
+            container.mediaIntegration.skipToQueueItem(queueId)
+        }
+        override fun onMediaSearchAndPlay(query: String, targetApp: String?) {
+            val result = container.mediaIntegration.searchAndPlaySong(query, targetApp)
+            _statusBannerMessage.value = result
+        }
         override fun onTimerToggle() = container.timerIntegration.toggleTimer()
         override fun onTimerReset() = container.timerIntegration.resetTimer()
         override fun onTimerToggleById(id: String) = container.timerIntegration.toggleTimer(id)

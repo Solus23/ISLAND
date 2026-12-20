@@ -222,6 +222,12 @@ sealed class IslandActivity {
         override val type: ActivityType = ActivityType.STOPWATCH
     }
 
+    data class MediaQueueEntry(
+        val queueId: Long,
+        val title: String,
+        val subtitle: String = ""
+    )
+
     data class MediaPlayback(
         override val id: String,
         val title: String,
@@ -238,8 +244,16 @@ sealed class IslandActivity {
         val audioOutputLabel: String? = null,
         val customActionLabel: String? = null,
         val customActionId: String? = null,
+        val shuffleActionId: String? = null,
+        val repeatActionId: String? = null,
+        val isShuffleOn: Boolean = false,
+        val repeatMode: Int = 0, // 0 = off, 1 = all, 2 = one
+        val sleepTimerRemainingSec: Int = 0,
+        val queueItems: List<MediaQueueEntry> = emptyList(),
         val lyricsLine: String? = null,
         val lyricsWordIndex: Int = -1,
+        val lyricsWordProgress: Float = 0f,
+        val lyricsNextLine: String? = null,
         val lyricsIsSynced: Boolean = false,
         override val priority: ActivityPriority = ActivityPriority.MEDIUM,
         override val updatedAtMs: Long = System.currentTimeMillis(),

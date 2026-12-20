@@ -167,6 +167,12 @@ fun DynamicIslandView(
     var lastSwitchDirection by remember { mutableIntStateOf(1) }
     var stableCompactWidthPx by remember { mutableIntStateOf(0) }
     var petJumpTick by remember { mutableLongStateOf(0L) }
+    var lastRenderedPrimary by remember { mutableStateOf<IslandActivity?>(primary) }
+    LaunchedEffect(primary) {
+        if (primary != null) {
+            lastRenderedPrimary = primary
+        }
+    }
 
     // Reset transient drag deltas when morphing between compact and expanded so taps never drift.
     LaunchedEffect(isExpanded) {
@@ -586,9 +592,15 @@ fun DynamicIslandView(
                                         ) {
                                             GestureReleaseAction.COLLAPSE_OR_DISMISS -> {
                                                 performHaptic(HapticFeedbackType.LongPress)
+                                                val currentActive = latestPrimary
+                                                val isPersistentLive = currentActive is IslandActivity.CallStatus ||
+                                                    currentActive is IslandActivity.MediaPlayback ||
+                                                    currentActive is IslandActivity.LiveProgressActivity ||
+                                                    (currentActive as? IslandActivity.TimerActivity)?.isRunning == true ||
+                                                    (currentActive as? IslandActivity.StopwatchActivity)?.isRunning == true
                                                 if (expandedNow) {
                                                     latestCallbacks.onCollapse()
-                                                } else {
+                                                } else if (!isPersistentLive) {
                                                     latestOnSwipeDismiss()
                                                 }
                                             }
@@ -715,11 +727,12 @@ fun DynamicIslandView(
                                         }
                                     }
                                 }
-                                expanded && primary != null -> {
+                                expanded && (primary != null || lastRenderedPrimary != null) -> {
+                                    val renderedPrimary = primary ?: lastRenderedPrimary!!
                                     Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(FIXED_EXPANDED_HEIGHT_DP)) {
                                         ExpandedIslandContent(
-                                            primaryActivity = primary,
-                                            allActivities = uiState.activities,
+                                            primaryActivity = renderedPrimary,
+                                            allActivities = uiState.activities.ifEmpty { listOf(renderedPrimary) },
                                             pinnedDrops = uiState.pinnedDrops,
                                             showContextMenu = contextMenu,
                                             prefs = prefs,
@@ -761,7 +774,8 @@ fun DynamicIslandView(
                                     }
                                 }
                                 else -> {
-                                    val compactProgress: Float? = when (primary) {
+                                    val isCurrentlyCompact = !modeTransition.currentState.first && !modeTransition.targetState.first
+                                    val compactProgress: Float? = if (!isCurrentlyCompact) null else when (primary) {
                                         is IslandActivity.MediaPlayback -> if (primary.durationMs > 0L) {
                                             (primary.positionMs.toFloat() / primary.durationMs.toFloat()).coerceIn(0f, 1f)
                                         } else null
@@ -783,6 +797,7 @@ fun DynamicIslandView(
                                         is IslandActivity.LiveProgressActivity -> true
                                         else -> false
                                     }
+                                    val hasBottomRail = compactProgress != null
                                     Box(modifier = Modifier.widthIn(min = minCompactWidth, max = maxCompactWidth)) {
                                         BatchedPixelMatrixCanvas(
                                             accentColor = tokens.accentColor,
@@ -794,13 +809,15 @@ fun DynamicIslandView(
                                             isRinging = (primary as? IslandActivity.CallStatus)?.isOngoing == false,
                                             isActiveAudio = (primary as? IslandActivity.MediaPlayback)?.isPlaying == true ||
                                                 primary is IslandActivity.CallStatus ||
-                                                (primary as? IslandActivity.BatteryStatus)?.isCharging == true,
+                                                (primary as? IslandActivity.BatteryStatus)?.isCharging == true ||
+                                                primary is IslandActivity.LiveProgressActivity,
                                             pixelMatrixEnabled = prefs.pixelMatrixEnabled,
                                             reducedMotion = prefs.reducedMotion,
                                             speedMultiplier = prefs.animationSpeed,
                                             transferFraction = (primary as? IslandActivity.LiveProgressActivity)
                                                 ?.takeIf { !it.isIndeterminate }?.progress,
                                             cutoutExclusionWidthDp = cutoutNoGoWidthDp,
+                                            hasBottomProgressRail = hasBottomRail,
                                             modifier = Modifier.matchParentSize()
                                         )
                                         CompactWingProgressRail(
@@ -809,6 +826,7 @@ fun DynamicIslandView(
                                             cutoutExclusionWidthDp = cutoutNoGoWidthDp,
                                             isActive = compactProgressActive,
                                             reducedMotion = prefs.reducedMotion,
+                                            progressKey = primary?.id,
                                             modifier = Modifier.matchParentSize()
                                         )
                                         CompactIslandContent(
@@ -820,7 +838,9 @@ fun DynamicIslandView(
                                             redactSensitiveContent = redactSensitiveContent,
                                             privacyDots = uiState.privacyDots,
                                             activityCount = uiState.activities.size,
-                                            cutoutNoGoWidthDp = cutoutNoGoWidthDp
+                                            cutoutNoGoWidthDp = cutoutNoGoWidthDp,
+                                            hasPixelFlow = prefs.pixelMatrixEnabled,
+                                            hasBottomProgressRail = hasBottomRail
                                         )
                                     }
                                 }

@@ -303,6 +303,11 @@ class AppContainer(val appContext: Context) {
         IslandNotificationListenerService.requestRebindSafely(appContext)
     }
 
+    fun resyncLiveActivities() {
+        mediaIntegration.refreshActiveSessions()
+        IslandNotificationListenerService.resyncActiveNotifications(appContext)
+    }
+
     fun detectCutoutCalibration(fallbackCutout: DisplayCutout? = null): CutoutCalibration {
         val result = CutoutHelper.detectCalibration(appContext, fallbackCutout)
         _cutoutSummary.value = result.summary
