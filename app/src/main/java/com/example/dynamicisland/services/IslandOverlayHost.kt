@@ -722,8 +722,8 @@ class IslandOverlayHost(
 
     private fun computeWindowX(prefs: IslandPreferences, isWideWindow: Boolean, density: Float): Int {
         if (isWideWindow) return 0
-        val offsetPx = (prefs.horizontalOffsetDp * density).toInt()
-        val edgePadPx = (8f * density).toInt()
+        val offsetPx = kotlin.math.round(prefs.horizontalOffsetDp * density).toInt()
+        val edgePadPx = kotlin.math.round(8f * density).toInt()
         return when (prefs.pillAlignment) {
             PillAlignment.CENTER -> offsetPx
             PillAlignment.START -> edgePadPx + offsetPx
@@ -759,7 +759,7 @@ class IslandOverlayHost(
         ).apply {
             gravity = computeGravity(prefs)
             x = computeWindowX(prefs, isWideWindow, density)
-            y = (prefs.topMarginDp * density).toInt()
+            y = kotlin.math.round(prefs.topMarginDp * density).toInt()
             softInputMode = if (isReplyFocused) {
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
             } else {

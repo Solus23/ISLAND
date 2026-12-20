@@ -25,7 +25,8 @@ class CameraCollarToPillShape(
         density: Density
     ): Outline {
         val m = morphProgress.coerceIn(0f, 1f)
-        if (m >= 0.96f) {
+        val isExpandedSize = size.height > with(density) { 64f * this.density }
+        if (m >= 0.96f || isExpandedSize) {
             val r = pillCornerPx.coerceAtMost(minOf(size.width, size.height) / 2f)
             return Outline.Rounded(
                 RoundRect(
@@ -40,10 +41,10 @@ class CameraCollarToPillShape(
         val ear = earRadiusPx * (1f - m)
         val topCorner = pillCornerPx * m
         val bottomCorner = lerp(
-            start = (size.width - ear * 2f) * 0.46f,
+            start = (size.width - ear * 2f) * 0.42f,
             stop = pillCornerPx,
             fraction = m
-        ).coerceAtMost(size.height * 0.85f)
+        ).coerceAtMost(size.height * 0.55f)
         val bodyLeft = ear
         val bodyRight = (size.width - ear).coerceAtLeast(bodyLeft + 4f)
         val w = size.width

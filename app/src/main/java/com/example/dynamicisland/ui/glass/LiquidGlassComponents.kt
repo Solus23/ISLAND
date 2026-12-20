@@ -137,7 +137,15 @@ fun DarkGlassSurface(
         else -> borderWidthDp
     }
 
-    val shadowElevation = if (isPureBlack) 6.dp else 14.dp
+    val shadowElevation by animateDpAsState(
+        targetValue = if (isPureBlack) 6.dp else 12.dp,
+        animationSpec = AnimationEngine.dpMorphSpec(
+            reducedMotion = reducedMotion,
+            speedMultiplier = speedMultiplier,
+            isExpanding = !isPureBlack
+        ),
+        label = "island_shadow_elevation"
+    )
 
     val showFxBorder = customBorderColor == null &&
         clampedBorderPx > 0.05f &&
@@ -184,7 +192,8 @@ fun DarkGlassSurface(
                         strokeWidth = effectiveStrokeWidth,
                         intensity = if (isDragHighlighted) 1.0f else effectiveHighlight.coerceAtLeast(0.5f),
                         reducedMotion = reducedMotion,
-                        speedMultiplier = speedMultiplier
+                        speedMultiplier = speedMultiplier,
+                        shape = shape
                     )
                 } else {
                     Modifier

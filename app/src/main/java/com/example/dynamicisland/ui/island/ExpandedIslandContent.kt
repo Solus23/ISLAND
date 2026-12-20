@@ -720,7 +720,7 @@ private fun ExpandedMediaCard(
                         progress = displayedFraction,
                         accentColor = accentColor,
                         trackColor = tokens.insetColor,
-                        height = 5.dp,
+                        height = 7.dp,
                         isActive = media.isPlaying,
                         reducedMotion = prefs.reducedMotion,
                         speedMultiplier = prefs.animationSpeed
@@ -1825,6 +1825,7 @@ fun IdleQuickHubContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1833,10 +1834,15 @@ fun IdleQuickHubContent(
                     color = tokens.primaryTextColor,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (prefs.showHubFlipClock) {
-                    FlipClockGlanceChip(accentColor = tokens.accentColor)
+                    FlipClockGlanceChip(
+                        accentColor = tokens.accentColor,
+                        compact = true
+                    )
                 }
             }
             IconButton(

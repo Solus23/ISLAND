@@ -223,4 +223,53 @@ class CutoutAndLyricsTest {
         composeRule.onNodeWithTag("camera_cutout_nogo_zone", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("Nazar Lagi").assertDoesNotExist()
     }
+
+    @Test
+    fun `CameraCollarToPillShape always uses Outline Rounded when expanded even at morph 0`() {
+        val shape = com.example.dynamicisland.ui.glass.CameraCollarToPillShape(
+            morphProgress = 0f,
+            earRadiusPx = 40f,
+            pillCornerPx = 60f
+        )
+        val density = androidx.compose.ui.unit.Density(density = 2f, fontScale = 1f)
+        val outline = shape.createOutline(
+            size = androidx.compose.ui.geometry.Size(width = 760f, height = 384f), // 192dp tall
+            layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+            density = density
+        )
+        assertTrue(outline is androidx.compose.ui.graphics.Outline.Rounded)
+    }
+
+    @Test
+    fun `IdleQuickHubContent keeps close button visible when flip clock is enabled`() {
+        val prefs = IslandPreferences(showHubFlipClock = true, showHubQuickCalc = true)
+        val tokens = com.example.dynamicisland.engine.LiquidGlassEngine.resolveTokens(
+            displayState = com.example.dynamicisland.domain.model.IslandDisplayState.EXPANDED,
+            activity = null,
+            prefs = prefs,
+            systemDarkTheme = true
+        )
+        composeRule.setContent {
+            DynamicIslandTheme(darkTheme = true) {
+                com.example.dynamicisland.ui.island.IdleQuickHubContent(
+                    prefs = prefs,
+                    tokens = tokens,
+                    onCopyResult = {},
+                    onOpenApp = {},
+                    onClose = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("flip_clock_glance_chip").assertIsDisplayed()
+        composeRule.onNodeWithTag("idle_hub_close_icon_btn").assertIsDisplayed()
+    }
+
+    @Test
+    fun `PixelPetSprites uses detailed 2D grids for cat and ghost`() {
+        assertEquals(16, com.example.dynamicisland.ui.island.PixelPetSprites.gridWidth(com.example.dynamicisland.domain.model.NotchPetStyle.CYBER_CAT))
+        assertEquals(13, com.example.dynamicisland.ui.island.PixelPetSprites.gridHeight(com.example.dynamicisland.domain.model.NotchPetStyle.CYBER_CAT))
+        assertEquals(16, com.example.dynamicisland.ui.island.PixelPetSprites.gridWidth(com.example.dynamicisland.domain.model.NotchPetStyle.GHOST))
+        assertEquals(13, com.example.dynamicisland.ui.island.PixelPetSprites.gridHeight(com.example.dynamicisland.domain.model.NotchPetStyle.GHOST))
+    }
 }

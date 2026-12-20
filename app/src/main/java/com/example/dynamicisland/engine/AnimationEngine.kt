@@ -64,65 +64,47 @@ object AnimationEngine {
         )
     }
 
+    fun morphDurationMs(
+        isExpanding: Boolean,
+        speedMultiplier: Float = 1.0f
+    ): Int {
+        val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
+        val baseMs = if (isExpanding) 250 else 210
+        return (baseMs / clampedSpeed).toInt().coerceAtLeast(145)
+    }
+
     fun dpMorphSpec(
         reducedMotion: Boolean,
         speedMultiplier: Float = 1.0f,
-        dampingRatio: Float = Spring.DampingRatioNoBouncy,
-        baseStiffness: Float = 360f,
+        @Suppress("UNUSED_PARAMETER") dampingRatio: Float = Spring.DampingRatioNoBouncy,
+        @Suppress("UNUSED_PARAMETER") baseStiffness: Float = 360f,
         isExpanding: Boolean = true
     ) = if (reducedMotion) {
         tween<Dp>(durationMillis = 120, easing = FastOutSlowInEasing)
     } else {
-        val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
-        if (dampingRatio >= 0.99f) {
-            val baseMs = if (isExpanding) (MAIN_EXPAND_MS + 110) else (MAIN_EXPAND_MS + 65)
-            tween<Dp>(
-                durationMillis = (baseMs / clampedSpeed).toInt().coerceAtLeast(160),
-                easing = IosSmoothEasing
-            )
-        } else {
-            iosSpring<Dp>(
-                reducedMotion = false,
-                speedMultiplier = clampedSpeed,
-                dampingRatio = dampingRatio,
-                baseStiffness = baseStiffness
-            )
-        }
+        tween<Dp>(
+            durationMillis = morphDurationMs(isExpanding, speedMultiplier),
+            easing = IosSmoothEasing
+        )
     }
 
     /**
-     * Center-anchored overlapping size morph:
-     * - Expanding: silky iOS cubic deceleration outward from top center with zero overshoot.
-     * - Collapsing: smooth crisp contraction straight back to compact center pill.
+     * Center-anchored overlapping size morph using the exact same monotonic curve as
+     * corner radius and top offset so every frame stays razor-smooth with zero jitter.
      */
     fun intSizeMorphSpec(
         reducedMotion: Boolean,
         speedMultiplier: Float = 1.0f,
         isExpanding: Boolean = true,
-        dampingRatio: Float = Spring.DampingRatioNoBouncy,
-        baseStiffness: Float = 360f
+        @Suppress("UNUSED_PARAMETER") dampingRatio: Float = Spring.DampingRatioNoBouncy,
+        @Suppress("UNUSED_PARAMETER") baseStiffness: Float = 360f
     ) = if (reducedMotion) {
         tween<IntSize>(durationMillis = 120, easing = FastOutSlowInEasing)
     } else {
-        val clampedSpeed = speedMultiplier.coerceIn(0.6f, 1.8f)
-        val noBounce = dampingRatio >= 0.99f
-        if (noBounce) {
-            val baseMs = if (isExpanding) (MAIN_EXPAND_MS + 110) else (MAIN_EXPAND_MS + 65)
-            tween<IntSize>(
-                durationMillis = (baseMs / clampedSpeed).toInt().coerceAtLeast(160),
-                easing = IosSmoothEasing
-            )
-        } else if (isExpanding) {
-            spring<IntSize>(
-                dampingRatio = dampingRatio.coerceIn(0.55f, 1.0f),
-                stiffness = baseStiffness * clampedSpeed
-            )
-        } else {
-            spring<IntSize>(
-                dampingRatio = (dampingRatio + 0.06f).coerceIn(0.65f, 1.0f),
-                stiffness = (baseStiffness + 50f) * clampedSpeed
-            )
-        }
+        tween<IntSize>(
+            durationMillis = morphDurationMs(isExpanding, speedMultiplier),
+            easing = IosSmoothEasing
+        )
     }
 
     /** Crisp smooth icon/label morph for play/pause, mute, speaker, favorite, and copy toggles. */
@@ -200,8 +182,9 @@ object AnimationEngine {
 
     /**
      * Synchronized top-center continuous morph for expand/collapse:
-     * - Expand: slight anticipation -> width/height container morph -> staggered content fade & scale in.
-     * - Collapse: controls fade out swiftly FIRST -> height/width contract back to compact center pill.
+     * - Expand: slight anticipation -> width/height container morph -> content fade in.
+     * - Collapse: expanded card fades smoothly as the pill contracts straight into the compact pill
+     *   (never leaving a dead empty black rectangle hovering over the screen).
      */
     fun expandCollapseTransform(
         isExpanding: Boolean,
@@ -220,11 +203,11 @@ object AnimationEngine {
             )
         }
 
-        val enterDuration = ((if (isExpanding) MAIN_EXPAND_MS + 60 else CONTENT_TRANSITION_MS) / clampedSpeed).toInt()
-        val exitDuration = ((if (isExpanding) 55 else 45) / clampedSpeed).toInt().coerceAtLeast(30)
-        val enterDelay = ((if (isExpanding) 35 else 60) / clampedSpeed).toInt()
+        val enterDuration = ((if (isExpanding) MAIN_EXPAND_MS + 40 else 115) / clampedSpeed).toInt().coerceAtLeast(70)
+        val exitDuration = ((if (isExpanding) 65 else 125) / clampedSpeed).toInt().coerceAtLeast(50)
+        val enterDelay = ((if (isExpanding) 30 else 65) / clampedSpeed).toInt()
 
-        // Pure opacity cross-fade for content (zero scale/slide/bounce while the pill container morphs smoothly).
+        // Smooth overlapping cross-fade so the container never flashes empty black during collapse.
         val enter = fadeIn(
             animationSpec = tween(durationMillis = enterDuration, delayMillis = enterDelay, easing = IosSmoothEasing)
         )

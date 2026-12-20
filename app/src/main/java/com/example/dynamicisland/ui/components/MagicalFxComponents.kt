@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,7 +92,8 @@ fun Modifier.animatedFxBorder(
     strokeWidth: Dp = 1.5.dp,
     intensity: Float = 0.75f,
     reducedMotion: Boolean = false,
-    speedMultiplier: Float = 1.0f
+    speedMultiplier: Float = 1.0f,
+    shape: androidx.compose.ui.graphics.Shape? = null
 ): Modifier = composed {
     if (fxMode == AnimationFxMode.OFF || reducedMotion || intensity <= 0.02f) {
         return@composed this
@@ -143,14 +145,24 @@ fun Modifier.animatedFxBorder(
             }
         }
 
-        drawRoundRect(
-            brush = rotatingBrush,
-            topLeft = topLeft,
-            size = rectSize,
-            cornerRadius = CornerRadius(radiusPx, radiusPx),
-            alpha = alpha,
-            style = Stroke(width = strokePx)
-        )
+        if (shape != null) {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            drawOutline(
+                outline = outline,
+                brush = rotatingBrush,
+                alpha = alpha,
+                style = Stroke(width = strokePx)
+            )
+        } else {
+            drawRoundRect(
+                brush = rotatingBrush,
+                topLeft = topLeft,
+                size = rectSize,
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                alpha = alpha,
+                style = Stroke(width = strokePx)
+            )
+        }
 
         if (fxMode == AnimationFxMode.ANIME_ENERGY) {
             val shimmerX = size.width * ((phase * 1.5f) % 1.5f - 0.25f)

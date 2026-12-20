@@ -137,7 +137,19 @@ fun DynamicIslandView(
         dampingRatio = feel.damping,
         baseStiffness = feel.stiffness
     )
-    val shape = if (prefs.idleStyle == IslandIdleStyle.CAMERA_ATTACHED) {
+    val modeState = Triple(
+        isExpanded,
+        when {
+            isDragMode -> "drag_target"
+            idleHubOpen -> "idle_hub"
+            else -> primary?.id
+        },
+        uiState.showContextMenu
+    )
+    val modeTransition = updateTransition(targetState = modeState, label = "island_mode_transition")
+    val isVisuallyOrSettlingExpanded = isExpanded || rawExpanded || modeTransition.currentState.first
+
+    val shape = if (prefs.idleStyle == IslandIdleStyle.CAMERA_ATTACHED && !isVisuallyOrSettlingExpanded) {
         val earPx = with(density) { prefs.earCurveRadiusDp.dp.toPx() }
         val pillCornerPx = with(density) { targetCornerDp.toPx() }
         CameraCollarToPillShape(
@@ -354,16 +366,6 @@ fun DynamicIslandView(
     val fallbackCompactWidthPx = with(density) { prefs.compactWidthDp.coerceIn(104f, 220f).dp.roundToPx() }
     val anchorCompactWidthPx = if (stableCompactWidthPx > 0) stableCompactWidthPx else fallbackCompactWidthPx
 
-    val modeState = Triple(
-        isExpanded,
-        when {
-            isDragMode -> "drag_target"
-            idleHubOpen -> "idle_hub"
-            else -> primary?.id
-        },
-        uiState.showContextMenu
-    )
-    val modeTransition = updateTransition(targetState = modeState, label = "island_mode_transition")
     var wasPreviouslyExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(
         modeTransition.isRunning,

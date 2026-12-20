@@ -72,26 +72,6 @@ private val RgbHaloColors = intArrayOf(
     Color(0xFFFF2A85).toArgb()
 )
 
-private val CatSprite = listOf(
-    0 to -2, 3 to -2,
-    0 to -1, 1 to -1, 2 to -1, 3 to -1,
-    0 to 0, 3 to 0,
-    1 to 1, 2 to 1
-)
-
-private val GhostSprite = listOf(
-    1 to -2, 2 to -2,
-    0 to -1, 1 to -1, 2 to -1, 3 to -1,
-    0 to 0, 1 to 0, 2 to 0, 3 to 0,
-    0 to 1, 2 to 1, 3 to 1
-)
-
-private val OrbSprite = listOf(
-    1 to -1, 2 to -1,
-    0 to 0, 1 to 0, 2 to 0, 3 to 0,
-    1 to 1, 2 to 1
-)
-
 private val DefaultBeatBands = listOf(0.55f, 0.85f, 0.65f, 0.92f, 0.48f)
 
 /**
@@ -224,6 +204,18 @@ fun BatchedPixelMatrixCanvas(
         shimmerSweep = -1f
     }
 
+    var petFrameTick by remember { mutableIntStateOf(0) }
+    val patrolTracker = remember { FloatArray(2) { i -> if (i == 0) 0.5f else 1f } } // [0]=lastProgress, [1]=facingRight(1/0)
+
+    LaunchedEffect(shouldAnimatePet, isPetSleeping, clampedSpeed) {
+        if (!shouldAnimatePet) return@LaunchedEffect
+        val frameDelayMs = if (isPetSleeping) 380L else (175f / clampedSpeed).toLong().coerceIn(95L, 280L)
+        while (true) {
+            delay(frameDelayMs)
+            petFrameTick = (petFrameTick + 1) % 10_000
+        }
+    }
+
     if (shouldAnimatePet) {
         val patrolInfinite = rememberInfiniteTransition(label = "pixel_pet_patrol")
         val patrol by patrolInfinite.animateFloat(
@@ -231,7 +223,7 @@ fun BatchedPixelMatrixCanvas(
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = (5200 / clampedSpeed).toInt().coerceAtLeast(2800),
+                    durationMillis = (5600 / clampedSpeed).toInt().coerceAtLeast(3000),
                     easing = FastOutSlowInEasing
                 ),
                 repeatMode = RepeatMode.Reverse
@@ -245,12 +237,10 @@ fun BatchedPixelMatrixCanvas(
 
     val subtlePoints = remember { ArrayList<Offset>(96) }
     val brightPoints = remember { ArrayList<Offset>(64) }
-    val petPoints = remember { ArrayList<Offset>(20) }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         subtlePoints.clear()
         brightPoints.clear()
-        petPoints.clear()
 
         val dotDiameter = 2.4.dp.toPx()
         val cutoutPx = cutoutExclusionWidthDp.dp.toPx()
@@ -293,46 +283,6 @@ fun BatchedPixelMatrixCanvas(
             }
         }
 
-        if (petStyle != NotchPetStyle.NONE && petAlpha > 0.01f) {
-            val isJumping = !reducedMotion && (System.currentTimeMillis() - petJumpTick) < 420L
-            val jumpOffset = if (isJumping) -2.8.dp.toPx() else 0f
-            val walkHop = if (reducedMotion || isPetSleeping) 0f else {
-                // Soft step-hop that settles at the edges when turning around.
-                val speedEnvelope = sin(patrolProgress * PI.toFloat()).coerceIn(0f, 1f)
-                -abs(sin(patrolProgress * PI.toFloat() * 7f)) * 1.4.dp.toPx() * speedEnvelope
-            }
-            val bobY = if (reducedMotion) 0f else {
-                sin(wavePhase * (if (isPetSleeping) 0.5f else 1.2f)) * 0.85.dp.toPx() + walkHop + jumpOffset
-            }
-            val pStep = 2.0.dp.toPx()
-            val spriteWidth = 4f * pStep
-            val safeMarginX = 12.dp.toPx()
-            val (minX, maxX) = if (cutoutPx > 0f) {
-                // Keep Notch Pet strictly in the safe right wing outside the camera lens
-                val wingStart = (cutoutRight + 4.dp.toPx()).coerceAtMost(size.width - spriteWidth - 4.dp.toPx())
-                val wingEnd = (size.width - safeMarginX - spriteWidth).coerceAtLeast(wingStart)
-                wingStart to wingEnd
-            } else {
-                val m = safeMarginX.coerceAtMost(((size.width - spriteWidth) * 0.5f).coerceAtLeast(0f))
-                m to (size.width - safeMarginX - spriteWidth).coerceAtLeast(m)
-            }
-            val baseX = minX + (maxX - minX) * patrolProgress
-            val baseY = size.height * 0.56f + bobY
-            val sprite = when (petStyle) {
-                NotchPetStyle.CYBER_CAT -> CatSprite
-                NotchPetStyle.GHOST -> GhostSprite
-                NotchPetStyle.ORB -> OrbSprite
-                NotchPetStyle.NONE -> emptyList()
-            }
-            for ((dx, dy) in sprite) {
-                petPoints.add(Offset(baseX + dx * pStep, baseY + dy * pStep))
-            }
-            if (isPetWearingHeadphones && petStyle != NotchPetStyle.ORB) {
-                petPoints.add(Offset(baseX - pStep, baseY - pStep))
-                petPoints.add(Offset(baseX + 4 * pStep, baseY - pStep))
-            }
-        }
-
         val pulseFactor = if (isRinging && !reducedMotion) (0.55f + 0.45f * sin(wavePhase * 2.2f)) else 1f
         if (subtlePoints.isNotEmpty()) {
             drawPoints(
@@ -352,14 +302,65 @@ fun BatchedPixelMatrixCanvas(
                 cap = StrokeCap.Round
             )
         }
-        if (petPoints.isNotEmpty()) {
-            drawPoints(
-                points = petPoints,
-                pointMode = PointMode.Points,
-                color = accentColor.copy(alpha = 0.90f * petAlpha),
-                strokeWidth = dotDiameter * 1.14f,
-                cap = StrokeCap.Round
-            )
+
+        if (petStyle != NotchPetStyle.NONE && petAlpha > 0.01f) {
+            if (shouldAnimatePet && abs(patrolProgress - patrolTracker[0]) > 0.0005f) {
+                patrolTracker[1] = if (patrolProgress >= patrolTracker[0]) 1f else 0f
+                patrolTracker[0] = patrolProgress
+            }
+            val facingRightNow = if (isPetSleeping) true else (patrolTracker[1] > 0.5f)
+            val isJumping = !reducedMotion && (System.currentTimeMillis() - petJumpTick) < 420L
+            val jumpOffset = if (isJumping) -2.4.dp.toPx() else 0f
+            val gridW = PixelPetSprites.gridWidth(petStyle)
+            val gridH = PixelPetSprites.gridHeight(petStyle)
+            val maxPetHeightPx = (size.height - 6.dp.toPx()).coerceAtLeast(16.dp.toPx())
+            val availableWingW = if (cutoutPx > 0f) {
+                (size.width - cutoutRight - 10.dp.toPx()).coerceAtLeast(18.dp.toPx())
+            } else {
+                (size.width - 20.dp.toPx()).coerceAtLeast(24.dp.toPx())
+            }
+            val pixelSizeByH = maxPetHeightPx / gridH.coerceAtLeast(1)
+            val pixelSizeByW = availableWingW / gridW.coerceAtLeast(1)
+            val pixelSizePx = minOf(pixelSizeByH, pixelSizeByW, 2.2.dp.toPx()).coerceAtLeast(1.1.dp.toPx())
+            val spriteW = gridW * pixelSizePx
+            val spriteH = gridH * pixelSizePx
+
+            val safeMarginX = 8.dp.toPx()
+            val (minX, maxX) = if (cutoutPx > 0f) {
+                // Keep Notch Pet strictly in the safe right wing outside the physical camera lens
+                val wingStart = (cutoutRight + 3.dp.toPx()).coerceAtMost((size.width - spriteW - 4.dp.toPx()).coerceAtLeast(0f))
+                val wingEnd = (size.width - safeMarginX - spriteW).coerceAtLeast(wingStart)
+                wingStart to wingEnd
+            } else {
+                val m = safeMarginX.coerceAtMost(((size.width - spriteW) * 0.5f).coerceAtLeast(0f))
+                m to (size.width - safeMarginX - spriteW).coerceAtLeast(m)
+            }
+            val floatBob = if (reducedMotion) 0f else {
+                when (petStyle) {
+                    NotchPetStyle.GHOST -> sin(wavePhase * 1.15f) * 1.4.dp.toPx()
+                    NotchPetStyle.CYBER_CAT -> if (isPetSleeping) 0f else sin(wavePhase * 2.0f) * 0.45.dp.toPx()
+                    NotchPetStyle.ORB -> sin(wavePhase * 1.4f) * 1.1.dp.toPx()
+                    NotchPetStyle.NONE -> 0f
+                }
+            }
+            val baseX = minX + (maxX - minX) * patrolProgress
+            val baseY = ((size.height - spriteH) * 0.5f + floatBob + jumpOffset)
+                .coerceIn(1.dp.toPx(), (size.height - spriteH - 1.dp.toPx()).coerceAtLeast(1.dp.toPx()))
+
+            with(PixelPetSprites) {
+                drawPetSprite(
+                    petStyle = petStyle,
+                    topLeftPx = Offset(baseX, baseY),
+                    pixelSizePx = pixelSizePx,
+                    frameIndex = if (reducedMotion) 0 else petFrameTick,
+                    facingRight = facingRightNow,
+                    isSleeping = isPetSleeping,
+                    isJumping = isJumping,
+                    wearingHeadphones = isPetWearingHeadphones,
+                    accentColor = accentColor,
+                    alpha = petAlpha
+                )
+            }
         }
     }
 }
@@ -424,7 +425,8 @@ fun PixelEqualizerBars(
 @Composable
 fun FlipClockGlanceChip(
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     var timeLabel by remember { mutableStateOf(formatClockNow()) }
     var speedKbps by remember { mutableIntStateOf(0) }
@@ -444,28 +446,30 @@ fun FlipClockGlanceChip(
 
     Row(
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (compact) Modifier else Modifier.fillMaxWidth())
             .clip(RoundedCornerShape(12.dp))
             .background(CharcoalInset)
             .border(1.dp, CharcoalBorder, RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 6.dp)
             .testTag("flip_clock_glance_chip"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = if (compact) Arrangement.spacedBy(6.dp) else Arrangement.SpaceBetween
     ) {
         Text(
             text = timeLabel,
             color = CrystalWhite,
-            fontSize = 13.sp,
+            fontSize = if (compact) 11.sp else 13.sp,
             fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
         )
         Text(
             text = if (speedKbps > 0) "$speedKbps KB/s" else "LIVE",
             color = accentColor,
-            fontSize = 11.sp,
+            fontSize = if (compact) 10.sp else 11.sp,
             fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }

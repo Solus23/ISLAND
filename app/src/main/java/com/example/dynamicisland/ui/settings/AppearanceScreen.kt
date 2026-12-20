@@ -742,6 +742,13 @@ fun AppearanceScreen(
                         )
                     }
                 }
+                if (prefs.notchPetStyle != NotchPetStyle.NONE) {
+                    com.example.dynamicisland.ui.island.PixelPetShowcasePreview(
+                        petStyle = prefs.notchPetStyle,
+                        accentColor = com.example.ui.theme.ElectricCyan,
+                        reducedMotion = prefs.reducedMotion
+                    )
+                }
 
                 ToggleSettingRow(
                     title = stringResource(R.string.pixel_matrix_label),
