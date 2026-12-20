@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.dynamicisland.domain.model.AccentPreset
 import com.example.dynamicisland.domain.model.AnimationFxMode
+import com.example.dynamicisland.domain.model.AppFontPack
 import com.example.dynamicisland.domain.model.AppThemeMode
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.CutoutProtectionMode
@@ -170,6 +171,22 @@ class DataStorePreferencesRepository(
         val SPATIAL_AUDIO_ENABLED = booleanPreferencesKey("spatial_audio_enabled")
         val SPATIAL_AUDIO_VOLUME = floatPreferencesKey("spatial_audio_volume")
         val AI_MEMORY_ENABLED = booleanPreferencesKey("ai_memory_enabled")
+        val PROGRESSIVE_TYPO_ENABLED = booleanPreferencesKey("progressive_typography_enabled")
+        val PROGRESSIVE_TYPO_SPEED = floatPreferencesKey("progressive_typography_speed")
+        val PROGRESSIVE_TYPO_DURATION_MS = intPreferencesKey("progressive_typography_duration_ms")
+        val PROGRESSIVE_TYPO_REVEAL_DELAY = floatPreferencesKey("progressive_typography_reveal_delay")
+        val TEXT_REFLOW_ENABLED = booleanPreferencesKey("text_reflow_enabled")
+        val TEXT_REFLOW_SPEED = floatPreferencesKey("text_reflow_speed")
+        val TEXT_REFLOW_DURATION_MS = intPreferencesKey("text_reflow_duration_ms")
+        val FINGER_TRACKING_ENABLED = booleanPreferencesKey("finger_tracking_expansion_enabled")
+        val FINGER_TRACKING_SENSITIVITY = floatPreferencesKey("finger_tracking_sensitivity")
+        val FINGER_TRACKING_SNAP_POINT = floatPreferencesKey("finger_tracking_snap_point")
+        val FINGER_TRACKING_SNAP_SPEED = floatPreferencesKey("finger_tracking_snap_speed")
+        val SINGLE_SURFACE_ENABLED = booleanPreferencesKey("single_surface_rendering_enabled")
+        val SINGLE_SURFACE_DURATION_MS = intPreferencesKey("single_surface_duration_ms")
+        val SINGLE_SURFACE_SPEED = floatPreferencesKey("single_surface_speed")
+        val APP_FONT_PACK = stringPreferencesKey("app_font_pack")
+        val PILL_FONT_PACK = stringPreferencesKey("pill_font_pack")
     }
 
     override val preferences: Flow<IslandPreferences> = context.islandDataStore.data.map(::mapPreferences)
@@ -310,6 +327,22 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.SPATIAL_AUDIO_ENABLED] = updated.spatialAudioEnabled
             mutablePrefs[Keys.SPATIAL_AUDIO_VOLUME] = updated.spatialAudioVolume.coerceIn(0f, 1f)
             mutablePrefs[Keys.AI_MEMORY_ENABLED] = updated.aiMemoryEnabled
+            mutablePrefs[Keys.PROGRESSIVE_TYPO_ENABLED] = updated.progressiveTypographyEnabled
+            mutablePrefs[Keys.PROGRESSIVE_TYPO_SPEED] = updated.progressiveTypographySpeed.coerceIn(0.5f, 2.0f)
+            mutablePrefs[Keys.PROGRESSIVE_TYPO_DURATION_MS] = updated.progressiveTypographyDurationMs.coerceIn(100, 600)
+            mutablePrefs[Keys.PROGRESSIVE_TYPO_REVEAL_DELAY] = updated.progressiveTypographyRevealDelay.coerceIn(0.0f, 0.45f)
+            mutablePrefs[Keys.TEXT_REFLOW_ENABLED] = updated.textReflowEnabled
+            mutablePrefs[Keys.TEXT_REFLOW_SPEED] = updated.textReflowSpeed.coerceIn(0.5f, 2.0f)
+            mutablePrefs[Keys.TEXT_REFLOW_DURATION_MS] = updated.textReflowDurationMs.coerceIn(100, 600)
+            mutablePrefs[Keys.FINGER_TRACKING_ENABLED] = updated.fingerTrackingExpansionEnabled
+            mutablePrefs[Keys.FINGER_TRACKING_SENSITIVITY] = updated.fingerTrackingSensitivity.coerceIn(0.5f, 2.0f)
+            mutablePrefs[Keys.FINGER_TRACKING_SNAP_POINT] = updated.fingerTrackingSnapPoint.coerceIn(0.2f, 0.8f)
+            mutablePrefs[Keys.FINGER_TRACKING_SNAP_SPEED] = updated.fingerTrackingSnapSpeed.coerceIn(0.5f, 2.0f)
+            mutablePrefs[Keys.SINGLE_SURFACE_ENABLED] = updated.singleSurfaceRenderingEnabled
+            mutablePrefs[Keys.SINGLE_SURFACE_DURATION_MS] = updated.singleSurfaceDurationMs.coerceIn(100, 600)
+            mutablePrefs[Keys.SINGLE_SURFACE_SPEED] = updated.singleSurfaceSpeed.coerceIn(0.5f, 2.0f)
+            mutablePrefs[Keys.APP_FONT_PACK] = updated.appFontPack.name
+            mutablePrefs[Keys.PILL_FONT_PACK] = updated.pillFontPack.name
         }
     }
 
@@ -455,7 +488,25 @@ class DataStorePreferencesRepository(
             } ?: PerformanceMode.BALANCED,
             spatialAudioEnabled = prefs[Keys.SPATIAL_AUDIO_ENABLED] ?: false,
             spatialAudioVolume = (prefs[Keys.SPATIAL_AUDIO_VOLUME] ?: 0.6f).coerceIn(0f, 1f),
-            aiMemoryEnabled = prefs[Keys.AI_MEMORY_ENABLED] ?: true
+            aiMemoryEnabled = prefs[Keys.AI_MEMORY_ENABLED] ?: true,
+            progressiveTypographyEnabled = prefs[Keys.PROGRESSIVE_TYPO_ENABLED] ?: true,
+            progressiveTypographySpeed = (prefs[Keys.PROGRESSIVE_TYPO_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            progressiveTypographyDurationMs = (prefs[Keys.PROGRESSIVE_TYPO_DURATION_MS] ?: 260).coerceIn(100, 600),
+            progressiveTypographyRevealDelay = (prefs[Keys.PROGRESSIVE_TYPO_REVEAL_DELAY] ?: 0.14f).coerceIn(0.0f, 0.45f),
+            textReflowEnabled = prefs[Keys.TEXT_REFLOW_ENABLED] ?: true,
+            textReflowSpeed = (prefs[Keys.TEXT_REFLOW_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            textReflowDurationMs = (prefs[Keys.TEXT_REFLOW_DURATION_MS] ?: 280).coerceIn(100, 600),
+            fingerTrackingExpansionEnabled = prefs[Keys.FINGER_TRACKING_ENABLED] ?: true,
+            fingerTrackingSensitivity = (prefs[Keys.FINGER_TRACKING_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            fingerTrackingSnapPoint = (prefs[Keys.FINGER_TRACKING_SNAP_POINT] ?: 0.42f).coerceIn(0.2f, 0.8f),
+            fingerTrackingSnapSpeed = (prefs[Keys.FINGER_TRACKING_SNAP_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            singleSurfaceRenderingEnabled = prefs[Keys.SINGLE_SURFACE_ENABLED] ?: true,
+            singleSurfaceDurationMs = (prefs[Keys.SINGLE_SURFACE_DURATION_MS] ?: 260).coerceIn(100, 600),
+            singleSurfaceSpeed = (prefs[Keys.SINGLE_SURFACE_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            appFontPack = prefs[Keys.APP_FONT_PACK]?.let { runCatching { AppFontPack.valueOf(it) }.getOrNull() }
+                ?: AppFontPack.FREDOKA_CARTOON,
+            pillFontPack = prefs[Keys.PILL_FONT_PACK]?.let { runCatching { AppFontPack.valueOf(it) }.getOrNull() }
+                ?: AppFontPack.RIGHTEOUS_POP
         )
     }
 

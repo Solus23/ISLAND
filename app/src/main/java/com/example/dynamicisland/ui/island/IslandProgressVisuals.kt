@@ -990,7 +990,7 @@ fun CompactWingProgressRail(
         val horizPad = (h * 0.56f).coerceIn(18.dp.toPx(), 26.dp.toPx())
         val usableLeft = horizPad
         val usableRight = (w - horizPad).coerceAtLeast(usableLeft)
-        val cutoutPx = if (cutoutExclusionWidthDp > 0f) (cutoutExclusionWidthDp + 6f).dp.toPx() else 0f
+        val cutoutPx = 0f
         val cx = w / 2f
         val animated = smoothProgress.value.coerceIn(0f, 1f)
 

@@ -90,6 +90,7 @@ class IslandOverlayHost(
     private var stateObserverJob: Job? = null
     private var collapseShrinkJob: Job? = null
     private var expandCommitJob: Job? = null
+    private var pendingExpandLayoutListener: android.view.View.OnLayoutChangeListener? = null
     private var lastWasWide: Boolean = false
     private var lastParamsKey: WindowParamsKey? = null
 
@@ -298,7 +299,11 @@ class IslandOverlayHost(
                     Modifier
                 }
 
-                DynamicIslandTheme {
+                DynamicIslandTheme(
+                    darkTheme = true,
+                    appFontPack = currentPrefs.appFontPack,
+                    pillFontPack = currentPrefs.pillFontPack
+                ) {
                     if (!suppressCompletely) {
                         Box(
                             modifier = rootModifier,
@@ -324,6 +329,18 @@ class IslandOverlayHost(
                                     }
                                     if (container.activityManager.uiState.value.primaryActivity != null) {
                                         container.activityManager.toggleExpanded(currentPrefs.expandedAutoCollapseSec)
+                                    }
+                                },
+                                onDragExpansionCommit = { expand ->
+                                    if (expand) {
+                                        if (container.activityManager.uiState.value.primaryActivity == null) {
+                                            container.resyncLiveActivities()
+                                        }
+                                        if (container.activityManager.uiState.value.primaryActivity != null) {
+                                            container.activityManager.expand(currentPrefs.expandedAutoCollapseSec)
+                                        }
+                                    } else {
+                                        container.activityManager.collapse()
                                     }
                                 },
                                 onToggleIdleHub = { open ->
@@ -420,6 +437,7 @@ class IslandOverlayHost(
         collapseShrinkJob = null
         expandCommitJob?.cancel()
         expandCommitJob = null
+        clearPendingExpandLayoutListener()
         lastWasWide = false
         isWindowWideFlow.value = false
         isVisualExpandAllowedFlow.value = false
@@ -587,9 +605,8 @@ class IslandOverlayHost(
         if (wantWide) {
             collapseShrinkJob?.cancel()
             collapseShrinkJob = null
-            val alreadyWide = lastWasWide
+            val alreadyWide = lastWasWide && isWindowWideFlow.value
             lastWasWide = true
-            isWindowWideFlow.value = true
             updateWindowLayoutParams(
                 prefs = prefs,
                 targetWidthPx = WindowManager.LayoutParams.MATCH_PARENT,
@@ -599,34 +616,70 @@ class IslandOverlayHost(
                 isTouchPassthrough = isTouchPassthrough
             )
             if (alreadyWide) {
+                isWindowWideFlow.value = true
                 isVisualExpandAllowedFlow.value = true
             } else {
-                // Commit the full-width, fixed-height window first so Frame 0 of expand never clips or teleports.
+                // Commit MATCH_PARENT at WindowManager FIRST while keeping Compose centered at its compact size.
+                // Only switch Compose to fillMaxWidth + expand once the View's actual layout width matches the screen,
+                // preventing the 1-frame right-to-left snap during tap-to-expand.
                 expandCommitJob?.cancel()
+                clearPendingExpandLayoutListener()
                 val view = overlayView
+                val targetScreenW = screenWidthPxFlow.value
                 if (view != null && view.isAttachedToWindow) {
-                    var committed = false
-                    view.postOnAnimation {
-                        if (!committed && lastWasWide) {
-                            committed = true
-                            isVisualExpandAllowedFlow.value = true
+                    if (view.width >= targetScreenW - 4) {
+                        isWindowWideFlow.value = true
+                        isVisualExpandAllowedFlow.value = true
+                    } else {
+                        var committed = false
+                        val commitNow = {
+                            if (!committed && lastWasWide) {
+                                committed = true
+                                clearPendingExpandLayoutListener()
+                                isWindowWideFlow.value = true
+                                isVisualExpandAllowedFlow.value = true
+                            }
                         }
-                    }
-                    expandCommitJob = scope.launch {
-                        delay(32L)
-                        if (!committed && lastWasWide) {
-                            committed = true
-                            isVisualExpandAllowedFlow.value = true
+                        val listener = object : android.view.View.OnLayoutChangeListener {
+                            override fun onLayoutChange(
+                                v: android.view.View?,
+                                left: Int,
+                                top: Int,
+                                right: Int,
+                                bottom: Int,
+                                oldLeft: Int,
+                                oldTop: Int,
+                                oldRight: Int,
+                                oldBottom: Int
+                            ) {
+                                val newW = right - left
+                                if (newW >= targetScreenW - 4) {
+                                    commitNow()
+                                }
+                            }
+                        }
+                        pendingExpandLayoutListener = listener
+                        view.addOnLayoutChangeListener(listener)
+                        view.postOnAnimation {
+                            if (view.width >= targetScreenW - 4) {
+                                commitNow()
+                            }
+                        }
+                        expandCommitJob = scope.launch {
+                            delay(48L)
+                            commitNow()
                         }
                     }
                 } else {
+                    isWindowWideFlow.value = true
                     isVisualExpandAllowedFlow.value = true
                 }
             }
         } else if (lastWasWide && !isTouchPassthrough) {
             expandCommitJob?.cancel()
             expandCommitJob = null
-            // Trigger visual collapse immediately inside the steady wide window, then shrink after settle callback.
+            clearPendingExpandLayoutListener()
+            // Collapse visually inside the steady MATCH_PARENT window first, then shrink only after settle callback.
             isVisualExpandAllowedFlow.value = false
             updateWindowLayoutParams(
                 prefs = prefs,
@@ -637,12 +690,19 @@ class IslandOverlayHost(
                 isTouchPassthrough = false
             )
             collapseShrinkJob?.cancel()
-            val safetyDelayMs = if (prefs.reducedMotion) {
-                260L
+            val animBaseMs = if (prefs.singleSurfaceRenderingEnabled) {
+                prefs.singleSurfaceDurationMs.toFloat()
             } else {
-                ((AnimationEngine.MAIN_EXPAND_MS + 480f) / prefs.animationSpeed.coerceIn(0.6f, 1.8f))
+                AnimationEngine.MAIN_EXPAND_MS.toFloat()
+            }
+            val effectiveSpeed = (if (prefs.singleSurfaceRenderingEnabled) prefs.singleSurfaceSpeed else 1f) *
+                prefs.animationSpeed.coerceIn(0.6f, 1.8f)
+            val safetyDelayMs = if (prefs.reducedMotion) {
+                320L
+            } else {
+                ((animBaseMs + 520f) / effectiveSpeed.coerceAtLeast(0.4f))
                     .toLong()
-                    .coerceAtLeast(520L)
+                    .coerceAtLeast(620L)
             }
             collapseShrinkJob = scope.launch {
                 delay(safetyDelayMs)
@@ -651,6 +711,7 @@ class IslandOverlayHost(
         } else {
             expandCommitJob?.cancel()
             expandCommitJob = null
+            clearPendingExpandLayoutListener()
             collapseShrinkJob?.cancel()
             collapseShrinkJob = null
             lastWasWide = false
@@ -665,6 +726,12 @@ class IslandOverlayHost(
                 isTouchPassthrough = isTouchPassthrough
             )
         }
+    }
+
+    private fun clearPendingExpandLayoutListener() {
+        val listener = pendingExpandLayoutListener ?: return
+        pendingExpandLayoutListener = null
+        overlayView?.removeOnLayoutChangeListener(listener)
     }
 
     private fun shrinkWindowToCompactIfIdle() {
@@ -698,24 +765,16 @@ class IslandOverlayHost(
         if (!hasSidePill) return WindowManager.LayoutParams.WRAP_CONTENT
         val density = serviceContext.resources.displayMetrics.density
         val bubbleCount = if (prefs.enableSplitBubble && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill) 2 else 1
-        val cutoutExtraDp = OverlayBoundsManager.computeCutoutNoGoWidthDp(
-            prefs = prefs,
-            detectedCalibration = container.cutoutCalibration.value,
-            isLandscape = isLandscapeFlow.value
-        )
         // Match DynamicIslandView's sleek hard compact cap so transparent regions stay touch-through.
-        val actualCompactDp = if (cutoutExtraDp > 0f) {
-            (cutoutExtraDp + 110f).coerceIn(148f, 196f) + 12f
-        } else {
-            (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f) + 12f
-        }
-        val bubbleAllowanceDp = 50f * bubbleCount
+        val actualCompactDp = (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f) + 12f
+        val bubbleAllowanceDp = 52f * bubbleCount
         val sideAllowance = if (prefs.pillAlignment == PillAlignment.CENTER) {
-            bubbleAllowanceDp * 1.45f
+            // Symmetric extra width on both sides keeps the centered main pill pinned at dead-center screen.
+            bubbleAllowanceDp * 2f + 16f
         } else {
-            bubbleAllowanceDp + 6f
+            bubbleAllowanceDp + 10f
         }
-        val neededPx = ((actualCompactDp + sideAllowance) * density).toInt()
+        val neededPx = kotlin.math.round((actualCompactDp + sideAllowance) * density).toInt()
         return neededPx.coerceAtMost(screenWidthPxFlow.value)
     }
 
@@ -798,7 +857,7 @@ class IslandOverlayHost(
         val newGravity = computeGravity(prefs)
         val newFlags = computeFlags(isReplyFocused, isTouchPassthrough)
         val newX = computeWindowX(prefs, isWideWindow, density)
-        val newY = (prefs.topMarginDp * density).toInt()
+        val newY = kotlin.math.round(prefs.topMarginDp * density).toInt()
         val newSoftInput = if (isReplyFocused) {
             WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
         } else {

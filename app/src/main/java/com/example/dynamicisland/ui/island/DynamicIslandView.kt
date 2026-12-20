@@ -19,12 +19,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,10 +69,15 @@ import com.example.dynamicisland.domain.model.TapAction
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.GestureReleaseAction
 import com.example.dynamicisland.engine.LiquidGlassEngine
+import com.example.dynamicisland.engine.TransitionMath
 import com.example.dynamicisland.ui.glass.AdaptiveIslandShape
 import com.example.dynamicisland.ui.glass.CameraCollarToPillShape
 import com.example.dynamicisland.ui.glass.DarkGlassSurface
 import com.example.dynamicisland.ui.glass.StackedGlassPeek
+import com.example.ui.theme.AmoledBlack
+import com.example.ui.theme.CharcoalBorder
+import com.example.ui.theme.CharcoalPanel
+import com.example.ui.theme.LocalPillFontPack
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -92,7 +104,9 @@ fun DynamicIslandView(
     fillParentWidth: Boolean = true,
     onCollapseSettled: () -> Unit = {},
     studioActiveQueue: List<com.example.dynamicisland.studio.QueuedAnimationPlayback> = emptyList(),
-    cutoutCalibration: com.example.dynamicisland.utils.CutoutCalibration? = null
+    cutoutCalibration: com.example.dynamicisland.utils.CutoutCalibration? = null,
+    onDragExpansionCommit: ((Boolean) -> Unit)? = null,
+    expansionProgressOverride: Float? = null
 ) {
     if (uiState.displayState == IslandDisplayState.HIDDEN && !uiState.isDragTargetActive) return
 
@@ -196,6 +210,33 @@ fun DynamicIslandView(
     val latestOnAutoCollapseInteraction by rememberUpdatedState(onAutoCollapseInteraction)
     val latestOnCollapseSettled by rememberUpdatedState(onCollapseSettled)
     val latestIdleHubOpen by rememberUpdatedState(idleHubOpen)
+    val latestOnDragExpansionCommit by rememberUpdatedState(onDragExpansionCommit)
+    val coroutineScope = rememberCoroutineScope()
+    val transitionConfig = remember(prefs) { PillTransitionConfig.fromPreferences(prefs) }
+    val expansionAnim = remember { Animatable(if (isExpanded) 1f else 0f) }
+    var isDraggingExpansion by remember { mutableStateOf(false) }
+    var dragStartProgress by remember { mutableFloatStateOf(0f) }
+    var dragLockedVertical by remember { mutableStateOf<Boolean?>(null) }
+
+    // Synchronize the single source-of-truth expansion scalar whenever target state changes (interruption-safe).
+    LaunchedEffect(isExpanded, isDraggingExpansion, expansionProgressOverride, prefs.singleSurfaceDurationMs, prefs.singleSurfaceSpeed, prefs.reducedMotion) {
+        if (expansionProgressOverride != null || isDraggingExpansion) return@LaunchedEffect
+        val target = if (isExpanded) 1f else 0f
+        if (abs(expansionAnim.value - target) < 0.001f) return@LaunchedEffect
+        val duration = TransitionMath.effectiveDurationMs(
+            baseDurationMs = prefs.singleSurfaceDurationMs,
+            speedMultiplier = prefs.singleSurfaceSpeed * prefs.animationSpeed.coerceIn(0.6f, 1.8f),
+            reducedMotion = prefs.reducedMotion
+        )
+        expansionAnim.animateTo(
+            targetValue = target,
+            animationSpec = tween(
+                durationMillis = duration,
+                easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+            )
+        )
+    }
+    val currentExpansionProgress = (expansionProgressOverride ?: expansionAnim.value).coerceIn(0f, 1f)
 
     // Discrete one-shot impulse animatables (never run continuously when idle).
     val notificationStretchX = remember { Animatable(1f) }
@@ -373,17 +414,30 @@ fun DynamicIslandView(
     val anchorCompactWidthPx = if (stableCompactWidthPx > 0) stableCompactWidthPx else fallbackCompactWidthPx
 
     var wasPreviouslyExpanded by remember { mutableStateOf(false) }
+    val isSingleSurfaceSettling = prefs.singleSurfaceRenderingEnabled && (
+        expansionAnim.isRunning || isDraggingExpansion || currentExpansionProgress > 0.005f
+    )
     LaunchedEffect(
+        prefs.singleSurfaceRenderingEnabled,
+        isSingleSurfaceSettling,
         modeTransition.isRunning,
         modeTransition.currentState.first,
         modeTransition.targetState.first,
-        rawExpanded
+        rawExpanded,
+        isExpanded
     ) {
-        if (modeTransition.targetState.first || rawExpanded) {
+        if (modeTransition.targetState.first || rawExpanded || isExpanded) {
             wasPreviouslyExpanded = true
-        } else if (wasPreviouslyExpanded && !modeTransition.isRunning && !modeTransition.currentState.first) {
-            wasPreviouslyExpanded = false
-            latestOnCollapseSettled()
+        } else if (wasPreviouslyExpanded) {
+            val settled = if (prefs.singleSurfaceRenderingEnabled) {
+                !isSingleSurfaceSettling && !expansionAnim.isRunning && expansionAnim.value <= 0.005f
+            } else {
+                !modeTransition.isRunning && !modeTransition.currentState.first
+            }
+            if (settled) {
+                wasPreviouslyExpanded = false
+                latestOnCollapseSettled()
+            }
         }
     }
 
@@ -398,15 +452,8 @@ fun DynamicIslandView(
         Modifier.wrapContentWidth(align = horizontalAlign)
     }
 
-    val cutoutNoGoWidthDp = if (prefs.pillAlignment == PillAlignment.CENTER) {
-        com.example.dynamicisland.utils.OverlayBoundsManager.computeCutoutNoGoWidthDp(
-            prefs = prefs,
-            detectedCalibration = cutoutCalibration,
-            isLandscape = false
-        )
-    } else {
-        0f
-    }
+    // Camera cutout safe zone removed per user request — full pill width available.
+    val cutoutNoGoWidthDp = 0f
 
     BoxWithConstraints(
         modifier = modifier.then(containerWidthModifier),
@@ -418,50 +465,72 @@ fun DynamicIslandView(
         val widthFraction = (prefs.expandedWidthPercent.coerceIn(70f, 98f) / 100f)
         val expandedWidth = (effectiveMaxWidth * widthFraction).coerceIn(minExpandedWidth, maxExpandedWidth)
 
-        // Keep compact pill sleek and compact — never stretch across the screen like a banner!
-        val hardCompactCapDp = if (cutoutNoGoWidthDp > 0f) {
-            (cutoutNoGoWidthDp + 110f).coerceIn(148f, 196f)
-        } else {
-            (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f)
-        }
+        // Sleek compact pill cap (no cutout safe zone blocking the middle)
+        val hardCompactCapDp = (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f)
         val maxCompactWidth = hardCompactCapDp.dp.coerceAtMost((effectiveMaxWidth - 36.dp).coerceAtLeast(120.dp))
-        val minCompactWidth = if (cutoutNoGoWidthDp > 0f) {
-            maxOf(prefs.compactWidthDp.coerceIn(104f, 180f), cutoutNoGoWidthDp + 52f).dp.coerceAtMost(maxCompactWidth)
-        } else {
-            prefs.compactWidthDp.coerceIn(104f, 176f).dp.coerceAtMost(maxCompactWidth)
-        }
+        val minCompactWidth = prefs.compactWidthDp.coerceIn(104f, 176f).dp.coerceAtMost(maxCompactWidth)
         val maxCompactWidthPx = with(density) { maxCompactWidth.roundToPx() }
         val minCompactWidthPx = with(density) { minCompactWidth.roundToPx() }
+        val latestRawExpanded by rememberUpdatedState(rawExpanded)
+        val latestSingleSurfaceActive by rememberUpdatedState(isSingleSurfaceSettling)
         val latestMaxCompactPx by rememberUpdatedState(maxCompactWidthPx)
         val latestTransitionRunning by rememberUpdatedState(modeTransition.isRunning)
         val latestTransitionWasExpanded by rememberUpdatedState(modeTransition.currentState.first)
+        val fingerDragRangePx = with(density) { 156.dp.toPx() }
+        val fingerVelocityThresholdPx = with(density) { 260.dp.toPx() }
 
         val safeAnchorCompactWidthPx = anchorCompactWidthPx.coerceIn(minCompactWidthPx, maxCompactWidthPx.coerceAtLeast(minCompactWidthPx))
+        val compactAnchorDp = with(density) { safeAnchorCompactWidthPx.toDp() }.coerceIn(minCompactWidth, maxCompactWidth)
+        val singleSurfaceMetrics = TransitionMath.computeSingleSurfaceMetrics(
+            progress = currentExpansionProgress,
+            compactWidthDp = compactAnchorDp.value,
+            compactHeightDp = prefs.compactHeightDp.coerceAtLeast(32f),
+            compactCornerRadiusDp = (prefs.compactHeightDp / 2f).coerceIn(14f, 28f),
+            expandedWidthDp = expandedWidth.value,
+            expandedHeightDp = FIXED_EXPANDED_HEIGHT_DP.value,
+            expandedCornerRadiusDp = expandedCornerDp.value,
+            compactElevationDp = 6f,
+            expandedElevationDp = 14f,
+            reducedMotion = prefs.reducedMotion
+        )
+        val useSingleSurface = prefs.singleSurfaceRenderingEnabled && (isExpanded || rawExpanded || currentExpansionProgress > 0.002f || isDraggingExpansion || expansionProgressOverride != null)
+        val activeShape = when {
+            useSingleSurface -> RoundedCornerShape(singleSurfaceMetrics.cornerRadiusDp.dp)
+            prefs.singleSurfaceRenderingEnabled -> RoundedCornerShape((prefs.compactHeightDp / 2f).coerceIn(14f, 28f).dp)
+            else -> shape
+        }
 
-        Column(
-            horizontalAlignment = columnHorizontalAlignment,
-            modifier = containerWidthModifier
-                .offset {
-                    IntOffset(
-                        x = smoothDragX.roundToInt(),
-                        y = expandedTopOffsetPx + smoothDragY.roundToInt()
-                    )
-                }
-                .graphicsLayer {
-                    transformOrigin = TransformOrigin(originX, 0f)
-                    scaleX = pressScale * notificationStretchX.value * chargingPulse.value
-                    scaleY = pressScale * chargingPulse.value
-                }
+        Box(
+            modifier = containerWidthModifier,
+            contentAlignment = boxHorizontalAlignment
         ) {
-            Box(
-                modifier = containerWidthModifier,
-                contentAlignment = boxHorizontalAlignment
+            // ── LAYER 1: MAIN PILL (isolated container — single dedicated expand/collapse animation) ──
+            Column(
+                horizontalAlignment = columnHorizontalAlignment,
+                modifier = containerWidthModifier
+                    .offset {
+                        IntOffset(
+                            x = smoothDragX.roundToInt(),
+                            y = expandedTopOffsetPx + smoothDragY.roundToInt()
+                        )
+                    }
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(originX, 0f)
+                        scaleX = pressScale * notificationStretchX.value * chargingPulse.value
+                        scaleY = pressScale * chargingPulse.value
+                    }
             ) {
+                Box(
+                    modifier = containerWidthModifier,
+                    contentAlignment = boxHorizontalAlignment
+                ) {
                 Box(
                     modifier = Modifier
                         .onSizeChanged { size ->
-                            // Critical: never overwrite compact anchor width with the expanded card width mid-collapse
+                            // Critical: never overwrite compact anchor width while expanding, collapsing, or dragging
                             if (!latestIsExpanded &&
+                                !latestRawExpanded &&
+                                !latestSingleSurfaceActive &&
                                 !latestTransitionRunning &&
                                 !latestTransitionWasExpanded &&
                                 size.width > 0 &&
@@ -561,13 +630,15 @@ fun DynamicIslandView(
                                 }
                             )
                         }
-                        .pointerInput(swipeThresholdPx) {
+                        .pointerInput(swipeThresholdPx, fingerDragRangePx, prefs.fingerTrackingExpansionEnabled) {
                             val velocityTracker = VelocityTracker()
                             detectDragGestures(
                                 onDragStart = {
                                     velocityTracker.resetTracking()
                                     dragOffsetX = 0f
                                     dragOffsetY = 0f
+                                    dragLockedVertical = null
+                                    dragStartProgress = if (expansionProgressOverride != null) expansionProgressOverride else expansionAnim.value
                                 },
                                 onDragEnd = {
                                     val p = latestPrefs
@@ -578,6 +649,42 @@ fun DynamicIslandView(
                                         val dxDp = with(density) { dragOffsetX.toDp().value }
                                         val dyDp = with(density) { dragOffsetY.toDp().value }
                                         latestOnDragRepositionEnd(dxDp, dyDp)
+                                    } else if (isDraggingExpansion && activeNow && p.fingerTrackingExpansionEnabled) {
+                                        val releaseProgress = expansionAnim.value
+                                        val shouldExpand = TransitionMath.resolveSnapTarget(
+                                            progress = releaseProgress,
+                                            velocityYPxPerSec = velocity.y,
+                                            snapPoint = p.fingerTrackingSnapPoint,
+                                            velocityThresholdPxPerSec = fingerVelocityThresholdPx
+                                        )
+                                        isDraggingExpansion = false
+                                        val target = if (shouldExpand) 1f else 0f
+                                        val snapDuration = TransitionMath.effectiveDurationMs(
+                                            baseDurationMs = p.singleSurfaceDurationMs,
+                                            speedMultiplier = p.fingerTrackingSnapSpeed,
+                                            reducedMotion = p.reducedMotion
+                                        )
+                                        coroutineScope.launch {
+                                            expansionAnim.animateTo(
+                                                targetValue = target,
+                                                animationSpec = tween(
+                                                    durationMillis = snapDuration,
+                                                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                                )
+                                            )
+                                            if (!shouldExpand) {
+                                                latestOnCollapseSettled()
+                                            }
+                                        }
+                                        if (shouldExpand != expandedNow) {
+                                            performHaptic(HapticFeedbackType.TextHandleMove)
+                                            val commit = latestOnDragExpansionCommit
+                                            if (commit != null) {
+                                                commit(shouldExpand)
+                                            } else {
+                                                latestOnTapToggleExpand()
+                                            }
+                                        }
                                     } else if (activeNow) {
                                         when (
                                             AnimationEngine.resolveGestureRelease(
@@ -617,10 +724,20 @@ fun DynamicIslandView(
                                             GestureReleaseAction.NONE -> Unit
                                         }
                                     }
+                                    isDraggingExpansion = false
+                                    dragLockedVertical = null
                                     dragOffsetX = 0f
                                     dragOffsetY = 0f
                                 },
                                 onDragCancel = {
+                                    if (isDraggingExpansion) {
+                                        val revertTarget = if (latestIsExpanded) 1f else 0f
+                                        coroutineScope.launch {
+                                            expansionAnim.animateTo(revertTarget, tween(180))
+                                        }
+                                    }
+                                    isDraggingExpansion = false
+                                    dragLockedVertical = null
                                     dragOffsetX = 0f
                                     dragOffsetY = 0f
                                 },
@@ -631,15 +748,34 @@ fun DynamicIslandView(
                                     velocityTracker.addPosition(change.uptimeMillis, change.position)
                                     dragOffsetX += dragAmount.x
                                     dragOffsetY += dragAmount.y
+
+                                    // 341 — Finger-Tracking Expansion: lock axis smoothly to avoid conflicts with horizontal activity switching.
+                                    if (p.fingerTrackingExpansionEnabled && !p.dragRepositionEnabled && latestHasActive) {
+                                        if (dragLockedVertical == null && (abs(dragOffsetX) > 10f || abs(dragOffsetY) > 10f)) {
+                                            dragLockedVertical = TransitionMath.isVerticalExpansionGesture(dragOffsetX, dragOffsetY, touchSlopPx = 10f)
+                                        }
+                                        val allowTrack = dragLockedVertical == true &&
+                                            ((!latestIsExpanded && dragOffsetY > 0f) || (latestIsExpanded && dragOffsetY < 0f) || isDraggingExpansion)
+                                        if (allowTrack && expansionProgressOverride == null) {
+                                            isDraggingExpansion = true
+                                            val nextProgress = TransitionMath.computeDragProgress(
+                                                startProgress = dragStartProgress,
+                                                cumulativeDragYPx = dragOffsetY,
+                                                maxDragDistancePx = fingerDragRangePx,
+                                                sensitivity = p.fingerTrackingSensitivity
+                                            )
+                                            coroutineScope.launch { expansionAnim.snapTo(nextProgress) }
+                                        }
+                                    }
                                 }
                             )
                         }
                         .testTag("dynamic_island_surface")
                 ) {
                     DarkGlassSurface(
-                        shape = shape,
+                        shape = activeShape,
                         tokens = tokens,
-                        cornerRadiusForGlow = targetCornerDp,
+                        cornerRadiusForGlow = if (useSingleSurface) singleSurfaceMetrics.cornerRadiusDp.dp else targetCornerDp,
                         glowIntensity = prefs.glowIntensity,
                         showGlow = showGlow,
                         isDragHighlighted = isDragMode,
@@ -651,9 +787,175 @@ fun DynamicIslandView(
                         borderWidthPx = prefs.borderWidthPx,
                         customBorderColor = customBorderColor,
                         customBorderSecondaryColor = customBorderSecondary,
-                        borderGradientEnabled = prefs.borderGradientEnabled
+                        borderGradientEnabled = prefs.borderGradientEnabled,
+                        surfaceProgress = when {
+                            useSingleSurface -> singleSurfaceMetrics.borderBlendFraction
+                            prefs.singleSurfaceRenderingEnabled -> 0f
+                            else -> null
+                        },
+                        compactSurfaceColor = AmoledBlack,
+                        expandedSurfaceColor = if (tokens.isTrueAmoled) AmoledBlack else CharcoalPanel,
+                        compactBorderColor = CharcoalBorder,
+                        expandedBorderColor = tokens.borderColor,
+                        compactElevationDp = 6.dp,
+                        expandedElevationDp = 14.dp
                     ) {
+                        CompositionLocalProvider(
+                            LocalExpansionProgress provides currentExpansionProgress,
+                            LocalPillTransitionConfig provides transitionConfig,
+                            LocalPillFontPack provides prefs.pillFontPack
+                        ) {
                         Box {
+                            if (useSingleSurface) {
+                                // 352 — Single Surface Rendering: ONE continuous surface box interpolating width, height,
+                                // corner radius, background, border, shadow, and internal layers from expansionProgress.
+                                val renderedPrimary = primary ?: lastRenderedPrimary
+                                val showCompactLayer = singleSurfaceMetrics.compactLayerAlpha > 0.01f
+                                val showExpandedLayer = singleSurfaceMetrics.expandedLayerAlpha > 0.01f || isDragMode || idleHubOpen
+                                Box(
+                                    modifier = Modifier
+                                        .width(singleSurfaceMetrics.widthDp.dp)
+                                        .height(singleSurfaceMetrics.heightDp.dp),
+                                    contentAlignment = Alignment.TopCenter
+                                ) {
+                                    if (showExpandedLayer) {
+                                        Box(
+                                            modifier = Modifier
+                                                .requiredWidth(expandedWidth)
+                                                .requiredHeight(FIXED_EXPANDED_HEIGHT_DP)
+                                                .graphicsLayer {
+                                                    alpha = if (isDragMode || idleHubOpen) 1f else singleSurfaceMetrics.expandedLayerAlpha
+                                                }
+                                        ) {
+                                            when {
+                                                isDragMode -> DragDropTargetContent(
+                                                    isHovered = uiState.isDragHovered,
+                                                    tokens = tokens
+                                                )
+                                                idleHubOpen -> IdleQuickHubContent(
+                                                    prefs = prefs,
+                                                    tokens = tokens,
+                                                    onCopyResult = { ans -> callbacks.onCopyText("Calc", ans) },
+                                                    onOpenApp = {
+                                                        latestOnToggleIdleHub(false)
+                                                        onIdleTapOpenApp()
+                                                    },
+                                                    onClose = { latestOnToggleIdleHub(false) },
+                                                    onLaunchAi = {
+                                                        latestOnToggleIdleHub(false)
+                                                        callbacks.onAiLaunchVoice()
+                                                    }
+                                                )
+                                                renderedPrimary != null -> ExpandedIslandContent(
+                                                    primaryActivity = renderedPrimary,
+                                                    allActivities = uiState.activities.ifEmpty { listOf(renderedPrimary) },
+                                                    pinnedDrops = uiState.pinnedDrops,
+                                                    showContextMenu = uiState.showContextMenu,
+                                                    prefs = prefs,
+                                                    tokens = tokens,
+                                                    callbacks = callbacks,
+                                                    redactSensitiveContent = redactSensitiveContent,
+                                                    accessibilityActionsAvailable = accessibilityActionsAvailable,
+                                                    onSwitchDirection = { dir ->
+                                                        lastSwitchDirection = dir
+                                                        performHaptic()
+                                                    },
+                                                    pinnedActivityIds = uiState.pinnedActivityIds
+                                                )
+                                            }
+                                            if (canAutoCollapseNow && prefs.showAutoTimeoutBar && !isDragMode) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomCenter)
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 24.dp, vertical = 4.dp)
+                                                        .height(2.5.dp)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(tokens.accentColor.copy(alpha = 0.16f))
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(2.5.dp)
+                                                            .graphicsLayer {
+                                                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                                                scaleX = timeoutProgress.value.coerceIn(0f, 1f)
+                                                                alpha = if (uiState.autoCollapsePaused) 0.45f else 1f
+                                                            }
+                                                            .clip(RoundedCornerShape(50))
+                                                            .background(tokens.accentColor.copy(alpha = 0.85f))
+                                                            .testTag("auto_timeout_progress_bar")
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (showCompactLayer && !isDragMode && !idleHubOpen) {
+                                        val compactActivity = primary ?: lastRenderedPrimary
+                                        Box(
+                                            modifier = Modifier
+                                                .requiredWidth(compactAnchorDp)
+                                                .requiredHeight(prefs.compactHeightDp.coerceAtLeast(32f).dp)
+                                                .graphicsLayer {
+                                                    alpha = singleSurfaceMetrics.compactLayerAlpha
+                                                    scaleX = singleSurfaceMetrics.compactLayerScale
+                                                    scaleY = singleSurfaceMetrics.compactLayerScale
+                                                }
+                                        ) {
+                                            BatchedPixelMatrixCanvas(
+                                                accentColor = tokens.accentColor,
+                                                isIdleCollar = compactActivity == null,
+                                                petStyle = prefs.notchPetStyle,
+                                                isPetWearingHeadphones = (compactActivity as? IslandActivity.MediaPlayback)?.isPlaying == true,
+                                                isPetSleeping = (compactActivity as? IslandActivity.RingerStatus)?.mode == RingerModeState.SILENT,
+                                                petJumpTick = petJumpTick,
+                                                isRinging = (compactActivity as? IslandActivity.CallStatus)?.isOngoing == false,
+                                                isActiveAudio = (compactActivity as? IslandActivity.MediaPlayback)?.isPlaying == true ||
+                                                    compactActivity is IslandActivity.CallStatus ||
+                                                    (compactActivity as? IslandActivity.BatteryStatus)?.isCharging == true ||
+                                                    compactActivity is IslandActivity.LiveProgressActivity,
+                                                pixelMatrixEnabled = prefs.pixelMatrixEnabled,
+                                                reducedMotion = prefs.reducedMotion,
+                                                speedMultiplier = prefs.animationSpeed,
+                                                transferFraction = (compactActivity as? IslandActivity.LiveProgressActivity)
+                                                    ?.takeIf { !it.isIndeterminate }?.progress,
+                                                cutoutExclusionWidthDp = cutoutNoGoWidthDp,
+                                                hasBottomProgressRail = false,
+                                                modifier = Modifier.matchParentSize()
+                                            )
+                                            CompactIslandContent(
+                                                primaryActivity = compactActivity,
+                                                secondaryActivity = secondary,
+                                                prefs = prefs,
+                                                tokens = tokens,
+                                                showInlineSecondaryBadge = !prefs.enableSplitBubble,
+                                                redactSensitiveContent = redactSensitiveContent,
+                                                privacyDots = uiState.privacyDots,
+                                                activityCount = uiState.activities.size,
+                                                cutoutNoGoWidthDp = 0f,
+                                                hasPixelFlow = prefs.pixelMatrixEnabled,
+                                                hasBottomProgressRail = false
+                                            )
+                                        }
+                                    }
+                                    // 326 — Text Reflow Transition shared overlay bridge between compact and expanded anchors.
+                                    if (renderedPrimary != null && !isDragMode && !idleHubOpen) {
+                                        ReflowTransitionOverlay(
+                                            activity = renderedPrimary,
+                                            progress = currentExpansionProgress,
+                                            config = transitionConfig,
+                                            compactWidthDp = compactAnchorDp,
+                                            compactHeightDp = prefs.compactHeightDp.coerceAtLeast(32f).dp,
+                                            expandedWidthDp = expandedWidth,
+                                            accentColor = tokens.accentColor,
+                                            titleColor = tokens.primaryTextColor,
+                                            subtitleColor = tokens.secondaryTextColor,
+                                            redactSensitiveContent = redactSensitiveContent,
+                                            modifier = Modifier.align(Alignment.TopStart)
+                                        )
+                                    }
+                                }
+                            } else {
                             modeTransition.AnimatedContent(
                             contentAlignment = boxHorizontalAlignment,
                             transitionSpec = {
@@ -846,93 +1148,15 @@ fun DynamicIslandView(
                                 }
                             }
                             }
+                            }
                             com.example.dynamicisland.studio.StudioEffectOverlay(
                                 activeQueue = studioActiveQueue,
                                 accentColor = tokens.accentColor,
                                 reducedMotion = prefs.reducedMotion,
-                                cutoutExclusionWidthDp = if (!isExpanded) cutoutNoGoWidthDp else 0f,
+                                cutoutExclusionWidthDp = 0f,
                                 modifier = Modifier.matchParentSize()
                             )
                         }
-                    }
-                }
-
-                // Detached live activity mini app-icon pill (dead-center vertically & locked tightly beside the main pill)
-                val miniPillOnLeft = showDetachedBubble
-                val miniCenterYPx = ((compactHeightPx - minTouchPx.coerceAtLeast(miniVisualPx)) / 2f).roundToInt()
-                val bubbleCenterYPx = ((compactHeightPx - minTouchPx.coerceAtLeast(bubbleWidthPx)) / 2f).roundToInt()
-                val miniTouchPadHalfPx = ((minTouchPx - miniVisualPx).coerceAtLeast(0) / 2f).roundToInt()
-                val bubbleTouchPadHalfPx = ((minTouchPx - bubbleWidthPx).coerceAtLeast(0) / 2f).roundToInt()
-                Box(
-                    modifier = Modifier
-                        .align(boxHorizontalAlignment)
-                        .offset {
-                            val xPx = when (prefs.pillAlignment) {
-                                PillAlignment.CENTER -> {
-                                    val sideOffset = (safeAnchorCompactWidthPx / 2f + miniGapPx + miniVisualPx / 2f).roundToInt()
-                                    if (miniPillOnLeft) -sideOffset else sideOffset
-                                }
-                                PillAlignment.START -> {
-                                    val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
-                                    safeAnchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx
-                                }
-                                PillAlignment.END -> {
-                                    val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
-                                    -(safeAnchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx)
-                                }
-                            }
-                            IntOffset(x = xPx, y = miniCenterYPx)
-                        }
-                ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showLiveAppMiniPill && !modeTransition.currentState.first && safeAnchorCompactWidthPx > 0,
-                        enter = AnimationEngine.stackedPeekEnter(prefs.reducedMotion, prefs.animationSpeed),
-                        exit = AnimationEngine.stackedPeekExit(prefs.reducedMotion, prefs.animationSpeed)
-                    ) {
-                        primary?.let { act ->
-                            LiveAppIconMiniPill(
-                                activity = act,
-                                prefs = prefs,
-                                baseTokens = tokens,
-                                onClick = {
-                                    performHaptic()
-                                    onTapToggleExpand()
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Detached twin-pill circular secondary bubble (dead-center vertically & locked beside the main pill)
-                Box(
-                    modifier = Modifier
-                        .align(boxHorizontalAlignment)
-                        .offset {
-                            val xPx = when (prefs.pillAlignment) {
-                                PillAlignment.CENTER -> (safeAnchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
-                                PillAlignment.START -> safeAnchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx
-                                PillAlignment.END -> -(safeAnchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx)
-                            }
-                            IntOffset(x = xPx, y = bubbleCenterYPx)
-                        }
-                ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showDetachedBubble && !modeTransition.currentState.first && safeAnchorCompactWidthPx > 0,
-                        enter = AnimationEngine.stackedPeekEnter(prefs.reducedMotion, prefs.animationSpeed),
-                        exit = AnimationEngine.stackedPeekExit(prefs.reducedMotion, prefs.animationSpeed)
-                    ) {
-                        secondary?.let { sec ->
-                            SecondaryActivityBubble(
-                                activity = sec,
-                                prefs = prefs,
-                                baseTokens = tokens,
-                                onClick = {
-                                    performHaptic()
-                                    lastSwitchDirection = 1
-                                    callbacks.onSelectActivity(sec.id)
-                                    onTapToggleExpand()
-                                }
-                            )
                         }
                     }
                 }
@@ -953,6 +1177,149 @@ fun DynamicIslandView(
                         .testTag("stacked_glass_peek")
                 )
             }
+        }
+
+        // ── LAYER 2: INDEPENDENT MINI PILL & SECONDARY BUBBLE LAYER ──
+        // Completely decoupled from the main pill's Column, offset, pressScale, notificationStretch,
+        // and expand/collapse morph. Uses GPU-only alpha/scale/slideX with zero layout resizing so
+        // side pills can NEVER pull or jitter the main pill horizontally.
+        val miniPillOnLeft = showDetachedBubble
+        val miniCenterYPx = ((compactHeightPx - minTouchPx.coerceAtLeast(miniVisualPx)) / 2f).roundToInt()
+        val bubbleCenterYPx = ((compactHeightPx - minTouchPx.coerceAtLeast(bubbleWidthPx)) / 2f).roundToInt()
+        val miniTouchPadHalfPx = ((minTouchPx - miniVisualPx).coerceAtLeast(0) / 2f).roundToInt()
+        val bubbleTouchPadHalfPx = ((minTouchPx - bubbleWidthPx).coerceAtLeast(0) / 2f).roundToInt()
+        val showSidePillsNow = if (prefs.singleSurfaceRenderingEnabled) {
+            !isExpanded && !rawExpanded && currentExpansionProgress <= 0.04f
+        } else {
+            !modeTransition.currentState.first && !isExpanded && !rawExpanded
+        }
+        val miniTargetVisible = showLiveAppMiniPill && showSidePillsNow && safeAnchorCompactWidthPx > 0
+        val bubbleTargetVisible = showDetachedBubble && showSidePillsNow && safeAnchorCompactWidthPx > 0
+
+        val miniAlpha by animateFloatAsState(
+            targetValue = if (miniTargetVisible) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (prefs.reducedMotion) 70 else if (miniTargetVisible) 165 else 90,
+                delayMillis = if (prefs.reducedMotion) 0 else if (miniTargetVisible) 75 else 0
+            ),
+            label = "mini_pill_alpha"
+        )
+        val miniScale by animateFloatAsState(
+            targetValue = if (miniTargetVisible) 1f else 0.72f,
+            animationSpec = if (prefs.reducedMotion) {
+                tween(70)
+            } else {
+                spring(dampingRatio = 0.80f, stiffness = 540f)
+            },
+            label = "mini_pill_scale"
+        )
+        val miniNudgeDp = with(density) { (if (miniPillOnLeft) 10.dp else (-10).dp).toPx() }
+        val miniSlidePx by animateFloatAsState(
+            targetValue = if (miniTargetVisible || prefs.reducedMotion) 0f else miniNudgeDp,
+            animationSpec = tween(durationMillis = if (miniTargetVisible) 165 else 90),
+            label = "mini_pill_slide"
+        )
+
+        if (miniAlpha > 0.01f && primary != null) {
+            Box(
+                modifier = Modifier
+                    .align(boxHorizontalAlignment)
+                    .offset {
+                        val xPx = when (prefs.pillAlignment) {
+                            PillAlignment.CENTER -> {
+                                val sideOffset = (safeAnchorCompactWidthPx / 2f + miniGapPx + miniVisualPx / 2f).roundToInt()
+                                if (miniPillOnLeft) -sideOffset else sideOffset
+                            }
+                            PillAlignment.START -> {
+                                val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
+                                safeAnchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx
+                            }
+                            PillAlignment.END -> {
+                                val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
+                                -(safeAnchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx)
+                            }
+                        }
+                        IntOffset(x = xPx + smoothDragX.roundToInt(), y = miniCenterYPx + smoothDragY.roundToInt())
+                    }
+                    .graphicsLayer {
+                        alpha = miniAlpha
+                        scaleX = miniScale
+                        scaleY = miniScale
+                        translationX = miniSlidePx
+                    }
+            ) {
+                LiveAppIconMiniPill(
+                    activity = primary,
+                    prefs = prefs,
+                    baseTokens = tokens,
+                    onClick = {
+                        if (miniTargetVisible) {
+                            performHaptic()
+                            onTapToggleExpand()
+                        }
+                    }
+                )
+            }
+        }
+
+        val bubbleAlpha by animateFloatAsState(
+            targetValue = if (bubbleTargetVisible) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (prefs.reducedMotion) 70 else if (bubbleTargetVisible) 165 else 90,
+                delayMillis = if (prefs.reducedMotion) 0 else if (bubbleTargetVisible) 75 else 0
+            ),
+            label = "secondary_bubble_alpha"
+        )
+        val bubbleScale by animateFloatAsState(
+            targetValue = if (bubbleTargetVisible) 1f else 0.72f,
+            animationSpec = if (prefs.reducedMotion) {
+                tween(70)
+            } else {
+                spring(dampingRatio = 0.80f, stiffness = 540f)
+            },
+            label = "secondary_bubble_scale"
+        )
+        val bubbleNudgePx = with(density) { (-10).dp.toPx() }
+        val bubbleSlidePx by animateFloatAsState(
+            targetValue = if (bubbleTargetVisible || prefs.reducedMotion) 0f else bubbleNudgePx,
+            animationSpec = tween(durationMillis = if (bubbleTargetVisible) 165 else 90),
+            label = "secondary_bubble_slide"
+        )
+
+        if (bubbleAlpha > 0.01f && secondary != null) {
+            Box(
+                modifier = Modifier
+                    .align(boxHorizontalAlignment)
+                    .offset {
+                        val xPx = when (prefs.pillAlignment) {
+                            PillAlignment.CENTER -> (safeAnchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
+                            PillAlignment.START -> safeAnchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx
+                            PillAlignment.END -> -(safeAnchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx)
+                        }
+                        IntOffset(x = xPx + smoothDragX.roundToInt(), y = bubbleCenterYPx + smoothDragY.roundToInt())
+                    }
+                    .graphicsLayer {
+                        alpha = bubbleAlpha
+                        scaleX = bubbleScale
+                        scaleY = bubbleScale
+                        translationX = bubbleSlidePx
+                    }
+            ) {
+                SecondaryActivityBubble(
+                    activity = secondary,
+                    prefs = prefs,
+                    baseTokens = tokens,
+                    onClick = {
+                        if (bubbleTargetVisible) {
+                            performHaptic()
+                            lastSwitchDirection = 1
+                            callbacks.onSelectActivity(secondary.id)
+                            onTapToggleExpand()
+                        }
+                    }
+                )
+            }
+        }
         }
     }
 }

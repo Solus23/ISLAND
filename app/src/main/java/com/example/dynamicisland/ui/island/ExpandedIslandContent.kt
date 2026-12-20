@@ -125,8 +125,13 @@ import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.LiquidGlassEngine
 import com.example.dynamicisland.engine.LiquidGlassTokens
 import com.example.dynamicisland.engine.SmartActionOption
+import com.example.dynamicisland.engine.TransitionMath.RevealSlot
 import com.example.dynamicisland.ui.glass.ActivityGlassCard
 import com.example.dynamicisland.utils.TimeFormatter
+import com.example.ui.theme.LocalPillFontPack
+import com.example.ui.theme.bodyFamily
+import com.example.ui.theme.displayFamily
+import com.example.ui.theme.monoFamily
 
 interface IslandInteractionCallbacks {
     fun onCollapse()
@@ -253,23 +258,25 @@ fun ExpandedIslandContent(
                 .padding(horizontal = horizontalPad, vertical = verticalPad),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-        StackedActivityHeaderBar(
-            primaryActivity = primaryActivity,
-            activities = allActivities,
-            currentIndex = currentIndex,
-            isPinned = pinnedActivityIds.contains(primaryActivity.id),
-            reducedMotion = prefs.reducedMotion,
-            tokens = tokens,
-            onTogglePin = { callbacks.onTogglePinActivity(primaryActivity.id) },
-            onSelectDirection = { direction ->
-                if (allActivities.size > 1) {
-                    val nextIndex = ((currentIndex + direction) % allActivities.size + allActivities.size) % allActivities.size
-                    onSwitchDirection(direction)
-                    callbacks.onSelectActivity(allActivities[nextIndex].id)
-                }
-            },
-            onDismissCurrent = { callbacks.onDismiss(primaryActivity) }
-        )
+        Box(modifier = Modifier.progressiveReveal(RevealSlot.HEADER)) {
+            StackedActivityHeaderBar(
+                primaryActivity = primaryActivity,
+                activities = allActivities,
+                currentIndex = currentIndex,
+                isPinned = pinnedActivityIds.contains(primaryActivity.id),
+                reducedMotion = prefs.reducedMotion,
+                tokens = tokens,
+                onTogglePin = { callbacks.onTogglePinActivity(primaryActivity.id) },
+                onSelectDirection = { direction ->
+                    if (allActivities.size > 1) {
+                        val nextIndex = ((currentIndex + direction) % allActivities.size + allActivities.size) % allActivities.size
+                        onSwitchDirection(direction)
+                        callbacks.onSelectActivity(allActivities[nextIndex].id)
+                    }
+                },
+                onDismissCurrent = { callbacks.onDismiss(primaryActivity) }
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -613,24 +620,33 @@ private fun ExpandedMediaCard(
                 }
             }
 
+            val pillFontPack = LocalPillFontPack.current
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = media.title,
                     color = tokens.primaryTextColor,
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = pillFontPack.displayFamily(),
+                        fontSize = 13.5.sp
+                    ),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.progressiveReveal(RevealSlot.TITLE)
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.progressiveReveal(RevealSlot.SUBTITLE)
                 ) {
                     val subtitle = if (media.artist.isNotBlank()) "${media.artist} • ${media.appName}" else media.appName
                     Text(
                         text = subtitle,
                         color = tokens.secondaryTextColor,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = pillFontPack.bodyFamily(),
+                            fontSize = 10.5.sp
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -709,13 +725,52 @@ private fun ExpandedMediaCard(
             )
         }
 
-        // 2. Windowed word-by-word karaoke synced lyrics (never clips active word off the right!)
+        // 2. Windowed word-by-word RAINBOW GLOWY karaoke synced lyrics (zero blur!)
         if (prefs.showMediaLyrics && !media.lyricsLine.isNullOrBlank()) {
+            val pillFontPack = LocalPillFontPack.current
+            val rainbowStops = remember {
+                listOf(
+                    Color(0xFFFF4D8D), // Neon Rose
+                    Color(0xFFFF8A3D), // Vivid Orange
+                    Color(0xFFFFE047), // Solar Gold
+                    Color(0xFF34F59B), // Cyber Emerald
+                    Color(0xFF38E4FF), // Prism Cyan
+                    Color(0xFFA78BFA), // Electric Violet
+                    Color(0xFFFF4D8D)  // Wrap cleanly
+                )
+            }
+            val rainbowPhase = if (!prefs.reducedMotion && media.isPlaying) {
+                val infinite = rememberInfiniteTransition(label = "lyrics_rainbow_glow")
+                val p by infinite.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(
+                            durationMillis = (2600 / prefs.animationSpeed.coerceIn(0.6f, 1.8f)).toInt().coerceAtLeast(1200),
+                            easing = LinearEasing
+                        ),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "lyrics_rainbow_phase"
+                )
+                p
+            } else {
+                0.22f
+            }
+            val shiftIndex = (rainbowPhase * (rainbowStops.size - 1)).toInt() % (rainbowStops.size - 1)
+            val rotatedRainbow = remember(shiftIndex) {
+                List(rainbowStops.size) { i ->
+                    rainbowStops[(i + shiftIndex) % (rainbowStops.size - 1)]
+                }
+            }
+            val leadRainbowColor = rotatedRainbow.first()
+            val trailRainbowColor = rotatedRainbow[3]
+            val rainbowTextBrush = Brush.horizontalGradient(colors = rotatedRainbow)
+
             val words = remember(media.lyricsLine) {
                 media.lyricsLine.split(Regex("\\s+")).filter { it.isNotBlank() }
             }
             val activeIdx = media.lyricsWordIndex
-            // Window around active word so active + upcoming words stay visibly centered
             val windowWords = remember(words, activeIdx) {
                 if (words.size <= 7 || activeIdx < 0) {
                     words.mapIndexed { idx, w -> idx to w }
@@ -728,25 +783,31 @@ private fun ExpandedMediaCard(
             val lyricAnnotated = remember(
                 windowWords,
                 activeIdx,
-                accentColor,
+                shiftIndex,
                 tokens.primaryTextColor,
                 tokens.secondaryTextColor
             ) {
                 buildAnnotatedString {
                     windowWords.forEachIndexed { pos, (realIdx, word) ->
                         if (pos > 0) append(' ')
+                        val rainbowWordColor = rainbowStops[(realIdx + shiftIndex) % (rainbowStops.size - 1)]
                         val style = when {
-                            activeIdx < 0 -> SpanStyle(color = tokens.primaryTextColor.copy(alpha = 0.90f))
+                            activeIdx < 0 -> SpanStyle(
+                                brush = rainbowTextBrush,
+                                fontWeight = FontWeight.SemiBold
+                            )
                             realIdx < activeIdx -> SpanStyle(
-                                color = tokens.primaryTextColor.copy(alpha = 0.96f),
+                                color = rainbowWordColor.copy(alpha = 0.88f),
                                 fontWeight = FontWeight.SemiBold
                             )
                             realIdx == activeIdx -> SpanStyle(
-                                color = accentColor,
-                                background = accentColor.copy(alpha = 0.18f),
-                                fontWeight = FontWeight.Bold
+                                brush = rainbowTextBrush,
+                                background = rainbowWordColor.copy(alpha = 0.24f),
+                                fontWeight = FontWeight.ExtraBold
                             )
-                            else -> SpanStyle(color = tokens.secondaryTextColor.copy(alpha = 0.48f))
+                            else -> SpanStyle(
+                                color = tokens.secondaryTextColor.copy(alpha = 0.46f)
+                            )
                         }
                         withStyle(style) { append(word) }
                     }
@@ -755,31 +816,43 @@ private fun ExpandedMediaCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(tokens.insetColor.copy(alpha = 0.88f))
+                    .progressiveReveal(RevealSlot.BODY)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                leadRainbowColor.copy(alpha = 0.16f),
+                                Color(0xFF0A0D16).copy(alpha = 0.94f),
+                                trailRainbowColor.copy(alpha = 0.16f)
+                            )
+                        )
+                    )
                     .border(
                         BorderStroke(
-                            1.dp,
-                            accentColor.copy(alpha = if (media.lyricsIsSynced) 0.42f else 0.16f)
+                            width = if (media.lyricsIsSynced) 1.3.dp else 1.dp,
+                            brush = Brush.horizontalGradient(colors = rotatedRainbow)
                         ),
-                        RoundedCornerShape(9.dp)
+                        RoundedCornerShape(10.dp)
                     )
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .padding(horizontal = 9.dp, vertical = 3.5.dp)
                     .testTag("media_lyrics_line"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (media.lyricsIsSynced) {
                     LivePulseStatusDot(
-                        color = accentColor,
+                        color = leadRainbowColor,
                         isActive = media.isPlaying,
                         reducedMotion = prefs.reducedMotion,
-                        dotSize = 4.dp
+                        dotSize = 4.5.dp
                     )
                 }
                 Text(
                     text = lyricAnnotated,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = pillFontPack.bodyFamily(),
+                        fontSize = 11.sp
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -787,8 +860,11 @@ private fun ExpandedMediaCard(
                 if (!media.lyricsNextLine.isNullOrBlank()) {
                     Text(
                         text = media.lyricsNextLine,
-                        color = tokens.secondaryTextColor.copy(alpha = 0.38f),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = trailRainbowColor.copy(alpha = 0.50f),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = pillFontPack.bodyFamily(),
+                            fontSize = 9.sp
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(64.dp)
@@ -806,7 +882,9 @@ private fun ExpandedMediaCard(
             val displayedPosMs = (displayedFraction * media.durationMs).toLong()
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .progressiveReveal(RevealSlot.CONTROLS),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -864,7 +942,9 @@ private fun ExpandedMediaCard(
 
         // 4. Spotify-inspired glowing transport controls row: Shuffle | Prev | Hero Play/Pause | Next | Repeat
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .progressiveReveal(RevealSlot.CONTROLS),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {

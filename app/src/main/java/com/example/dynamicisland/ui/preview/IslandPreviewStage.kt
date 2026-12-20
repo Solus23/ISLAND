@@ -69,16 +69,21 @@ fun IslandPreviewStage(
     accessibilityActionsAvailable: Boolean = false,
     onToggleIdleHub: (Boolean) -> Unit = {},
     onAutoCollapseInteraction: (Boolean) -> Unit = {},
+    expansionProgressOverride: Float? = null,
     modifier: Modifier = Modifier
 ) {
     var brightWallpaper by remember { mutableStateOf(false) }
-    val isExpanded = (uiState.displayState == IslandDisplayState.EXPANDED && uiState.primaryActivity != null) ||
-        (uiState.isIdleHubOpen && uiState.primaryActivity == null)
+    val isExpanded = if (expansionProgressOverride != null) {
+        expansionProgressOverride > 0.25f
+    } else {
+        (uiState.displayState == IslandDisplayState.EXPANDED && uiState.primaryActivity != null) ||
+            (uiState.isIdleHubOpen && uiState.primaryActivity == null)
+    }
 
     val statusColor = if (brightWallpaper) Color(0xFF111827) else CrystalWhite
     val hintColor = if (brightWallpaper) Color(0xFF374151) else FrostMuted
     val targetStageHeight = if (compactHeight) {
-        if (isExpanded) 256.dp else 156.dp
+        if (isExpanded) 236.dp else 132.dp
     } else {
         280.dp
     }
@@ -227,7 +232,8 @@ fun IslandPreviewStage(
                     accessibilityActionsAvailable = accessibilityActionsAvailable,
                     onToggleIdleHub = onToggleIdleHub,
                     onAutoCollapseInteraction = onAutoCollapseInteraction,
-                    cutoutCalibration = previewCutout
+                    cutoutCalibration = previewCutout,
+                    expansionProgressOverride = expansionProgressOverride
                 )
             }
 

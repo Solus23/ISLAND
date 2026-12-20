@@ -269,28 +269,6 @@ fun SettingsScreen(
                     onCheckedChange = { v -> onUpdatePrefs { it.copy(manualHideIsland = v) } },
                     testTag = "settings_toggle_manual_hide"
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    com.example.dynamicisland.domain.model.CutoutProtectionMode.entries.forEach { mode ->
-                        NeumorphicPillButton(
-                            text = "Cutout: ${mode.label}",
-                            emphasized = prefs.cutoutProtectionMode == mode,
-                            onClick = { onUpdatePrefs { it.copy(cutoutProtectionMode = mode) } },
-                            modifier = Modifier.testTag("settings_cutout_mode_${mode.name.lowercase()}")
-                        )
-                    }
-                }
-                SliderSettingRow(
-                    label = "Cutout Safety Padding",
-                    value = prefs.cutoutManualPaddingDp,
-                    valueRange = 0f..16f,
-                    steps = 15,
-                    valueFormatter = { "${it.roundToIntStep()} dp" },
-                    onValueChange = { v -> onUpdatePrefs { it.copy(cutoutManualPaddingDp = v.roundToIntStep().toFloat()) } },
-                    testTag = "settings_slider_cutout_padding"
-                )
             }
         }
 

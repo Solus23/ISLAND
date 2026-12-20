@@ -159,7 +159,7 @@ class ExpansionAndAiEngineTest {
         val bounds = OverlayBoundsManager.computeBounds(prefs, cal, 412f, isLandscape = false, hasSidePill = true, sidePillCount = 1)
         assertTrue(bounds.visibleIslandBoundsDp.width() == 140f)
         assertTrue(bounds.interactiveTouchBoundsDp.height() >= 48f)
-        assertTrue(bounds.cameraExclusionBoundsDp.width() > 48f)
+        assertEquals(0f, bounds.cameraExclusionBoundsDp.width(), 0.01f)
         assertTrue(OverlayBoundsManager.computeTightExpandedWindowHeightDp(prefs) < 280f)
     }
 

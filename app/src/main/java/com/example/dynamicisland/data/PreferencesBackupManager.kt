@@ -159,6 +159,22 @@ object PreferencesBackupManager {
             put("spatialAudioEnabled", prefs.spatialAudioEnabled)
             put("spatialAudioVolume", prefs.spatialAudioVolume.toDouble())
             put("aiMemoryEnabled", prefs.aiMemoryEnabled)
+            put("progressiveTypographyEnabled", prefs.progressiveTypographyEnabled)
+            put("progressiveTypographySpeed", prefs.progressiveTypographySpeed.toDouble())
+            put("progressiveTypographyDurationMs", prefs.progressiveTypographyDurationMs)
+            put("progressiveTypographyRevealDelay", prefs.progressiveTypographyRevealDelay.toDouble())
+            put("textReflowEnabled", prefs.textReflowEnabled)
+            put("textReflowSpeed", prefs.textReflowSpeed.toDouble())
+            put("textReflowDurationMs", prefs.textReflowDurationMs)
+            put("fingerTrackingExpansionEnabled", prefs.fingerTrackingExpansionEnabled)
+            put("fingerTrackingSensitivity", prefs.fingerTrackingSensitivity.toDouble())
+            put("fingerTrackingSnapPoint", prefs.fingerTrackingSnapPoint.toDouble())
+            put("fingerTrackingSnapSpeed", prefs.fingerTrackingSnapSpeed.toDouble())
+            put("singleSurfaceRenderingEnabled", prefs.singleSurfaceRenderingEnabled)
+            put("singleSurfaceDurationMs", prefs.singleSurfaceDurationMs)
+            put("singleSurfaceSpeed", prefs.singleSurfaceSpeed.toDouble())
+            put("appFontPack", prefs.appFontPack.name)
+            put("pillFontPack", prefs.pillFontPack.name)
         }
         return root.toString(2)
     }
@@ -304,7 +320,23 @@ object PreferencesBackupManager {
             performanceMode = enumOrDefault(root.optString("performanceMode"), current.performanceMode),
             spatialAudioEnabled = root.optBoolean("spatialAudioEnabled", current.spatialAudioEnabled),
             spatialAudioVolume = floatInRange(root, "spatialAudioVolume", current.spatialAudioVolume, 0f, 1f),
-            aiMemoryEnabled = root.optBoolean("aiMemoryEnabled", current.aiMemoryEnabled)
+            aiMemoryEnabled = root.optBoolean("aiMemoryEnabled", current.aiMemoryEnabled),
+            progressiveTypographyEnabled = root.optBoolean("progressiveTypographyEnabled", current.progressiveTypographyEnabled),
+            progressiveTypographySpeed = floatInRange(root, "progressiveTypographySpeed", current.progressiveTypographySpeed, 0.5f, 2.0f),
+            progressiveTypographyDurationMs = root.optInt("progressiveTypographyDurationMs", current.progressiveTypographyDurationMs).coerceIn(100, 600),
+            progressiveTypographyRevealDelay = floatInRange(root, "progressiveTypographyRevealDelay", current.progressiveTypographyRevealDelay, 0.0f, 0.45f),
+            textReflowEnabled = root.optBoolean("textReflowEnabled", current.textReflowEnabled),
+            textReflowSpeed = floatInRange(root, "textReflowSpeed", current.textReflowSpeed, 0.5f, 2.0f),
+            textReflowDurationMs = root.optInt("textReflowDurationMs", current.textReflowDurationMs).coerceIn(100, 600),
+            fingerTrackingExpansionEnabled = root.optBoolean("fingerTrackingExpansionEnabled", current.fingerTrackingExpansionEnabled),
+            fingerTrackingSensitivity = floatInRange(root, "fingerTrackingSensitivity", current.fingerTrackingSensitivity, 0.5f, 2.0f),
+            fingerTrackingSnapPoint = floatInRange(root, "fingerTrackingSnapPoint", current.fingerTrackingSnapPoint, 0.2f, 0.8f),
+            fingerTrackingSnapSpeed = floatInRange(root, "fingerTrackingSnapSpeed", current.fingerTrackingSnapSpeed, 0.5f, 2.0f),
+            singleSurfaceRenderingEnabled = root.optBoolean("singleSurfaceRenderingEnabled", current.singleSurfaceRenderingEnabled),
+            singleSurfaceDurationMs = root.optInt("singleSurfaceDurationMs", current.singleSurfaceDurationMs).coerceIn(100, 600),
+            singleSurfaceSpeed = floatInRange(root, "singleSurfaceSpeed", current.singleSurfaceSpeed, 0.5f, 2.0f),
+            appFontPack = enumOrDefault(root.optString("appFontPack"), current.appFontPack),
+            pillFontPack = enumOrDefault(root.optString("pillFontPack"), current.pillFontPack)
         )
     }
 

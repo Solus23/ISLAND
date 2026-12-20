@@ -85,7 +85,26 @@ enum class NotchPetStyle(val label: String) {
     NONE("Off"),
     CYBER_CAT("Cyber Cat"),
     GHOST("Pixel Ghost"),
-    ORB("Pulse Orb")
+    ORB("Pulse Orb"),
+    SHIBA("Shiba Pup"),
+    PENGUIN("Penguin"),
+    FOX("Red Fox"),
+    BUNNY("Hop Bunny"),
+    ASTRONAUT("Astro"),
+    DINOSAUR("Mini Dino")
+}
+
+enum class AppFontPack(val label: String, val tagline: String) {
+    SYNE_CYBER("Cyber Syne", "Geometric cyber display"),
+    FREDOKA_CARTOON("Fredoka", "Rounded playful cartoon"),
+    CREEPSTER_GHOST("Creepster", "Spooky ghost vibes"),
+    NOSIFER_HAUNT("Nosifer", "Dripping eerie title"),
+    BUNGEE_ARCADE("Bungee", "Chunky comic arcade"),
+    RIGHTEOUS_POP("Righteous", "Groovy cartoon pop"),
+    MARKER_STREET("Marker", "Edgy street-art ink"),
+    SILKSCREEN_PIXEL("Pixel 8-Bit", "Retro pixel game"),
+    ORBITRON_SCIFI("Orbitron", "Futuristic sci-fi HUD"),
+    AUDIOWIDE_WAVE("Audiowide", "Synthwave neon wide")
 }
 
 enum class TapAction(val label: String) {
@@ -380,5 +399,63 @@ data class IslandPreferences(
     val performanceMode: PerformanceMode = PerformanceMode.BALANCED,
     val spatialAudioEnabled: Boolean = false,
     val spatialAudioVolume: Float = 0.6f,
-    val aiMemoryEnabled: Boolean = true
-)
+    val aiMemoryEnabled: Boolean = true,
+
+    // Typography font packs (ghosty, cartoon, retro pixel, sci-fi)
+    val appFontPack: AppFontPack = AppFontPack.FREDOKA_CARTOON,
+    val pillFontPack: AppFontPack = AppFontPack.RIGHTEOUS_POP,
+
+    // 323 — Progressive Typography Reveal
+    val progressiveTypographyEnabled: Boolean = true,
+    val progressiveTypographySpeed: Float = 1.0f,
+    val progressiveTypographyDurationMs: Int = 260,
+    val progressiveTypographyRevealDelay: Float = 0.14f,
+
+    // 326 — Text Reflow Transition
+    val textReflowEnabled: Boolean = true,
+    val textReflowSpeed: Float = 1.0f,
+    val textReflowDurationMs: Int = 280,
+
+    // 341 — Finger-Tracking Expansion
+    val fingerTrackingExpansionEnabled: Boolean = true,
+    val fingerTrackingSensitivity: Float = 1.0f,
+    val fingerTrackingSnapPoint: Float = 0.42f,
+    val fingerTrackingSnapSpeed: Float = 1.0f,
+
+    // 352 — Single Surface Rendering
+    val singleSurfaceRenderingEnabled: Boolean = true,
+    val singleSurfaceDurationMs: Int = 260,
+    val singleSurfaceSpeed: Float = 1.0f
+) {
+    fun resetProgressiveTypography(): IslandPreferences = copy(
+        progressiveTypographyEnabled = true,
+        progressiveTypographySpeed = 1.0f,
+        progressiveTypographyDurationMs = 260,
+        progressiveTypographyRevealDelay = 0.14f
+    )
+
+    fun resetTextReflow(): IslandPreferences = copy(
+        textReflowEnabled = true,
+        textReflowSpeed = 1.0f,
+        textReflowDurationMs = 280
+    )
+
+    fun resetFingerTrackingExpansion(): IslandPreferences = copy(
+        fingerTrackingExpansionEnabled = true,
+        fingerTrackingSensitivity = 1.0f,
+        fingerTrackingSnapPoint = 0.42f,
+        fingerTrackingSnapSpeed = 1.0f
+    )
+
+    fun resetSingleSurfaceRendering(): IslandPreferences = copy(
+        singleSurfaceRenderingEnabled = true,
+        singleSurfaceDurationMs = 260,
+        singleSurfaceSpeed = 1.0f
+    )
+
+    fun resetAllPillTransitions(): IslandPreferences =
+        resetProgressiveTypography()
+            .resetTextReflow()
+            .resetFingerTrackingExpansion()
+            .resetSingleSurfaceRendering()
+}

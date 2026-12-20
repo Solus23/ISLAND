@@ -139,7 +139,7 @@ fun CompactIslandContent(
     val accentColor = tokens.accentColor
     val textColor = tokens.primaryTextColor
     val showPrivacyDots = prefs.enablePrivacyDots && privacyDots.anyActive
-    val useSplitWings = cutoutNoGoWidthDp > 0f && prefs.pillAlignment == PillAlignment.CENTER
+    val useSplitWings = false
     val topLanePad = if (hasPixelFlow) 4.dp else 0.dp
     val bottomLanePad = when {
         hasBottomProgressRail -> 4.dp
@@ -148,11 +148,7 @@ fun CompactIslandContent(
     }
 
     if (primaryActivity == null) {
-        val idleWidthDp = if (useSplitWings) {
-            maxOf(prefs.compactWidthDp, cutoutNoGoWidthDp + 44f).coerceAtMost(176f)
-        } else {
-            prefs.compactWidthDp.coerceIn(104f, 168f)
-        }
+        val idleWidthDp = prefs.compactWidthDp.coerceIn(104f, 168f)
         Box(
             modifier = modifier
                 .width(idleWidthDp.dp)
@@ -176,7 +172,7 @@ fun CompactIslandContent(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (useSplitWings) Arrangement.End else Arrangement.Center
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Box(
                         modifier = Modifier
@@ -185,56 +181,6 @@ fun CompactIslandContent(
                             .background(textColor.copy(alpha = 0.20f))
                     )
                 }
-            }
-        }
-        return
-    }
-
-    if (useSplitWings) {
-        // Strict split-wing layout: left wing holds icon/art, center camera zone stays 100% pure black,
-        // right wing holds live visualizer/timer/badge — zero pixels behind the physical camera lens!
-        Row(
-            modifier = modifier
-                .height(prefs.compactHeightDp.coerceAtLeast(32f).dp)
-                .padding(start = 11.dp, end = 11.dp, top = topLanePad, bottom = bottomLanePad)
-                .testTag("compact_active_pill"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier.widthIn(min = 24.dp, max = 42.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                CompactLeadingVisual(
-                    activity = primaryActivity,
-                    accentColor = accentColor,
-                    prefs = prefs
-                )
-            }
-
-            // Protected camera cutout no-go zone (100% pure black empty spacer)
-            Spacer(
-                modifier = Modifier
-                    .width(cutoutNoGoWidthDp.dp)
-                    .height(prefs.compactHeightDp.coerceAtLeast(32f).dp)
-                    .background(Color.Black)
-                    .testTag("camera_cutout_nogo_zone")
-            )
-
-            Box(
-                modifier = Modifier.widthIn(min = 28.dp, max = 66.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                CompactTrailingIndicator(
-                    activity = primaryActivity,
-                    secondaryActivity = if (showInlineSecondaryBadge) secondaryActivity else null,
-                    accentColor = accentColor,
-                    textColor = textColor,
-                    insetColor = tokens.insetColor,
-                    prefs = prefs,
-                    redactSensitiveContent = redactSensitiveContent,
-                    privacyDots = if (showPrivacyDots) privacyDots else PrivacyDotState(),
-                    activityCount = activityCount
-                )
             }
         }
         return

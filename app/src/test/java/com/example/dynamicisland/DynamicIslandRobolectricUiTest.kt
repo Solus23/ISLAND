@@ -35,7 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
 class DynamicIslandRobolectricUiTest {
 
     @get:Rule
@@ -187,15 +187,15 @@ class DynamicIslandRobolectricUiTest {
         composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("island_preview_stage").assertIsDisplayed()
 
-        // Scroll to demo timer button inside Home LazyColumn and click it
-        composeRule.onNodeWithTag("home_screen")
+        // Scroll to demo timer button inside Home scrolling list beneath pinned preview
+        composeRule.onNodeWithTag("home_settings_list")
             .performScrollToNode(hasTestTag("start_demo_timer_btn"))
         composeRule.onNodeWithTag("start_demo_timer_btn").performClick()
         composeRule.mainClock.advanceTimeBy(400L)
         composeRule.waitForIdle()
 
         assertTrue(viewModel.islandUiState.value.activities.isNotEmpty())
-        composeRule.onNodeWithTag("home_screen")
+        composeRule.onNodeWithTag("home_settings_list")
             .performScrollToIndex(0)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("compact_active_pill", useUnmergedTree = true).assertIsDisplayed()

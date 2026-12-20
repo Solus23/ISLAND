@@ -152,7 +152,9 @@ fun DynamicIslandApp(
     DynamicIslandTheme(
         darkTheme = useDarkTheme,
         useNeumorphism = prefs.useNeumorphism,
-        accentOverride = accentOverride
+        accentOverride = accentOverride,
+        appFontPack = prefs.appFontPack,
+        pillFontPack = prefs.pillFontPack
     ) {
         val neu = MaterialTheme.neu
         val navBackStackEntry by navController.currentBackStackEntryAsState()

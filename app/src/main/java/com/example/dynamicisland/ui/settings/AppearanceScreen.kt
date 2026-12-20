@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,9 +61,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -125,35 +129,140 @@ fun AppearanceScreen(
     val neu = MaterialTheme.neu
     var showAutoHideDialog by remember { mutableStateOf(false) }
     var activeColorPicker by remember { mutableStateOf<ColorPickerTarget?>(null) }
+    var isAutoPreviewRunning by remember { mutableStateOf(false) }
+    var manualPreviewProgress by remember { mutableStateOf<Float?>(null) }
+    var animatedPreviewProgress by remember { mutableStateOf<Float?>(null) }
 
-    LazyColumn(
+    // Smooth auto-play cycle driving the pinned live preview when user taps Play or any Preview button.
+    LaunchedEffect(
+        isAutoPreviewRunning,
+        prefs.singleSurfaceDurationMs,
+        prefs.singleSurfaceSpeed,
+        prefs.reducedMotion
+    ) {
+        if (!isAutoPreviewRunning) {
+            animatedPreviewProgress = null
+            return@LaunchedEffect
+        }
+        val anim = androidx.compose.animation.core.Animatable(0f)
+        while (isAutoPreviewRunning) {
+            val dur = com.example.dynamicisland.engine.TransitionMath.effectiveDurationMs(
+                baseDurationMs = prefs.singleSurfaceDurationMs.coerceAtLeast(220),
+                speedMultiplier = prefs.singleSurfaceSpeed,
+                reducedMotion = prefs.reducedMotion
+            )
+            anim.animateTo(
+                targetValue = 1f,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = dur,
+                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                )
+            ) {
+                animatedPreviewProgress = value
+            }
+            kotlinx.coroutines.delay(520L)
+            anim.animateTo(
+                targetValue = 0f,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = dur,
+                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                )
+            ) {
+                animatedPreviewProgress = value
+            }
+            kotlinx.coroutines.delay(360L)
+        }
+        animatedPreviewProgress = null
+    }
+
+    val activePreviewOverride = manualPreviewProgress ?: animatedPreviewProgress
+
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .testTag("appearance_screen"),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .testTag("appearance_screen")
     ) {
-        item {
+        // Fixed pinned preview header — settings scroll smoothly underneath this container.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(2f)
+                .background(neu.base)
+                .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             SectionHeader(
                 title = "Theme & Pill Studio",
-                subtitle = "Light/Dark/System themes, Neumorphism UI, and pill controls"
+                subtitle = "Pinned live preview — scroll settings underneath"
             )
+            Box(modifier = Modifier.testTag("pinned_preview_container")) {
+                IslandPreviewStage(
+                    uiState = uiState,
+                    prefs = prefs,
+                    callbacks = callbacks,
+                    onTapToggleExpand = {
+                        isAutoPreviewRunning = false
+                        manualPreviewProgress = null
+                        onTapToggleExpand()
+                    },
+                    onLongPressContextMenu = onLongPressContextMenu,
+                    onSwipeSwitchActivity = onSwipeSwitchActivity,
+                    onSwipeDismiss = onSwipeDismiss,
+                    onCollapseOutside = {
+                        isAutoPreviewRunning = false
+                        manualPreviewProgress = null
+                        onCollapseOutside()
+                    },
+                    compactHeight = true,
+                    expansionProgressOverride = activePreviewOverride
+                )
+            }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(neu.border.copy(alpha = 0.65f))
+        )
 
-        // Compact live preview updating immediately as sliders and presets change
-        item {
-            IslandPreviewStage(
-                uiState = uiState,
-                prefs = prefs,
-                callbacks = callbacks,
-                onTapToggleExpand = onTapToggleExpand,
-                onLongPressContextMenu = onLongPressContextMenu,
-                onSwipeSwitchActivity = onSwipeSwitchActivity,
-                onSwipeDismiss = onSwipeDismiss,
-                onCollapseOutside = onCollapseOutside,
-                compactHeight = true
-            )
-        }
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds()
+                .testTag("appearance_settings_list"),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            // Font Studio Card (cool, ghosty, cartoon & pixel fonts for app and pill)
+            item {
+                FontStudioCard(
+                    prefs = prefs,
+                    onUpdatePrefs = onUpdatePrefs
+                )
+            }
+
+            // Advanced Pill Transitions Studio (323, 326, 341, 352)
+            item {
+                TransitionStudioSection(
+                    prefs = prefs,
+                    isAutoPreviewRunning = isAutoPreviewRunning,
+                    manualPreviewProgress = manualPreviewProgress,
+                    onToggleAutoPreview = {
+                        manualPreviewProgress = null
+                        isAutoPreviewRunning = !isAutoPreviewRunning
+                    },
+                    onPreviewFeature = {
+                        manualPreviewProgress = null
+                        isAutoPreviewRunning = true
+                    },
+                    onManualProgressChange = { value ->
+                        isAutoPreviewRunning = false
+                        manualPreviewProgress = value
+                    },
+                    onUpdatePrefs = onUpdatePrefs
+                )
+            }
 
         // Companion App Theme & Neumorphism Card
         item {
@@ -1038,6 +1147,7 @@ fun AppearanceScreen(
                         .testTag("open_auto_hide_apps_btn")
                 )
             }
+        }
         }
     }
 

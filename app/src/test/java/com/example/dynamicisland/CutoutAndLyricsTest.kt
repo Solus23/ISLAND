@@ -53,10 +53,9 @@ class CutoutAndLyricsTest {
     }
 
     @Test
-    fun `computeCutoutNoGoWidthDp handles AUTO MANUAL HYBRID and landscape`() {
+    fun `computeCutoutNoGoWidthDp returns zero after cutout safe zone removal`() {
         val a14 = CutoutHelper.galaxyA145gPreset()
 
-        // AUTO with detected Galaxy A14 cutout + padding (46 + 4*2 = 54)
         val autoDetected = OverlayBoundsManager.computeCutoutNoGoWidthDp(
             prefs = IslandPreferences(
                 cutoutProtectionMode = CutoutProtectionMode.AUTO,
@@ -65,21 +64,8 @@ class CutoutAndLyricsTest {
             detectedCalibration = a14,
             isLandscape = false
         )
-        assertEquals(54f, autoDetected, 0.01f)
+        assertEquals(0f, autoDetected, 0.01f)
 
-        // AUTO with GALAXY_A14_5G profile fallback even when no cutout is detected
-        val autoProfile = OverlayBoundsManager.computeCutoutNoGoWidthDp(
-            prefs = IslandPreferences(
-                cutoutProtectionMode = CutoutProtectionMode.AUTO,
-                cutoutProfile = CutoutProfile.GALAXY_A14_5G,
-                cutoutManualPaddingDp = 2f
-            ),
-            detectedCalibration = null,
-            isLandscape = false
-        )
-        assertEquals(50f, autoProfile, 0.01f)
-
-        // MANUAL uses manual width + padding (70 + 3*2 = 76)
         val manual = OverlayBoundsManager.computeCutoutNoGoWidthDp(
             prefs = IslandPreferences(
                 cutoutProtectionMode = CutoutProtectionMode.MANUAL,
@@ -89,9 +75,8 @@ class CutoutAndLyricsTest {
             detectedCalibration = a14,
             isLandscape = false
         )
-        assertEquals(76f, manual, 0.01f)
+        assertEquals(0f, manual, 0.01f)
 
-        // HYBRID takes max(auto, manual) + padding (max(46, 62) + 2*2 = 66)
         val hybrid = OverlayBoundsManager.computeCutoutNoGoWidthDp(
             prefs = IslandPreferences(
                 cutoutProtectionMode = CutoutProtectionMode.HYBRID,
@@ -101,18 +86,16 @@ class CutoutAndLyricsTest {
             detectedCalibration = a14,
             isLandscape = false
         )
-        assertEquals(66f, hybrid, 0.01f)
+        assertEquals(0f, hybrid, 0.01f)
 
-        // Landscape disables portrait cutout no-go zone
-        val landscape = OverlayBoundsManager.computeCutoutNoGoWidthDp(
-            prefs = IslandPreferences(
-                cutoutProtectionMode = CutoutProtectionMode.HYBRID,
-                cutoutManualWidthDp = 80f
-            ),
+        val excl = OverlayBoundsManager.computeCameraExclusionDp(
+            prefs = IslandPreferences(cutoutProtectionMode = CutoutProtectionMode.HYBRID),
             detectedCalibration = a14,
-            isLandscape = true
+            screenWidthDp = 412f,
+            isLandscape = false
         )
-        assertEquals(0f, landscape, 0.01f)
+        assertEquals(0f, excl.width(), 0.01f)
+        assertEquals(0f, excl.height(), 0.01f)
     }
 
     @Test
@@ -220,8 +203,8 @@ class CutoutAndLyricsTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("compact_active_pill").assertIsDisplayed()
-        composeRule.onNodeWithTag("camera_cutout_nogo_zone", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Nazar Lagi").assertDoesNotExist()
+        composeRule.onNodeWithTag("camera_cutout_nogo_zone", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Nazar Lagi").assertIsDisplayed()
     }
 
     @Test

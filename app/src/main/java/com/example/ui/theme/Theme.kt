@@ -116,6 +116,8 @@ val LightClassicColors = NeumorphicColors(
 
 val LocalNeumorphicColors = staticCompositionLocalOf { DarkNeumorphicColors }
 val LocalNeumorphismEnabled = staticCompositionLocalOf { true }
+val LocalAppFontPack = staticCompositionLocalOf { com.example.dynamicisland.domain.model.AppFontPack.FREDOKA_CARTOON }
+val LocalPillFontPack = staticCompositionLocalOf { com.example.dynamicisland.domain.model.AppFontPack.RIGHTEOUS_POP }
 
 val MaterialTheme.neu: NeumorphicColors
     @Composable get() = LocalNeumorphicColors.current
@@ -201,6 +203,8 @@ fun DynamicIslandTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     useNeumorphism: Boolean = true,
     accentOverride: Color? = null,
+    appFontPack: com.example.dynamicisland.domain.model.AppFontPack = com.example.dynamicisland.domain.model.AppFontPack.FREDOKA_CARTOON,
+    pillFontPack: com.example.dynamicisland.domain.model.AppFontPack = com.example.dynamicisland.domain.model.AppFontPack.RIGHTEOUS_POP,
     content: @Composable () -> Unit
 ) {
     val neuColors = when {
@@ -225,14 +229,19 @@ fun DynamicIslandTheme(
     } else {
         baseScheme
     }
+    val appTypography = androidx.compose.runtime.remember(appFontPack) {
+        buildAppTypography(appFontPack)
+    }
 
     CompositionLocalProvider(
         LocalNeumorphicColors provides neuColors,
-        LocalNeumorphismEnabled provides useNeumorphism
+        LocalNeumorphismEnabled provides useNeumorphism,
+        LocalAppFontPack provides appFontPack,
+        LocalPillFontPack provides pillFontPack
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = appTypography,
             shapes = DynamicIslandShapes,
             content = content
         )

@@ -80,6 +80,83 @@ object PixelPetSprites {
         'W' to Color(0xFFFFFFFF)
     )
 
+    private val ShibaPalette: Map<Char, Color> = mapOf(
+        'O' to Color(0xFF4A2511), // Deep espresso outline
+        'D' to Color(0xFFA85A1F), // Warm cinnamon shade
+        'M' to Color(0xFFDF8C33), // Golden Shiba coat
+        'L' to Color(0xFFF6BE6A), // Sunlit fur highlight
+        'C' to Color(0xFFFFF1D6), // Cream cheeks/chest/belly/tail tip
+        'W' to Color(0xFFFFFFFF), // Specular eye highlight
+        'K' to Color(0xFF15171C), // Nose & pupil
+        'R' to Color(0xFFEF4444), // Red collar
+        'Y' to Color(0xFFFACC15), // Gold bell tag
+        'Z' to Color(0xFF93C5FD)
+    )
+
+    private val PenguinPalette: Map<Char, Color> = mapOf(
+        'O' to Color(0xFF0F172A), // Deep navy-black outline
+        'D' to Color(0xFF1E293B), // Slate back shadow
+        'M' to Color(0xFF334155), // Tuxedo wing midtone
+        'L' to Color(0xFF64748B), // Wing sheen highlight
+        'C' to Color(0xFFE2E8F0), // Soft belly edge
+        'W' to Color(0xFFFFFFFF), // Crisp white chest
+        'B' to Color(0xFFF59E0B), // Golden beak/feet
+        'A' to Color(0xFFEA580C), // Warm beak shade
+        'K' to Color(0xFF020617), // Pupil
+        'P' to Color(0xFFFB7185), // Rosy cheek blush
+        'Z' to Color(0xFF93C5FD)
+    )
+
+    private val FoxPalette: Map<Char, Color> = mapOf(
+        'O' to Color(0xFF3B1A12), // Dark outline
+        'D' to Color(0xFF9A2F15), // Deep russet shadow
+        'M' to Color(0xFFE05219), // Vibrant fox orange
+        'L' to Color(0xFFFF8838), // Warm highlight fur
+        'C' to Color(0xFFFFF3E0), // Cream tail tip/belly/cheeks
+        'K' to Color(0xFF1C1917), // Dark ear tips/paws/nose
+        'W' to Color(0xFFFFFFFF), // Eye glint
+        'E' to Color(0xFFFBBF24), // Amber eye iris
+        'Z' to Color(0xFF93C5FD)
+    )
+
+    private val BunnyPalette: Map<Char, Color> = mapOf(
+        'O' to Color(0xFF52526B), // Soft lavender-gray outline
+        'D' to Color(0xFFC7CADC), // Cool fur shadow
+        'M' to Color(0xFFE9EAF4), // Soft cream-white coat
+        'L' to Color(0xFFF7F7FC), // Bright top fur
+        'W' to Color(0xFFFFFFFF), // Fluffy tail & glint
+        'P' to Color(0xFFF5A3C0), // Pink inner ears & nose
+        'K' to Color(0xFF1E1B2E), // Round dark eye
+        'Z' to Color(0xFFC4B5FD)
+    )
+
+    private val AstroPalette: Map<Char, Color> = mapOf(
+        'O' to Color(0xFF334155), // Suit seam outline
+        'D' to Color(0xFF94A3B8), // Suit shadow & pack
+        'M' to Color(0xFFCBD5E1), // Mid armor gray
+        'L' to Color(0xFFF1F5F9), // White EVA suit
+        'W' to Color(0xFFFFFFFF), // Helmet specular
+        'V' to Color(0xFF06B6D4), // Cyan visor base
+        'G' to Color(0xFF67E8F9), // Visor shine
+        'R' to Color(0xFFF43F5E), // Mission stripe
+        'F' to Color(0xFFFBBF24), // Thruster flame core
+        'E' to Color(0xFFF97316), // Thruster flame tip
+        'Z' to Color(0xFF7DD3FC)
+    )
+
+    private val DinoPalette: Map<Char, Color> = mapOf(
+        'O' to Color(0xFF0B3D24), // Deep forest outline
+        'D' to Color(0xFF15803D), // Scale shadow
+        'M' to Color(0xFF22C55E), // Bright emerald body
+        'L' to Color(0xFF86EFAC), // Soft lime highlight
+        'S' to Color(0xFF4ADE80), // Dorsal ridge spikes
+        'C' to Color(0xFFFEF08A), // Warm yellow belly
+        'K' to Color(0xFF111827), // Eye pupil
+        'W' to Color(0xFFFFFFFF), // Eye glint & tooth
+        'P' to Color(0xFFFB7185), // Cute cheek dot
+        'Z' to Color(0xFF86EFAC)
+    )
+
     // -------------------------------------------------------------------------
     // Realistic 16x13 2D Pixel Tabby Cat (facing RIGHT by default)
     // -------------------------------------------------------------------------
@@ -318,18 +395,306 @@ object PixelPetSprites {
         "....OO...."
     )
 
+    // -------------------------------------------------------------------------
+    // 16x13 2D Pixel Shiba Inu Pup (curly tail, cream cheeks, red collar + bell)
+    // -------------------------------------------------------------------------
+    private val ShibaWalk0 = arrayOf(
+        ".......OO..OO...",
+        "......OLMOOLMO..",
+        ".OO..OLLLLLLLO..",
+        "OCCO.OLCKCLCKO..",
+        ".OMOOLCCCCKWCCO.",
+        "..OOOMCCCCCCCDO.",
+        "...OMLLMRYMMDO..",
+        "...OMLLMMMMMDO..",
+        "...ODLMLLCCCDO..",
+        "...ODDMCCCMMDO..",
+        "...O.OM.O.CMO...",
+        "...O..O...O.O...",
+        "...C..C...C.C..."
+    )
+
+    private val ShibaWalk1 = arrayOf(
+        ".......OO..OO...",
+        "......OLMOOLMO..",
+        "..OO.OLLLLLLLO..",
+        ".OCCOOLCKCLCKO..",
+        "..OMOOLCCCCKWCCO",
+        "...OOMCCCCCCCDO.",
+        "...OMLLMRYMMDO..",
+        "...OMLLMMMMMDO..",
+        "...ODLMLLCCCDO..",
+        "...ODDMCCCMMDO..",
+        "....OM.O.CM.O...",
+        "....O..O.O..O...",
+        "....C..C.C..C..."
+    )
+
+    private val ShibaSleep = arrayOf(
+        ".............Z..",
+        "............Z...",
+        "................",
+        ".......OO..OO...",
+        "......OLMOOLMO..",
+        "....OOLLLLLLLO..",
+        "..OCCOLLDDLLDDO.",
+        "..OMMMLCCCKWCCO.",
+        "..OMMLLMRYMMMDO.",
+        "...ODLMLLCCCDO..",
+        "...ODDDMMDDDMO..",
+        "....OOOOOOOOO...",
+        "................"
+    )
+
+    // -------------------------------------------------------------------------
+    // 16x13 2D Pixel Tuxedo Penguin (waddling orange feet, rosy cheeks)
+    // -------------------------------------------------------------------------
+    private val PenguinWalk0 = arrayOf(
+        "......OOOOO.....",
+        "....OOMMMMDOO...",
+        "...OMMDDDDMMMO..",
+        "...OMDMWWMWDMO..",
+        "...OMDKWKWKDMO..",
+        "...OMDPWWWBABOO.",
+        "...OMMWWWWWWMO..",
+        "..ODMMWWWWWWMO..",
+        "..ODMCWWWWWCDO..",
+        "...OMMCCCCCMDO..",
+        "....OODMMMDOO...",
+        "....OBBO.OBBO...",
+        "....OOOO.OOOO..."
+    )
+
+    private val PenguinWalk1 = arrayOf(
+        "......OOOOO.....",
+        "....OOMMMMDOO...",
+        "...OMMDDDDMMMO..",
+        "...OMDMWWMWDMO..",
+        "...OMDKWKWKDMO..",
+        "...OMDPWWWBABOO.",
+        "..ODMMWWWWWWMO..",
+        "...OMMWWWWWWMO..",
+        "...OMMWWWWWCDO..",
+        "...OMMCCCCCMDO..",
+        "....OODMMMDOO...",
+        "...OBBO..OBBO...",
+        "...OOOO..OOOO..."
+    )
+
+    private val PenguinSleep = arrayOf(
+        ".............Z..",
+        "......OOOOO.Z...",
+        "....OOMMMMDOO...",
+        "...OMMDDDDMMMO..",
+        "...OMDDDDDDDMO..",
+        "...OMDPWWWBABOO.",
+        "...OMMWWWWWWMO..",
+        "...OMMWWWWWWMO..",
+        "...ODMCWWWWCDO..",
+        "...OMMCCCCCMDO..",
+        "....OODMMMDOO...",
+        "....OBBO.OBBO...",
+        "....OOOO.OOOO..."
+    )
+
+    // -------------------------------------------------------------------------
+    // 16x13 2D Pixel Red Fox (bushy cream-tipped tail, dark ear tips & paws)
+    // -------------------------------------------------------------------------
+    private val FoxWalk0 = arrayOf(
+        ".......OK..KO...",
+        "......OMLOOMLO..",
+        "OO...OLLLLLLLO..",
+        "CCOO.OLEKELEKO..",
+        "CCMMOOMCCCCWKOO.",
+        ".OMMMOMLMMMCCDO.",
+        "..OOMMLMMMMMDO..",
+        "...OMLLMMMMMDO..",
+        "...ODLMLLCCCDO..",
+        "...ODDM..MM.DO..",
+        "...O.OM..O..MO..",
+        "...K..K..K..K...",
+        "...O..O..O..O..."
+    )
+
+    private val FoxWalk1 = arrayOf(
+        ".......OK..KO...",
+        "......OMLOOMLO..",
+        ".OO..OLLLLLLLO..",
+        "CCOO.OLEKELEKO..",
+        ".CMMOOMCCCCWKOO.",
+        "..OMMOMLMMMCCDO.",
+        "...OMMLMMMMMDO..",
+        "...OMLLMMMMMDO..",
+        "...ODLMLLCCCDO..",
+        "....ODM..MM.DO..",
+        "....OM.O.O.MO...",
+        "....K..K.K..K...",
+        "....O..O.O..O..."
+    )
+
+    private val FoxSleep = arrayOf(
+        ".............Z..",
+        "............Z...",
+        ".......OK..KO...",
+        "......OMLOOMLO..",
+        "....OOLLLLLLLO..",
+        "..CCMMOMDMMMDDO.",
+        "..CCMMMLCCCWKOO.",
+        "..OMMMLMMMMMDO..",
+        "...ODLMLLCCCDO..",
+        "...ODDDMMDDDMO..",
+        "....OOOOOOOOO...",
+        "................",
+        "................"
+    )
+
+    // -------------------------------------------------------------------------
+    // 16x13 2D Pixel Hop Bunny (tall pink ears, fluffy cotton tail, bouncy hop)
+    // -------------------------------------------------------------------------
+    private val BunnyWalk0 = arrayOf(
+        "......OO..OO....",
+        "......OPO.OPO...",
+        "......OPLOOPO...",
+        "......OMMLLMO...",
+        ".....OLLLLLLMO..",
+        ".....OLLKWKLMO..",
+        "..WW.OMLPPPLMO..",
+        ".WWWOOMLLLLMMO..",
+        ".OWWOOMLLMMMDO..",
+        "..OO.ODMMLMMDO..",
+        ".....O.OM.O.MO..",
+        ".....O..O...O...",
+        ".....O..O...O..."
+    )
+
+    private val BunnyWalk1 = arrayOf(
+        ".....OO..OO.....",
+        ".....OPO.OPO....",
+        ".....OPLOOPO....",
+        "......OMMLLMO...",
+        ".....OLLLLLLMO..",
+        ".....OLLKWKLMO..",
+        ".WW..OMLPPPLMO..",
+        ".WWWOOMLLLLMMO..",
+        "..WWOOMLLMMMDO..",
+        "....O.DMMLMMDO..",
+        "...O...O..O..O..",
+        "................",
+        "................"
+    )
+
+    private val BunnySleep = arrayOf(
+        ".............Z..",
+        "............Z...",
+        ".....OOO.OOO....",
+        "....OPPLOPPLO...",
+        "....OMMLLLLMO...",
+        "..WWOOLDDLLDMO..",
+        ".WWWOMLPPPLMMO..",
+        "..OOOMLLLLMMDO..",
+        "...ODMMLLMMMDO..",
+        "....OOOOOOOOO...",
+        "................",
+        "................",
+        "................"
+    )
+
+    // -------------------------------------------------------------------------
+    // 16x13 2D Pixel Astronaut (reflective cyan visor + flickering jetpack)
+    // -------------------------------------------------------------------------
+    private val AstroWalk0 = arrayOf(
+        ".....OOOOOO.....",
+        "...OOWWLLLLMOO..",
+        "...OWWLVVVGGOO..",
+        "...OLLVVVVGGOO..",
+        "..OOMLMRMMRMDO..",
+        ".ODDOLLLLLLLMDO.",
+        ".ODDOLMLMMLMDO..",
+        ".ODDOLMLMMLMDO..",
+        ".FE..OOMMMMMO...",
+        "..F..O.OL.LO.O..",
+        ".....O.OD.DO.O..",
+        ".....O..O.O..O..",
+        ".....O..O.O..O.."
+    )
+
+    private val AstroWalk1 = arrayOf(
+        ".....OOOOOO.....",
+        "...OOWWLLLLMOO..",
+        "...OWWLVVVGGOO..",
+        "...OLLVVVVGGOO..",
+        "..OOMLMRMMRMDO..",
+        ".ODDOLLLLLLLMDO.",
+        ".ODDOLMLMMLMDO..",
+        ".ODDOLMLMMLMDO..",
+        ".EF..OOMMMMMO...",
+        ".E...O..OL.LO...",
+        ".....O..OD.DO...",
+        "......O.O.O.O...",
+        "......O.O.O.O..."
+    )
+
+    // -------------------------------------------------------------------------
+    // 16x13 2D Pixel Mini Dino (emerald T-Rex, glowing dorsal spikes, yellow belly)
+    // -------------------------------------------------------------------------
+    private val DinoWalk0 = arrayOf(
+        ".......OOOOOO...",
+        "......OSSSSMMO..",
+        ".....OSLLLLMMO..",
+        ".....OMLMKWLMO..",
+        ".....OMLMMMMWO..",
+        ".....OMMMMMDOO..",
+        "O...OSLMMMCCDO..",
+        "OO.OSSMMMMCCDO..",
+        ".OOMLMMMMMCCDO..",
+        "..OODMMMMMMCDO..",
+        "...O.OM.O.CMO...",
+        "...O..O...O.O...",
+        "...O..O...O.O..."
+    )
+
+    private val DinoWalk1 = arrayOf(
+        ".......OOOOOO...",
+        "......OSSSSMMO..",
+        ".....OSLLLLMMO..",
+        ".....OMLMKWLMO..",
+        ".....OMLMMMMWO..",
+        ".....OMMMMMDOO..",
+        ".O..OSLMMMCCDO..",
+        ".OOOSSMMMMCCDO..",
+        "..OMLMMMMMCCDO..",
+        "..OODMMMMMMCDO..",
+        "....OM.O.CM.O...",
+        "....O..O.O..O...",
+        "....O..O.O..O..."
+    )
+
+    private val DinoSleep = arrayOf(
+        ".............Z..",
+        "............Z...",
+        ".......OOOOOO...",
+        "......OSSSSMMO..",
+        ".....OSLLLLMMO..",
+        ".....OMLDDDDMO..",
+        "....OSLMMMCCDO..",
+        "..OOSSMMMMCCDO..",
+        "..OMLMMMMMCCDO..",
+        "..OODMMCMMMCDO..",
+        "...OOOOOOOOOO...",
+        "................",
+        "................"
+    )
+
     fun gridWidth(petStyle: NotchPetStyle): Int = when (petStyle) {
-        NotchPetStyle.CYBER_CAT -> 16
-        NotchPetStyle.GHOST -> 16
         NotchPetStyle.ORB -> 10
         NotchPetStyle.NONE -> 0
+        else -> 16
     }
 
     fun gridHeight(petStyle: NotchPetStyle): Int = when (petStyle) {
-        NotchPetStyle.CYBER_CAT -> 13
-        NotchPetStyle.GHOST -> 13
         NotchPetStyle.ORB -> 9
         NotchPetStyle.NONE -> 0
+        else -> 13
     }
 
     /**
@@ -385,6 +750,30 @@ object PixelPetSprites {
                 val frame = if (frameIndex % 2 == 0) OrbFrame0 else OrbFrame1
                 frame to OrbPalette
             }
+            NotchPetStyle.SHIBA -> {
+                val frame = if (isSleeping) ShibaSleep else if (frameIndex % 2 == 0) ShibaWalk0 else ShibaWalk1
+                frame to ShibaPalette
+            }
+            NotchPetStyle.PENGUIN -> {
+                val frame = if (isSleeping) PenguinSleep else if (frameIndex % 2 == 0) PenguinWalk0 else PenguinWalk1
+                frame to PenguinPalette
+            }
+            NotchPetStyle.FOX -> {
+                val frame = if (isSleeping) FoxSleep else if (frameIndex % 2 == 0) FoxWalk0 else FoxWalk1
+                frame to FoxPalette
+            }
+            NotchPetStyle.BUNNY -> {
+                val frame = if (isSleeping) BunnySleep else if (frameIndex % 2 == 0) BunnyWalk0 else BunnyWalk1
+                frame to BunnyPalette
+            }
+            NotchPetStyle.ASTRONAUT -> {
+                val frame = if (frameIndex % 2 == 0) AstroWalk0 else AstroWalk1
+                frame to AstroPalette
+            }
+            NotchPetStyle.DINOSAUR -> {
+                val frame = if (isSleeping) DinoSleep else if (frameIndex % 2 == 0) DinoWalk0 else DinoWalk1
+                frame to DinoPalette
+            }
             NotchPetStyle.NONE -> return
         }
 
@@ -417,12 +806,17 @@ object PixelPetSprites {
             }
         }
 
-        if (wearingHeadphones && !isSleeping && petStyle != NotchPetStyle.ORB) {
-            val bandColor = (if (petStyle == NotchPetStyle.CYBER_CAT) Color(0xFF38BDF8) else Color(0xFFA78BFA)).copy(alpha = alpha)
+        if (wearingHeadphones && !isSleeping && petStyle != NotchPetStyle.ORB && petStyle != NotchPetStyle.ASTRONAUT) {
+            val bandColor = when (petStyle) {
+                NotchPetStyle.CYBER_CAT, NotchPetStyle.SHIBA -> Color(0xFF38BDF8)
+                NotchPetStyle.GHOST -> Color(0xFFA78BFA)
+                NotchPetStyle.BUNNY -> Color(0xFFF472B6)
+                NotchPetStyle.DINOSAUR -> Color(0xFFFACC15)
+                else -> Color(0xFF38BDF8)
+            }.copy(alpha = alpha)
             val cupHighlight = Color.White.copy(alpha = 0.85f * alpha)
-            val headCols = if (petStyle == NotchPetStyle.CYBER_CAT) 5..11 else 4..10
-            val headRow = if (petStyle == NotchPetStyle.CYBER_CAT) 1 else 0
-            // Crisp over-the-head band
+            val headCols = 5..11
+            val headRow = if (petStyle == NotchPetStyle.GHOST || petStyle == NotchPetStyle.PENGUIN) 0 else 1
             for (c in headCols) {
                 val mappedC = if (facingRight) c else (cols - 1 - c)
                 drawRect(
@@ -431,10 +825,9 @@ object PixelPetSprites {
                     size = cellSize
                 )
             }
-            // Left & right earcups
-            val earRow = if (petStyle == NotchPetStyle.CYBER_CAT) 4 else 4
-            val leftEarCol = if (petStyle == NotchPetStyle.CYBER_CAT) 4 else 0
-            val rightEarCol = if (petStyle == NotchPetStyle.CYBER_CAT) 12 else 11
+            val earRow = 4
+            val leftEarCol = if (petStyle == NotchPetStyle.GHOST) 0 else 4
+            val rightEarCol = if (petStyle == NotchPetStyle.GHOST) 11 else 12
             listOf(leftEarCol, rightEarCol).forEach { ec ->
                 val mappedC = if (facingRight) ec else (cols - 1 - ec)
                 drawRect(
@@ -527,7 +920,7 @@ fun PixelPetShowcasePreview(
                         pixelSizePx = step,
                         frameIndex = if (reducedMotion) 0 else tick + 1,
                         facingRight = false,
-                        isSleeping = petStyle != NotchPetStyle.ORB && ((tick / 12) % 2 == 1),
+                        isSleeping = petStyle != NotchPetStyle.ORB && petStyle != NotchPetStyle.ASTRONAUT && ((tick / 12) % 2 == 1),
                         isJumping = false,
                         wearingHeadphones = true,
                         accentColor = accentColor,
@@ -541,6 +934,12 @@ fun PixelPetShowcasePreview(
                 NotchPetStyle.CYBER_CAT -> "Tabby 2D • Blink & Tail"
                 NotchPetStyle.GHOST -> "Spirit 2D • Float & Wisp"
                 NotchPetStyle.ORB -> "Orb 2D • Shaded Pulse"
+                NotchPetStyle.SHIBA -> "Shiba 2D • Collar & Wag"
+                NotchPetStyle.PENGUIN -> "Penguin 2D • Tuxedo Waddle"
+                NotchPetStyle.FOX -> "Fox 2D • Bushy Trot"
+                NotchPetStyle.BUNNY -> "Bunny 2D • Bouncy Hop"
+                NotchPetStyle.ASTRONAUT -> "Astro 2D • Low-G Walk"
+                NotchPetStyle.DINOSAUR -> "Dino 2D • Stomp & Ridge"
                 NotchPetStyle.NONE -> ""
             },
             color = Color(0xFF9CA3AF),

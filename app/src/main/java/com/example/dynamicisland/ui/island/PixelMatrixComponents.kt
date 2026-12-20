@@ -253,11 +253,9 @@ fun BatchedPixelMatrixCanvas(
         violetTrailPoints.clear()
         sparkleHeadPoints.clear()
 
-        val cutoutPx = cutoutExclusionWidthDp.dp.toPx()
-        val cutoutPad = if (cutoutPx > 0f) 2.5.dp.toPx() else 0f
-        val centerX = size.width / 2f
-        val cutoutLeft = centerX - cutoutPx / 2f - cutoutPad
-        val cutoutRight = centerX + cutoutPx / 2f + cutoutPad
+        // Full-width pill rendering: camera cutout safe zone removed.
+        val cutoutPx = 0f
+        val cutoutRight = 0f
 
         if (shouldDrawRibbon) {
             val edgePadX = 15.dp.toPx()
@@ -275,8 +273,6 @@ fun BatchedPixelMatrixCanvas(
             for (i in 0..pixelCount) {
                 val normX = i.toFloat() / pixelCount.coerceAtLeast(1)
                 val x = edgePadX + normX * usableW
-                // Strictly stay outside camera cutout no-go zone
-                if (cutoutPx > 0f && x in cutoutLeft..cutoutRight) continue
 
                 val distA = circularDist(normX, packetA)
                 val distB = circularDist(normX, packetB)
@@ -368,11 +364,7 @@ fun BatchedPixelMatrixCanvas(
             // Reserve clean vertical margin when Pixel Flow Ribbon is active so the pet never collides with top/bottom pixels
             val verticalClearance = if (shouldDrawRibbon) 10.dp.toPx() else 6.dp.toPx()
             val maxPetHeightPx = (size.height - verticalClearance).coerceAtLeast(14.dp.toPx())
-            val availableWingW = if (cutoutPx > 0f) {
-                (size.width - cutoutRight - 10.dp.toPx()).coerceAtLeast(18.dp.toPx())
-            } else {
-                (size.width - 24.dp.toPx()).coerceAtLeast(24.dp.toPx())
-            }
+            val availableWingW = (size.width - 20.dp.toPx()).coerceAtLeast(24.dp.toPx())
             val pixelSizeByH = maxPetHeightPx / gridH.coerceAtLeast(1)
             val pixelSizeByW = availableWingW / gridW.coerceAtLeast(1)
             val pixelSizePx = minOf(pixelSizeByH, pixelSizeByW, 2.05.dp.toPx()).coerceAtLeast(1.0.dp.toPx())
@@ -380,19 +372,20 @@ fun BatchedPixelMatrixCanvas(
             val spriteH = gridH * pixelSizePx
 
             val safeMarginX = 9.dp.toPx()
-            val (minX, maxX) = if (cutoutPx > 0f) {
-                val wingStart = (cutoutRight + 3.dp.toPx()).coerceAtMost((size.width - spriteW - 4.dp.toPx()).coerceAtLeast(0f))
-                val wingEnd = (size.width - safeMarginX - spriteW).coerceAtLeast(wingStart)
-                wingStart to wingEnd
-            } else {
-                val m = safeMarginX.coerceAtMost(((size.width - spriteW) * 0.5f).coerceAtLeast(0f))
-                m to (size.width - safeMarginX - spriteW).coerceAtLeast(m)
-            }
-            val floatBob = if (reducedMotion) 0f else {
+            val m = safeMarginX.coerceAtMost(((size.width - spriteW) * 0.5f).coerceAtLeast(0f))
+            val minX = m
+            val maxX = (size.width - safeMarginX - spriteW).coerceAtLeast(m)
+            val floatBob = if (reducedMotion || isPetSleeping) 0f else {
                 when (petStyle) {
-                    NotchPetStyle.GHOST -> sin(pulsePhase * 1.15f) * 1.0.dp.toPx()
-                    NotchPetStyle.CYBER_CAT -> if (isPetSleeping) 0f else sin(pulsePhase * 2.0f) * 0.35.dp.toPx()
+                    NotchPetStyle.GHOST -> sin(pulsePhase * 1.15f) * 1.15.dp.toPx()
+                    NotchPetStyle.CYBER_CAT -> sin(pulsePhase * 2.0f) * 0.35.dp.toPx()
                     NotchPetStyle.ORB -> sin(pulsePhase * 1.4f) * 0.85.dp.toPx()
+                    NotchPetStyle.SHIBA -> abs(sin(pulsePhase * 2.6f)) * -0.8.dp.toPx()
+                    NotchPetStyle.PENGUIN -> abs(sin(pulsePhase * 3.0f)) * -0.55.dp.toPx()
+                    NotchPetStyle.FOX -> abs(sin(pulsePhase * 2.8f)) * -0.7.dp.toPx()
+                    NotchPetStyle.BUNNY -> abs(sin(pulsePhase * 2.3f)) * -1.8.dp.toPx()
+                    NotchPetStyle.ASTRONAUT -> sin(pulsePhase * 0.95f) * 1.35.dp.toPx()
+                    NotchPetStyle.DINOSAUR -> abs(sin(pulsePhase * 2.1f)) * -0.5.dp.toPx()
                     NotchPetStyle.NONE -> 0f
                 }
             }

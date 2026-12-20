@@ -80,6 +80,13 @@ fun DarkGlassSurface(
     customBorderColor: Color? = null,
     customBorderSecondaryColor: Color? = null,
     borderGradientEnabled: Boolean = false,
+    surfaceProgress: Float? = null,
+    compactSurfaceColor: Color = AmoledBlack,
+    expandedSurfaceColor: Color = CharcoalPanel,
+    compactBorderColor: Color = CharcoalBorder,
+    expandedBorderColor: Color = CharcoalBorder,
+    compactElevationDp: Dp = 6.dp,
+    expandedElevationDp: Dp = 14.dp,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -96,6 +103,16 @@ fun DarkGlassSurface(
         animationSpec = AnimationEngine.accentColorSpec(reducedMotion),
         label = "island_surface_color"
     )
+    val resolvedSurfaceColor = if (surfaceProgress != null && !isDragHighlighted) {
+        lerpOpaque(compactSurfaceColor, expandedSurfaceColor, surfaceProgress)
+    } else {
+        animatedSurface
+    }
+    val resolvedBorderBaseColor = if (surfaceProgress != null) {
+        lerpOpaque(compactBorderColor, expandedBorderColor, surfaceProgress)
+    } else {
+        tokens.borderColor
+    }
 
     val effectiveHighlight = if (showGlow || isDragHighlighted || accentFlashProgress > 0.02f) {
         (glowIntensity.coerceIn(0f, 1f) * 0.55f + accentFlashProgress.coerceIn(0f, 1f) * 0.45f)
@@ -121,14 +138,14 @@ fun DarkGlassSurface(
             val blend = if (isDragHighlighted) ElectricCyan else animatedAccent
             Brush.linearGradient(
                 colors = listOf(
-                    lerpOpaque(tokens.borderColor, blend, 0.35f + effectiveHighlight * 0.45f),
-                    lerpOpaque(tokens.borderColor, OriginViolet, effectiveHighlight * 0.30f),
-                    tokens.borderColor
+                    lerpOpaque(resolvedBorderBaseColor, blend, 0.35f + effectiveHighlight * 0.45f),
+                    lerpOpaque(resolvedBorderBaseColor, OriginViolet, effectiveHighlight * 0.30f),
+                    resolvedBorderBaseColor
                 )
             )
         }
         else -> {
-            Brush.linearGradient(colors = listOf(tokens.borderColor, tokens.borderColor))
+            Brush.linearGradient(colors = listOf(resolvedBorderBaseColor, resolvedBorderBaseColor))
         }
     }
 
@@ -137,8 +154,8 @@ fun DarkGlassSurface(
         else -> borderWidthDp
     }
 
-    val shadowElevation by animateDpAsState(
-        targetValue = if (isPureBlack) 6.dp else 12.dp,
+    val animatedElevation by animateDpAsState(
+        targetValue = if (isPureBlack) compactElevationDp else expandedElevationDp,
         animationSpec = AnimationEngine.dpMorphSpec(
             reducedMotion = reducedMotion,
             speedMultiplier = speedMultiplier,
@@ -146,6 +163,11 @@ fun DarkGlassSurface(
         ),
         label = "island_shadow_elevation"
     )
+    val shadowElevation = if (surfaceProgress != null) {
+        androidx.compose.ui.unit.lerp(compactElevationDp, expandedElevationDp, surfaceProgress.coerceIn(0f, 1f))
+    } else {
+        animatedElevation
+    }
 
     val showFxBorder = customBorderColor == null &&
         clampedBorderPx > 0.05f &&
@@ -162,7 +184,7 @@ fun DarkGlassSurface(
                 spotColor = AmoledBlack
             )
             .clip(shape)
-            .background(animatedSurface)
+            .background(resolvedSurfaceColor)
             .then(
                 if (hasVisibleBorder) {
                     Modifier.border(

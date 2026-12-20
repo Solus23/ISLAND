@@ -1,11 +1,13 @@
 package com.example.dynamicisland.ui.settings
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.domain.model.IslandPreferences
@@ -132,15 +136,20 @@ fun HomeScreen(
         else -> "Tap to enable"
     }
 
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .testTag("home_screen"),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .testTag("home_screen")
     ) {
-        // Minimal porcelain header
-        item {
+        // Fixed pinned preview header — dashboard controls scroll smoothly underneath.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(2f)
+                .background(neu.base)
+                .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -168,11 +177,8 @@ fun HomeScreen(
                     inactiveColor = if (!permissions.coreOverlayReady) neu.danger else neu.mutedInk
                 )
             }
-        }
 
-        // Hero recessed phone-bezel preview stage
-        item {
-            BubblyEntrance(delayMs = 0) {
+            Box(modifier = Modifier.testTag("home_pinned_preview")) {
                 IslandPreviewStage(
                     uiState = uiState,
                     prefs = prefs,
@@ -182,12 +188,29 @@ fun HomeScreen(
                     onSwipeSwitchActivity = onSwipeSwitchActivity,
                     onSwipeDismiss = onSwipeDismiss,
                     onCollapseOutside = onCollapseOutside,
+                    compactHeight = true,
                     accessibilityActionsAvailable = accessibilityRunning,
                     onToggleIdleHub = onToggleIdleHub,
                     onAutoCollapseInteraction = onAutoCollapseInteraction
                 )
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(neu.border.copy(alpha = 0.65f))
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds()
+                .testTag("home_settings_list"),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
 
         // One-tap Animation FX Mode strip (Bubbly / Gaming RGB / Anime Aura / Magical / Classic)
         item {
@@ -438,6 +461,7 @@ fun HomeScreen(
         }
 
         item { Spacer(Modifier.height(4.dp)) }
+        }
     }
 }
 
