@@ -149,7 +149,7 @@ fun AiBrainHubScreen(
                     Text("Multi-Agent Orchestrator", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = neu.ink)
                 }
                 Text(
-                    text = "Routes prompts across 7 logical specialist roles using your single active Gemini session. Active: ${activeAgentRole.label}",
+                    text = "Routes prompts across 7 logical specialist roles using your active AI provider & model. Active: ${activeAgentRole.label}",
                     style = MaterialTheme.typography.bodySmall,
                     color = neu.mutedInk
                 )
@@ -211,7 +211,7 @@ fun AiBrainHubScreen(
                     enabled = interpInput.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().testTag("interpreter_send_btn")
                 ) {
-                    Text("Translate via Gemini", maxLines = 1)
+                    Text("Translate via Active AI", maxLines = 1)
                 }
             }
         }

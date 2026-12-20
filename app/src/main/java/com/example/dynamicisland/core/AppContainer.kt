@@ -76,6 +76,7 @@ class AppContainer(val appContext: Context) {
 
     val secureApiKeyStore = SecureApiKeyStore(appContext)
     val geminiRestClient = GeminiRestClient()
+    val multiProviderAiClient = com.example.dynamicisland.ai.MultiProviderAiClient(geminiRestClient = geminiRestClient)
     val geminiToolExecutor = GeminiDeviceToolExecutor(
         context = appContext,
         activityManager = activityManager,
@@ -86,7 +87,7 @@ class AppContainer(val appContext: Context) {
     val geminiAgentEngine = GeminiAgentEngine(
         context = appContext,
         keyStore = secureApiKeyStore,
-        restClient = geminiRestClient,
+        multiProviderClient = multiProviderAiClient,
         toolExecutor = geminiToolExecutor,
         activityManager = activityManager,
         prefsProvider = { currentPreferences },

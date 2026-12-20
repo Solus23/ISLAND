@@ -225,7 +225,7 @@ fun SettingsScreen(
                     color = neu.mutedInk
                 )
                 NeumorphicPillButton(
-                    text = "Open Gemini AI Agent",
+                    text = "Open AI Providers & Agent",
                     icon = Icons.Rounded.RocketLaunch,
                     emphasized = true,
                     onClick = onOpenAiAgent,

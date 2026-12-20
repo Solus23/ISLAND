@@ -358,9 +358,12 @@ data class IslandPreferences(
     // Music expanded cover-art backdrop
     val showExpandedMediaBackdrop: Boolean = true,
 
-    // Non-secret Gemini AI Assistant & Wake Word settings (API key is stored separately in Android Keystore)
+    // Non-secret AI Assistant & Wake Word settings (API keys are stored separately in Android Keystore)
     val wakeWordEnabled: Boolean = false,
     val wakePhrase: String = "Hey Island",
+    val aiProviderId: String = "GEMINI",
+    val aiCustomBaseUrl: String = "",
+    val aiProviderModelsJson: String = "{}",
     val aiAgentModel: String = "gemini-3.8-flash",
     val aiLiveModel: String = "gemini-live-1",
     val aiSpeakReplies: Boolean = true,

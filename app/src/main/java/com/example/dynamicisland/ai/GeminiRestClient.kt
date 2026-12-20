@@ -73,6 +73,52 @@ class GeminiRestClient(
         generateContent(apiKey.trim(), normalizeModelName(model), payload)
     }
 
+    suspend fun listModels(apiKey: String): Result<List<DiscoveredAiModel>> = withContext(Dispatchers.IO) {
+        val cleanedKey = apiKey.trim()
+        if (cleanedKey.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Enter a Gemini API key first."))
+        }
+        val collected = mutableListOf<DiscoveredAiModel>()
+        var pageToken: String? = null
+        var pages = 0
+        runCatching {
+            while (pages < 3) {
+                pages++
+                val url = buildString {
+                    append(BASE_URL)
+                    append("?pageSize=100")
+                    if (!pageToken.isNullOrBlank()) {
+                        append("&pageToken=")
+                        append(java.net.URLEncoder.encode(pageToken, Charsets.UTF_8.name()))
+                    }
+                }
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("x-goog-api-key", cleanedKey)
+                    .get()
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val apiMsg = parseApiError(raw) ?: "HTTP ${response.code}"
+                        throw IllegalStateException(AiProviderUtils.sanitizeErrorMessage(apiMsg, cleanedKey))
+                    }
+                    val (models, nextToken) = parseListModelsPage(raw)
+                    collected.addAll(models)
+                    pageToken = nextToken
+                }
+                if (pageToken.isNullOrBlank()) break
+            }
+            collected
+                .distinctBy { it.id }
+                .sortedWith(
+                    compareByDescending<DiscoveredAiModel> { it.id.contains("gemini", ignoreCase = true) }
+                        .thenByDescending { it.isLiveCapable }
+                        .thenBy { it.id.lowercase() }
+                )
+        }
+    }
+
     private fun generateContent(apiKey: String, model: String, payload: JSONObject): GeminiRestResult {
         if (apiKey.isBlank()) {
             return GeminiRestResult.Error("No Gemini API key saved yet.")
@@ -90,13 +136,13 @@ class GeminiRestClient(
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val apiMsg = parseApiError(raw) ?: "HTTP ${response.code}"
-                    GeminiRestResult.Error(apiMsg, response.code)
+                    GeminiRestResult.Error(AiProviderUtils.sanitizeErrorMessage(apiMsg, apiKey), response.code)
                 } else {
                     parseGenerateContentResponse(raw)
                 }
             }
         }.getOrElse { err ->
-            GeminiRestResult.Error(err.message ?: "Network error contacting Gemini API.")
+            GeminiRestResult.Error(AiProviderUtils.sanitizeErrorMessage(err.message ?: "Network error contacting Gemini API.", apiKey))
         }
     }
 
@@ -128,6 +174,42 @@ class GeminiRestClient(
             if (tools.length() > 0) {
                 put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
             }
+        }
+
+        fun parseListModelsPage(rawJson: String): Pair<List<DiscoveredAiModel>, String?> {
+            val root = JSONObject(rawJson)
+            val arr = root.optJSONArray("models") ?: JSONArray()
+            val out = mutableListOf<DiscoveredAiModel>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("name").removePrefix("models/").trim()
+                if (id.isBlank()) continue
+                val methodsArr = obj.optJSONArray("supportedGenerationMethods") ?: JSONArray()
+                val methods = buildSet {
+                    for (m in 0 until methodsArr.length()) {
+                        add(methodsArr.optString(m).lowercase())
+                    }
+                }
+                val supportsGenerate = methods.contains("generatecontent")
+                val isLive = methods.contains("bidigeneratecontent") || id.contains("live", ignoreCase = true)
+                if (!supportsGenerate && !isLive) continue
+                val displayName = obj.optString("displayName").ifBlank { id }
+                val inputLimit = obj.optInt("inputTokenLimit", -1).takeIf { it > 0 }
+                out.add(
+                    DiscoveredAiModel(
+                        id = id,
+                        displayName = displayName,
+                        ownedBy = "google",
+                        description = obj.optString("description").take(140),
+                        isFree = false,
+                        contextLength = inputLimit,
+                        isLiveCapable = isLive,
+                        supportsGenerate = supportsGenerate
+                    )
+                )
+            }
+            val nextPage = root.optString("nextPageToken").takeIf { it.isNotBlank() }
+            return out to nextPage
         }
 
         fun parseGenerateContentResponse(rawJson: String): GeminiRestResult {

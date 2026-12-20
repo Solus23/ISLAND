@@ -6,8 +6,12 @@ import android.view.DisplayCutout
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.dynamicisland.ai.AiProvider
+import com.example.dynamicisland.ai.AiProviderUtils
+import com.example.dynamicisland.ai.DiscoveredAiModel
 import com.example.dynamicisland.ai.GeminiAgentUiState
 import com.example.dynamicisland.ai.GeminiLiveUiState
+import com.example.dynamicisland.ai.ModelTestResult
 import com.example.dynamicisland.ai.WakeWordService
 import com.example.dynamicisland.ai.expansion.AiConversationRecord
 import com.example.dynamicisland.ai.expansion.AiMemoryEntry
@@ -79,10 +83,19 @@ class MainViewModel(
     val liveState: StateFlow<GeminiLiveUiState> = container.geminiLiveClient.state
     val wakeWordRunning: StateFlow<Boolean> = WakeWordService.isRunning
 
-    private val _hasSavedApiKey = MutableStateFlow(container.secureApiKeyStore.hasApiKey())
+    private val _activeAiProvider = MutableStateFlow(AiProvider.GEMINI)
+    val activeAiProvider: StateFlow<AiProvider> = _activeAiProvider.asStateFlow()
+
+    private val _configuredProviders = MutableStateFlow(container.secureApiKeyStore.configuredProviders())
+    val configuredProviders: StateFlow<Set<AiProvider>> = _configuredProviders.asStateFlow()
+
+    private val _hasGeminiApiKey = MutableStateFlow(container.secureApiKeyStore.hasApiKey(AiProvider.GEMINI))
+    val hasGeminiApiKey: StateFlow<Boolean> = _hasGeminiApiKey.asStateFlow()
+
+    private val _hasSavedApiKey = MutableStateFlow(container.secureApiKeyStore.hasApiKey(AiProvider.GEMINI))
     val hasSavedApiKey: StateFlow<Boolean> = _hasSavedApiKey.asStateFlow()
 
-    private val _maskedKeySuffix = MutableStateFlow(container.secureApiKeyStore.maskedSuffix())
+    private val _maskedKeySuffix = MutableStateFlow(container.secureApiKeyStore.maskedSuffix(AiProvider.GEMINI))
     val maskedKeySuffix: StateFlow<String> = _maskedKeySuffix.asStateFlow()
 
     private val _isValidatingKey = MutableStateFlow(false)
@@ -90,6 +103,24 @@ class MainViewModel(
 
     private val _keyValidationMessage = MutableStateFlow<String?>(null)
     val keyValidationMessage: StateFlow<String?> = _keyValidationMessage.asStateFlow()
+
+    private val _discoveredModels = MutableStateFlow<List<DiscoveredAiModel>>(emptyList())
+    val discoveredModels: StateFlow<List<DiscoveredAiModel>> = _discoveredModels.asStateFlow()
+
+    private val _isLoadingModels = MutableStateFlow(false)
+    val isLoadingModels: StateFlow<Boolean> = _isLoadingModels.asStateFlow()
+
+    private val _modelsError = MutableStateFlow<String?>(null)
+    val modelsError: StateFlow<String?> = _modelsError.asStateFlow()
+
+    private val _modelTestResults = MutableStateFlow<Map<String, ModelTestResult>>(emptyMap())
+    val modelTestResults: StateFlow<Map<String, ModelTestResult>> = _modelTestResults.asStateFlow()
+
+    private val _testingModelId = MutableStateFlow<String?>(null)
+    val testingModelId: StateFlow<String?> = _testingModelId.asStateFlow()
+
+    private val providerModelCache = mutableMapOf<AiProvider, List<DiscoveredAiModel>>()
+    private val providerTestCache = mutableMapOf<AiProvider, MutableMap<String, ModelTestResult>>()
 
     val studioRules: StateFlow<List<AnimationRuleConfig>> = container.animationEventManager.rules
     val studioProfiles: StateFlow<List<IslandProfileConfig>> = container.animationEventManager.profiles
@@ -590,54 +621,236 @@ class MainViewModel(
         container.activityManager.collapse()
     }
 
+    fun syncAiProviderFromPrefs(prefs: IslandPreferences) {
+        val provider = AiProvider.fromId(prefs.aiProviderId)
+        if (_activeAiProvider.value != provider) {
+            _activeAiProvider.value = provider
+            refreshKeyIndicators(provider)
+            _discoveredModels.value = providerModelCache[provider].orEmpty()
+            _modelTestResults.value = providerTestCache[provider]?.toMap().orEmpty()
+            _modelsError.value = null
+            _keyValidationMessage.value = null
+        } else {
+            refreshKeyIndicators(provider)
+        }
+    }
+
+    fun selectAiProvider(provider: AiProvider) {
+        _activeAiProvider.value = provider
+        updatePreferences { it.copy(aiProviderId = provider.id) }
+        refreshKeyIndicators(provider)
+        _keyValidationMessage.value = null
+        _modelsError.value = null
+        _discoveredModels.value = providerModelCache[provider].orEmpty()
+        _modelTestResults.value = providerTestCache[provider]?.toMap().orEmpty()
+        if (container.secureApiKeyStore.hasApiKey(provider) && providerModelCache[provider].isNullOrEmpty()) {
+            refreshAvailableModels()
+        }
+    }
+
+    fun selectedAgentModelFor(provider: AiProvider, prefs: IslandPreferences = preferences.value): String {
+        val map = AiProviderUtils.decodeProviderModels(prefs.aiProviderModelsJson)
+        val stored = map[provider.id]
+        return when {
+            !stored.isNullOrBlank() -> stored
+            provider == AiProvider.GEMINI -> prefs.aiAgentModel.ifBlank { provider.defaultModel }
+            else -> provider.defaultModel
+        }
+    }
+
+    fun selectAgentModel(provider: AiProvider, modelId: String) {
+        val clean = modelId.trim().take(120)
+        if (clean.isEmpty()) return
+        updatePreferences { p ->
+            val updatedMap = AiProviderUtils.decodeProviderModels(p.aiProviderModelsJson).toMutableMap()
+            updatedMap[provider.id] = clean
+            val encoded = AiProviderUtils.encodeProviderModels(updatedMap)
+            if (provider == AiProvider.GEMINI) {
+                p.copy(aiAgentModel = clean, aiProviderModelsJson = encoded)
+            } else {
+                p.copy(aiProviderModelsJson = encoded)
+            }
+        }
+    }
+
     fun saveApiKey(rawKey: String) {
+        val provider = _activeAiProvider.value
         val cleaned = rawKey.trim()
         if (cleaned.isEmpty()) {
             _keyValidationMessage.value = "API key cannot be empty."
             return
         }
-        val persistedSecurely = container.secureApiKeyStore.saveApiKey(cleaned)
-        _hasSavedApiKey.value = container.secureApiKeyStore.hasApiKey()
-        _maskedKeySuffix.value = container.secureApiKeyStore.maskedSuffix()
+        val persistedSecurely = container.secureApiKeyStore.saveApiKey(provider, cleaned)
+        refreshKeyIndicators(provider)
+        providerModelCache.remove(provider)
+        providerTestCache.remove(provider)
+        _modelTestResults.value = emptyMap()
         _keyValidationMessage.value = if (persistedSecurely) {
-            "Key encrypted & saved locally."
+            "Key encrypted & saved for ${provider.displayName}. Loading models…"
         } else {
-            "Key kept in memory only (Keystore unavailable)."
+            "Key kept in memory only (Keystore unavailable). Loading models…"
         }
-        _statusBannerMessage.value = _keyValidationMessage.value
+        _statusBannerMessage.value = "${provider.shortLabel} key saved."
+        refreshAvailableModels(rawInputOrSaved = cleaned)
     }
 
-    fun validateApiKey(rawInputOrSaved: String) {
-        val candidate = rawInputOrSaved.trim().ifBlank { container.secureApiKeyStore.getApiKey().orEmpty() }
+    fun refreshAvailableModels(rawInputOrSaved: String = "") {
+        val provider = _activeAiProvider.value
+        val candidate = rawInputOrSaved.trim().ifBlank { container.secureApiKeyStore.getApiKey(provider).orEmpty() }
         if (candidate.isBlank()) {
-            _keyValidationMessage.value = "Enter or save a Gemini API key first."
+            _modelsError.value = "Enter or save a ${provider.displayName} API key first."
             return
         }
-        _isValidatingKey.value = true
-        _keyValidationMessage.value = "Validating with Gemini API…"
+        val customUrl = preferences.value.aiCustomBaseUrl
+        _isLoadingModels.value = true
+        _modelsError.value = null
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                container.geminiRestClient.validateApiKey(
+                container.multiProviderAiClient.listModels(
+                    provider = provider,
                     apiKey = candidate,
-                    model = preferences.value.aiAgentModel
+                    customBaseUrl = customUrl
                 )
             }
-            _isValidatingKey.value = false
-            _keyValidationMessage.value = result.fold(
-                onSuccess = { msg -> "Key valid: $msg" },
-                onFailure = { err -> "Validation failed: ${err.message ?: "check key & network"}" }
+            _isLoadingModels.value = false
+            result.fold(
+                onSuccess = { models ->
+                    providerModelCache[provider] = models
+                    if (_activeAiProvider.value == provider) {
+                        _discoveredModels.value = models
+                        _modelsError.value = null
+                        val currentModel = selectedAgentModelFor(provider)
+                        val shouldAutoPick = currentModel.isBlank() ||
+                            (models.none { it.id == currentModel } && currentModel == provider.defaultModel)
+                        if (shouldAutoPick) {
+                            val pick = models.firstOrNull { it.supportsGenerate && it.isFree }
+                                ?: models.firstOrNull { it.supportsGenerate }
+                                ?: models.firstOrNull()
+                            if (pick != null) selectAgentModel(provider, pick.id)
+                        }
+                        _keyValidationMessage.value = "Key valid: loaded ${models.size} models for ${provider.shortLabel}."
+                    }
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Could not load models."
+                    if (_activeAiProvider.value == provider) {
+                        _modelsError.value = msg
+                        _keyValidationMessage.value = "Model load failed: $msg"
+                    }
+                }
             )
         }
     }
 
+    fun validateApiKey(rawInputOrSaved: String) {
+        val provider = _activeAiProvider.value
+        val modelId = selectedAgentModelFor(provider)
+        testModel(modelId = modelId, rawInputOrSaved = rawInputOrSaved)
+    }
+
+    fun testModel(modelId: String, rawInputOrSaved: String = "", isLiveOnly: Boolean = false) {
+        val provider = _activeAiProvider.value
+        val candidate = rawInputOrSaved.trim().ifBlank { container.secureApiKeyStore.getApiKey(provider).orEmpty() }
+        if (candidate.isBlank()) {
+            _keyValidationMessage.value = "Enter or save a ${provider.displayName} API key first."
+            return
+        }
+        val cleanModel = modelId.trim()
+        if (cleanModel.isEmpty()) {
+            _keyValidationMessage.value = "Select or enter a model ID first."
+            return
+        }
+        val customUrl = preferences.value.aiCustomBaseUrl
+        _isValidatingKey.value = true
+        _testingModelId.value = cleanModel
+        _keyValidationMessage.value = "Testing $cleanModel…"
+        viewModelScope.launch {
+            val testRes = withContext(Dispatchers.IO) {
+                container.multiProviderAiClient.testModel(
+                    provider = provider,
+                    apiKey = candidate,
+                    modelId = cleanModel,
+                    customBaseUrl = customUrl,
+                    isLiveOnly = isLiveOnly
+                )
+            }
+            _isValidatingKey.value = false
+            _testingModelId.value = null
+            val bucket = providerTestCache.getOrPut(provider) { mutableMapOf() }
+            bucket[cleanModel] = testRes
+            if (_activeAiProvider.value == provider) {
+                _modelTestResults.value = bucket.toMap()
+                _keyValidationMessage.value = if (testRes.ok) {
+                    "Key valid: $cleanModel (${testRes.latencyMs} ms)"
+                } else {
+                    "Test failed ($cleanModel): ${testRes.message}"
+                }
+            }
+        }
+    }
+
+    fun testModelsBatch(modelIds: List<String>, rawInputOrSaved: String = "") {
+        val provider = _activeAiProvider.value
+        val candidate = rawInputOrSaved.trim().ifBlank { container.secureApiKeyStore.getApiKey(provider).orEmpty() }
+        if (candidate.isBlank()) {
+            _keyValidationMessage.value = "Enter or save a ${provider.displayName} API key first."
+            return
+        }
+        val targets = modelIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5)
+        if (targets.isEmpty()) return
+        val customUrl = preferences.value.aiCustomBaseUrl
+        _isValidatingKey.value = true
+        viewModelScope.launch {
+            var passed = 0
+            for (modelId in targets) {
+                if (_activeAiProvider.value != provider) break
+                _testingModelId.value = modelId
+                _keyValidationMessage.value = "Testing $modelId…"
+                val res = withContext(Dispatchers.IO) {
+                    container.multiProviderAiClient.testModel(
+                        provider = provider,
+                        apiKey = candidate,
+                        modelId = modelId,
+                        customBaseUrl = customUrl
+                    )
+                }
+                if (res.ok) passed++
+                val bucket = providerTestCache.getOrPut(provider) { mutableMapOf() }
+                bucket[modelId] = res
+                if (_activeAiProvider.value == provider) {
+                    _modelTestResults.value = bucket.toMap()
+                }
+            }
+            _isValidatingKey.value = false
+            _testingModelId.value = null
+            if (_activeAiProvider.value == provider) {
+                _keyValidationMessage.value = "Key valid: $passed/${targets.size} tested models responded."
+            }
+        }
+    }
+
     fun clearApiKey() {
-        container.secureApiKeyStore.clearApiKey()
-        container.geminiLiveClient.stopSession()
+        val provider = _activeAiProvider.value
+        container.secureApiKeyStore.clearApiKey(provider)
+        if (provider == AiProvider.GEMINI) {
+            container.geminiLiveClient.stopSession()
+        }
         container.geminiAgentEngine.stopAll()
-        _hasSavedApiKey.value = false
-        _maskedKeySuffix.value = ""
-        _keyValidationMessage.value = "Saved API key cleared."
-        _statusBannerMessage.value = "Saved API key cleared."
+        providerModelCache.remove(provider)
+        providerTestCache.remove(provider)
+        _discoveredModels.value = emptyList()
+        _modelTestResults.value = emptyMap()
+        _modelsError.value = null
+        refreshKeyIndicators(provider)
+        _keyValidationMessage.value = "Saved ${provider.shortLabel} API key cleared."
+        _statusBannerMessage.value = "Saved ${provider.shortLabel} API key cleared."
+    }
+
+    private fun refreshKeyIndicators(provider: AiProvider) {
+        _configuredProviders.value = container.secureApiKeyStore.configuredProviders()
+        _hasGeminiApiKey.value = container.secureApiKeyStore.hasApiKey(AiProvider.GEMINI)
+        _hasSavedApiKey.value = container.secureApiKeyStore.hasApiKey(provider)
+        _maskedKeySuffix.value = container.secureApiKeyStore.maskedSuffix(provider)
     }
 
     fun toggleWakeWord(enabled: Boolean) {

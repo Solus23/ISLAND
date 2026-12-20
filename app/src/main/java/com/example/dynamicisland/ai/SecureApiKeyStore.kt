@@ -5,33 +5,42 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores the user's Gemini API key exclusively on-device using Android Keystore AES/GCM/NoPadding
- * inside private app SharedPreferences. Never logs, exports, or writes the key to DataStore.
+ * Stores per-provider BYO AI API keys exclusively on-device using Android Keystore AES/GCM/NoPadding
+ * inside private app SharedPreferences. Never logs, exports, or writes keys to DataStore.
  */
 class SecureApiKeyStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val memoryFallbackKeys = ConcurrentHashMap<AiProvider, String>()
 
-    @Volatile
-    private var memoryFallbackKey: String? = null
+    // Backwards-compatible Gemini shortcuts (used by GeminiLiveWsClient & legacy callers)
+    fun hasApiKey(): Boolean = hasApiKey(AiProvider.GEMINI)
+    fun maskedSuffix(): String = maskedSuffix(AiProvider.GEMINI)
+    fun saveApiKey(rawKey: String): Boolean = saveApiKey(AiProvider.GEMINI, rawKey)
+    fun getApiKey(): String? = getApiKey(AiProvider.GEMINI)
+    fun clearApiKey() = clearApiKey(AiProvider.GEMINI)
 
-    fun hasApiKey(): Boolean = !getApiKey().isNullOrBlank()
+    fun hasApiKey(provider: AiProvider): Boolean = !getApiKey(provider).isNullOrBlank()
 
-    fun maskedSuffix(): String {
-        val key = getApiKey()?.trim().orEmpty()
+    fun maskedSuffix(provider: AiProvider): String {
+        val key = getApiKey(provider)?.trim().orEmpty()
         return if (key.length >= 4) "••••${key.takeLast(4)}" else if (key.isNotEmpty()) "••••" else ""
     }
 
-    fun saveApiKey(rawKey: String): Boolean {
+    fun configuredProviders(): Set<AiProvider> =
+        AiProvider.entries.filterTo(linkedSetOf()) { hasApiKey(it) }
+
+    fun saveApiKey(provider: AiProvider, rawKey: String): Boolean {
         val cleaned = rawKey.trim()
         if (cleaned.isEmpty()) {
-            clearApiKey()
+            clearApiKey(provider)
             return false
         }
         return runCatching {
@@ -41,23 +50,23 @@ class SecureApiKeyStore(context: Context) {
             val iv = cipher.iv
             val encrypted = cipher.doFinal(cleaned.toByteArray(Charsets.UTF_8))
             prefs.edit()
-                .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-                .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .putString(cipherKeyFor(provider), Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(ivKeyFor(provider), Base64.encodeToString(iv, Base64.NO_WRAP))
                 .apply()
-            memoryFallbackKey = cleaned
+            memoryFallbackKeys[provider] = cleaned
             true
         }.getOrElse {
             // Do NOT fall back to plaintext on disk; keep only in process memory if Keystore is unavailable (e.g. JVM unit tests).
-            memoryFallbackKey = cleaned
+            memoryFallbackKeys[provider] = cleaned
             false
         }
     }
 
-    fun getApiKey(): String? {
-        val cipherB64 = prefs.getString(KEY_CIPHERTEXT, null)
-        val ivB64 = prefs.getString(KEY_IV, null)
+    fun getApiKey(provider: AiProvider): String? {
+        val cipherB64 = prefs.getString(cipherKeyFor(provider), null)
+        val ivB64 = prefs.getString(ivKeyFor(provider), null)
         if (cipherB64.isNullOrBlank() || ivB64.isNullOrBlank()) {
-            return memoryFallbackKey
+            return memoryFallbackKeys[provider]
         }
         return runCatching {
             val secretKey = getOrCreateSecretKey()
@@ -67,17 +76,23 @@ class SecureApiKeyStore(context: Context) {
             cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
             String(cipher.doFinal(encrypted), Charsets.UTF_8)
         }.getOrElse {
-            memoryFallbackKey
+            memoryFallbackKeys[provider]
         }
     }
 
-    fun clearApiKey() {
-        memoryFallbackKey = null
+    fun clearApiKey(provider: AiProvider) {
+        memoryFallbackKeys.remove(provider)
         prefs.edit()
-            .remove(KEY_CIPHERTEXT)
-            .remove(KEY_IV)
+            .remove(cipherKeyFor(provider))
+            .remove(ivKeyFor(provider))
             .apply()
     }
+
+    private fun cipherKeyFor(provider: AiProvider): String =
+        if (provider == AiProvider.GEMINI) KEY_CIPHERTEXT else "ai_key_${provider.id.lowercase()}_ct"
+
+    private fun ivKeyFor(provider: AiProvider): String =
+        if (provider == AiProvider.GEMINI) KEY_IV else "ai_key_${provider.id.lowercase()}_iv"
 
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }

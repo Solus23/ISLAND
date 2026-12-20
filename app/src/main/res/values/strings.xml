@@ -269,8 +269,8 @@
     <!-- Music Cover Art Backdrop & Gemini AI -->
     <string name="show_expanded_media_backdrop_label">Expanded Cover Art Backdrop</string>
     <string name="show_expanded_media_backdrop_desc">Fill the extended music pill with dimmed song cover art behind controls</string>
-    <string name="ai_agent_card_title">Gemini AI Agent</string>
-    <string name="ai_agent_card_desc">Voice tasks, wake word, Live Talking &amp; Live Vision</string>
+    <string name="ai_agent_card_title">AI Providers &amp; Agent</string>
+    <string name="ai_agent_card_desc">Gemini, FreeAI, OpenAI, Groq &amp; more • models &amp; test</string>
     <string name="animation_studio_title">Animation Studio</string>
     <string name="cursor_studio_title">Air Mouse &amp; Cursor Studio</string>
     <string name="ai_hub_title">AI Island Brain</string>

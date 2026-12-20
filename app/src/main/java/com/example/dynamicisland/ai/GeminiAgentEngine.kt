@@ -29,7 +29,8 @@ data class AiActionLogItem(
     val prompt: String,
     val reply: String,
     val tools: List<String> = emptyList(),
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val providerLabel: String = ""
 )
 
 data class GeminiAgentUiState(
@@ -43,13 +44,14 @@ data class GeminiAgentUiState(
 )
 
 /**
- * Coordinates push-to-talk SpeechRecognizer capture, multi-turn Gemini REST function calling,
- * TextToSpeech spoken output, and Dynamic Island card updates.
+ * Coordinates push-to-talk SpeechRecognizer capture, multi-turn function calling across
+ * Google Gemini, OpenAI-compatible APIs (FreeAI.com, OpenAI, OpenRouter, Groq, DeepSeek,
+ * Mistral, Together, xAI, Custom HTTPS), and Anthropic Claude, plus TextToSpeech output.
  */
 class GeminiAgentEngine(
     private val context: Context,
     private val keyStore: SecureApiKeyStore,
-    private val restClient: GeminiRestClient,
+    private val multiProviderClient: MultiProviderAiClient,
     private val toolExecutor: GeminiDeviceToolExecutor,
     private val activityManager: IslandActivityManager,
     private val prefsProvider: () -> IslandPreferences,
@@ -69,9 +71,10 @@ class GeminiAgentEngine(
     }
 
     fun startVoicePrompt() {
-        val key = keyStore.getApiKey()
+        val provider = activeProvider(prefsProvider())
+        val key = keyStore.getApiKey(provider)
         if (key.isNullOrBlank()) {
-            val msg = "Add your Gemini API key in AI Agent settings first."
+            val msg = "Add your ${provider.displayName} API key in AI Agent settings first."
             _state.update { it.copy(lastError = msg, isListening = false) }
             publishCard(status = "API Key Needed", reply = msg, listening = false, thinking = false)
             return
@@ -152,12 +155,15 @@ class GeminiAgentEngine(
     fun submitPrompt(promptText: String) {
         val cleaned = promptText.trim()
         if (cleaned.isEmpty()) return
-        val apiKey = keyStore.getApiKey()
+        val prefs = prefsProvider()
+        val provider = activeProvider(prefs)
+        val modelId = activeModelFor(provider, prefs)
+        val apiKey = keyStore.getApiKey(provider)
         if (apiKey.isNullOrBlank()) {
-            _state.update { it.copy(lastError = "Save your Gemini API key first.") }
+            _state.update { it.copy(lastError = "Save your ${provider.displayName} API key first.") }
             return
         }
-        val prefs = prefsProvider()
+        val badgeLabel = "${provider.shortLabel} • $modelId"
         activeJob?.cancel()
         activeJob = scope.launch {
             _state.update {
@@ -171,47 +177,37 @@ class GeminiAgentEngine(
             publishCard(status = "Thinking…", transcript = cleaned, listening = false, thinking = true)
 
             val tools = GeminiDeviceToolExecutor.toolDeclarations()
-            val contents = JSONArray().put(
-                JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().put(JSONObject().put("text", cleaned)))
-                }
-            )
+            val messages = mutableListOf<AgentChatMessage>(AgentChatMessage.User(cleaned))
             val executedLabels = mutableListOf<String>()
             var finalReply = ""
             var errorMsg: String? = null
 
             repeat(MAX_TOOL_ROUNDS) {
                 when (
-                    val res = restClient.sendTurn(
+                    val res = multiProviderClient.sendTurn(
+                        provider = provider,
                         apiKey = apiKey,
-                        model = prefs.aiAgentModel,
-                        contents = contents,
+                        modelId = modelId,
+                        customBaseUrl = prefs.aiCustomBaseUrl,
+                        messages = messages,
                         systemInstruction = GeminiDeviceToolExecutor.SYSTEM_INSTRUCTION,
-                        tools = tools
+                        geminiToolDeclarations = tools
                     )
                 ) {
-                    is GeminiRestResult.ToolCalls -> {
-                        contents.put(res.rawModelContent)
-                        val responseParts = JSONArray()
-                        for (call in res.calls) {
-                            val exec = toolExecutor.execute(call)
-                            executedLabels.add(exec.summary)
-                            responseParts.put(
-                                JSONObject().put(
-                                    "functionResponse",
-                                    JSONObject()
-                                        .put("name", call.name)
-                                        .put("response", exec.responseJson)
-                                )
+                    is MultiProviderTurnResult.ToolCalls -> {
+                        messages.add(
+                            AgentChatMessage.Assistant(
+                                toolCalls = res.calls,
+                                rawGeminiContent = res.rawGeminiContent
                             )
-                        }
-                        contents.put(
-                            JSONObject().apply {
-                                put("role", "user")
-                                put("parts", responseParts)
-                            }
                         )
+                        val toolResults = mutableListOf<Pair<ProviderToolCall, JSONObject>>()
+                        for (call in res.calls) {
+                            val exec = toolExecutor.execute(GeminiFunctionCall(name = call.name, args = call.args))
+                            executedLabels.add(exec.summary)
+                            toolResults.add(call to exec.responseJson)
+                        }
+                        messages.add(AgentChatMessage.ToolResults(toolResults))
                         publishCard(
                             status = "Running Task…",
                             transcript = cleaned,
@@ -220,11 +216,11 @@ class GeminiAgentEngine(
                             thinking = true
                         )
                     }
-                    is GeminiRestResult.Text -> {
+                    is MultiProviderTurnResult.Text -> {
                         finalReply = res.message
                         return@repeat
                     }
-                    is GeminiRestResult.Error -> {
+                    is MultiProviderTurnResult.Error -> {
                         errorMsg = res.message
                         return@repeat
                     }
@@ -236,7 +232,15 @@ class GeminiAgentEngine(
                     it.copy(
                         isThinking = false,
                         lastError = errorMsg,
-                        actionLog = (listOf(AiActionLogItem(prompt = cleaned, reply = errorMsg, tools = executedLabels, isError = true)) + it.actionLog).take(25)
+                        actionLog = (listOf(
+                            AiActionLogItem(
+                                prompt = cleaned,
+                                reply = errorMsg,
+                                tools = executedLabels,
+                                isError = true,
+                                providerLabel = badgeLabel
+                            )
+                        ) + it.actionLog).take(25)
                     )
                 }
                 publishCard(status = "AI Error", transcript = cleaned, reply = errorMsg, tools = executedLabels, listening = false, thinking = false)
@@ -248,11 +252,18 @@ class GeminiAgentEngine(
                     it.copy(
                         isThinking = false,
                         lastReply = reply,
-                        actionLog = (listOf(AiActionLogItem(prompt = cleaned, reply = reply, tools = executedLabels)) + it.actionLog).take(25)
+                        actionLog = (listOf(
+                            AiActionLogItem(
+                                prompt = cleaned,
+                                reply = reply,
+                                tools = executedLabels,
+                                providerLabel = badgeLabel
+                            )
+                        ) + it.actionLog).take(25)
                     )
                 }
                 publishCard(
-                    status = "Gemini",
+                    status = provider.shortLabel,
                     transcript = cleaned,
                     reply = reply,
                     tools = executedLabels,
@@ -264,6 +275,19 @@ class GeminiAgentEngine(
                 }
             }
             WakeWordService.resumeAfterExternalMic()
+        }
+    }
+
+    private fun activeProvider(prefs: IslandPreferences): AiProvider =
+        AiProvider.fromId(prefs.aiProviderId)
+
+    private fun activeModelFor(provider: AiProvider, prefs: IslandPreferences): String {
+        val map = AiProviderUtils.decodeProviderModels(prefs.aiProviderModelsJson)
+        val saved = map[provider.id]
+        return when {
+            !saved.isNullOrBlank() -> saved
+            provider == AiProvider.GEMINI -> prefs.aiAgentModel.ifBlank { provider.defaultModel }
+            else -> provider.defaultModel
         }
     }
 

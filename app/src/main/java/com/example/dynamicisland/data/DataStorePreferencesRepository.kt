@@ -152,6 +152,9 @@ class DataStorePreferencesRepository(
         val SHOW_EXPANDED_MEDIA_BACKDROP = booleanPreferencesKey("show_expanded_media_backdrop")
         val WAKE_WORD_ENABLED = booleanPreferencesKey("wake_word_enabled")
         val WAKE_PHRASE = stringPreferencesKey("wake_phrase")
+        val AI_PROVIDER_ID = stringPreferencesKey("ai_provider_id")
+        val AI_CUSTOM_BASE_URL = stringPreferencesKey("ai_custom_base_url")
+        val AI_PROVIDER_MODELS_JSON = stringPreferencesKey("ai_provider_models_json")
         val AI_AGENT_MODEL = stringPreferencesKey("ai_agent_model")
         val AI_LIVE_MODEL = stringPreferencesKey("ai_live_model")
         val AI_SPEAK_REPLIES = booleanPreferencesKey("ai_speak_replies")
@@ -289,8 +292,11 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.SHOW_EXPANDED_MEDIA_BACKDROP] = updated.showExpandedMediaBackdrop
             mutablePrefs[Keys.WAKE_WORD_ENABLED] = updated.wakeWordEnabled
             mutablePrefs[Keys.WAKE_PHRASE] = updated.wakePhrase.ifBlank { "Hey Island" }.take(40)
-            mutablePrefs[Keys.AI_AGENT_MODEL] = updated.aiAgentModel.ifBlank { "gemini-3.8-flash" }.take(80)
-            mutablePrefs[Keys.AI_LIVE_MODEL] = updated.aiLiveModel.ifBlank { "gemini-live-1" }.take(80)
+            mutablePrefs[Keys.AI_PROVIDER_ID] = updated.aiProviderId.ifBlank { "GEMINI" }.take(32)
+            mutablePrefs[Keys.AI_CUSTOM_BASE_URL] = updated.aiCustomBaseUrl.trim().take(240)
+            mutablePrefs[Keys.AI_PROVIDER_MODELS_JSON] = updated.aiProviderModelsJson.ifBlank { "{}" }.take(4000)
+            mutablePrefs[Keys.AI_AGENT_MODEL] = updated.aiAgentModel.ifBlank { "gemini-3.8-flash" }.take(120)
+            mutablePrefs[Keys.AI_LIVE_MODEL] = updated.aiLiveModel.ifBlank { "gemini-live-1" }.take(120)
             mutablePrefs[Keys.AI_SPEAK_REPLIES] = updated.aiSpeakReplies
             mutablePrefs[Keys.AI_ALLOW_NOTIF_ACTIONS] = updated.aiAllowNotifActions
             mutablePrefs[Keys.HIDE_DURING_SCREEN_RECORDING] = updated.hideDuringScreenRecording
@@ -428,6 +434,9 @@ class DataStorePreferencesRepository(
             showExpandedMediaBackdrop = prefs[Keys.SHOW_EXPANDED_MEDIA_BACKDROP] ?: true,
             wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
             wakePhrase = prefs[Keys.WAKE_PHRASE]?.takeIf { it.isNotBlank() } ?: "Hey Island",
+            aiProviderId = prefs[Keys.AI_PROVIDER_ID]?.takeIf { it.isNotBlank() } ?: "GEMINI",
+            aiCustomBaseUrl = prefs[Keys.AI_CUSTOM_BASE_URL].orEmpty(),
+            aiProviderModelsJson = prefs[Keys.AI_PROVIDER_MODELS_JSON]?.takeIf { it.isNotBlank() } ?: "{}",
             aiAgentModel = prefs[Keys.AI_AGENT_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-3.8-flash",
             aiLiveModel = prefs[Keys.AI_LIVE_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-live-1",
             aiSpeakReplies = prefs[Keys.AI_SPEAK_REPLIES] ?: true,

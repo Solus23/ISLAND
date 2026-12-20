@@ -492,25 +492,49 @@ fun DynamicIslandApp(
 
                             composable("gemini_ai") {
                                 val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
+                                val currentProvider by viewModel.activeAiProvider.collectAsStateWithLifecycle()
+                                val configured by viewModel.configuredProviders.collectAsStateWithLifecycle()
+                                val hasGemini by viewModel.hasGeminiApiKey.collectAsStateWithLifecycle()
                                 val currentAgent by viewModel.agentState.collectAsStateWithLifecycle()
                                 val hasKey by viewModel.hasSavedApiKey.collectAsStateWithLifecycle()
                                 val maskedSuffix by viewModel.maskedKeySuffix.collectAsStateWithLifecycle()
                                 val validating by viewModel.isValidatingKey.collectAsStateWithLifecycle()
                                 val validationMsg by viewModel.keyValidationMessage.collectAsStateWithLifecycle()
+                                val discoveredModels by viewModel.discoveredModels.collectAsStateWithLifecycle()
+                                val loadingModels by viewModel.isLoadingModels.collectAsStateWithLifecycle()
+                                val modelsErr by viewModel.modelsError.collectAsStateWithLifecycle()
+                                val testResults by viewModel.modelTestResults.collectAsStateWithLifecycle()
+                                val testingId by viewModel.testingModelId.collectAsStateWithLifecycle()
                                 val wakeRunning by viewModel.wakeWordRunning.collectAsStateWithLifecycle()
+
+                                LaunchedEffect(currentPrefs.aiProviderId) {
+                                    viewModel.syncAiProviderFromPrefs(currentPrefs)
+                                }
 
                                 GeminiAiScreen(
                                     prefs = currentPrefs,
+                                    activeProvider = currentProvider,
+                                    configuredProviders = configured,
+                                    hasGeminiKey = hasGemini,
                                     agentState = currentAgent,
                                     hasSavedKey = hasKey,
                                     maskedKeySuffix = maskedSuffix,
                                     isValidatingKey = validating,
                                     keyValidationMessage = validationMsg,
+                                    discoveredModels = discoveredModels,
+                                    isLoadingModels = loadingModels,
+                                    modelsError = modelsErr,
+                                    modelTestResults = testResults,
+                                    testingModelId = testingId,
                                     wakeWordRunning = wakeRunning,
                                     onBack = { navController.popBackStack() },
+                                    onSelectProvider = viewModel::selectAiProvider,
                                     onUpdatePrefs = viewModel::updatePreferences,
                                     onSaveApiKey = viewModel::saveApiKey,
-                                    onValidateApiKey = viewModel::validateApiKey,
+                                    onRefreshModels = viewModel::refreshAvailableModels,
+                                    onSelectModel = viewModel::selectAgentModel,
+                                    onTestModel = viewModel::testModel,
+                                    onTestBatch = viewModel::testModelsBatch,
                                     onClearApiKey = viewModel::clearApiKey,
                                     onStartVoicePrompt = viewModel::startAiVoicePrompt,
                                     onSubmitTextPrompt = viewModel::submitAiTextPrompt,

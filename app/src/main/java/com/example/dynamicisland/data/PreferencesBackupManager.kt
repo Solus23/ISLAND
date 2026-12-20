@@ -141,6 +141,9 @@ object PreferencesBackupManager {
             put("showExpandedMediaBackdrop", prefs.showExpandedMediaBackdrop)
             put("wakeWordEnabled", prefs.wakeWordEnabled)
             put("wakePhrase", prefs.wakePhrase)
+            put("aiProviderId", prefs.aiProviderId)
+            put("aiCustomBaseUrl", prefs.aiCustomBaseUrl)
+            put("aiProviderModelsJson", prefs.aiProviderModelsJson)
             put("aiAgentModel", prefs.aiAgentModel)
             put("aiLiveModel", prefs.aiLiveModel)
             put("aiSpeakReplies", prefs.aiSpeakReplies)
@@ -284,8 +287,11 @@ object PreferencesBackupManager {
             showExpandedMediaBackdrop = root.optBoolean("showExpandedMediaBackdrop", current.showExpandedMediaBackdrop),
             wakeWordEnabled = root.optBoolean("wakeWordEnabled", current.wakeWordEnabled),
             wakePhrase = root.optString("wakePhrase", current.wakePhrase).ifBlank { "Hey Island" }.take(40),
-            aiAgentModel = root.optString("aiAgentModel", current.aiAgentModel).ifBlank { "gemini-3.8-flash" }.take(80),
-            aiLiveModel = root.optString("aiLiveModel", current.aiLiveModel).ifBlank { "gemini-live-1" }.take(80),
+            aiProviderId = root.optString("aiProviderId", current.aiProviderId).ifBlank { "GEMINI" }.take(32),
+            aiCustomBaseUrl = root.optString("aiCustomBaseUrl", current.aiCustomBaseUrl).trim().take(240),
+            aiProviderModelsJson = root.optString("aiProviderModelsJson", current.aiProviderModelsJson).ifBlank { "{}" }.take(4000),
+            aiAgentModel = root.optString("aiAgentModel", current.aiAgentModel).ifBlank { "gemini-3.8-flash" }.take(120),
+            aiLiveModel = root.optString("aiLiveModel", current.aiLiveModel).ifBlank { "gemini-live-1" }.take(120),
             aiSpeakReplies = root.optBoolean("aiSpeakReplies", current.aiSpeakReplies),
             aiAllowNotifActions = root.optBoolean("aiAllowNotifActions", current.aiAllowNotifActions),
             hideDuringScreenRecording = root.optBoolean("hideDuringScreenRecording", current.hideDuringScreenRecording),
