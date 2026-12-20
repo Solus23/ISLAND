@@ -111,6 +111,7 @@ fun DynamicIslandView(
     studioActiveQueue: List<com.example.dynamicisland.studio.QueuedAnimationPlayback> = emptyList(),
     cutoutCalibration: com.example.dynamicisland.utils.CutoutCalibration? = null,
     onDragExpansionCommit: ((Boolean) -> Unit)? = null,
+    onDragExpansionActiveChange: ((Boolean) -> Unit)? = null,
     expansionProgressOverride: Float? = null
 ) {
     if (uiState.displayState == IslandDisplayState.HIDDEN && !uiState.isDragTargetActive) return
@@ -216,16 +217,19 @@ fun DynamicIslandView(
     val latestOnCollapseSettled by rememberUpdatedState(onCollapseSettled)
     val latestIdleHubOpen by rememberUpdatedState(idleHubOpen)
     val latestOnDragExpansionCommit by rememberUpdatedState(onDragExpansionCommit)
+    val latestOnDragExpansionActiveChange by rememberUpdatedState(onDragExpansionActiveChange)
     val coroutineScope = rememberCoroutineScope()
     val transitionConfig = remember(prefs) { PillTransitionConfig.fromPreferences(prefs) }
     val expansionAnim = remember { Animatable(if (isExpanded) 1f else 0f) }
     var isDraggingExpansion by remember { mutableStateOf(false) }
+    var isSnappingExpansion by remember { mutableStateOf(false) }
+    var snapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var dragStartProgress by remember { mutableFloatStateOf(0f) }
     var dragLockedVertical by remember { mutableStateOf<Boolean?>(null) }
 
     // Synchronize the single source-of-truth expansion scalar whenever target state changes (interruption-safe).
-    LaunchedEffect(isExpanded, isDraggingExpansion, expansionProgressOverride, prefs.singleSurfaceDurationMs, prefs.singleSurfaceSpeed, prefs.reducedMotion) {
-        if (expansionProgressOverride != null || isDraggingExpansion) return@LaunchedEffect
+    LaunchedEffect(isExpanded, isDraggingExpansion, isSnappingExpansion, expansionProgressOverride, prefs.singleSurfaceDurationMs, prefs.singleSurfaceSpeed, prefs.reducedMotion) {
+        if (expansionProgressOverride != null || isDraggingExpansion || isSnappingExpansion) return@LaunchedEffect
         val target = if (isExpanded) 1f else 0f
         if (abs(expansionAnim.value - target) < 0.001f) return@LaunchedEffect
         val duration = TransitionMath.effectiveDurationMs(
@@ -419,12 +423,14 @@ fun DynamicIslandView(
     val anchorCompactWidthPx = if (stableCompactWidthPx > 0) stableCompactWidthPx else fallbackCompactWidthPx
 
     var wasPreviouslyExpanded by remember { mutableStateOf(false) }
-    val isSingleSurfaceSettling = prefs.singleSurfaceRenderingEnabled && (
-        expansionAnim.isRunning || isDraggingExpansion || currentExpansionProgress > 0.005f
+    val isSingleSurfaceSettling = (prefs.singleSurfaceRenderingEnabled || isDraggingExpansion || isSnappingExpansion) && (
+        expansionAnim.isRunning || isDraggingExpansion || isSnappingExpansion || currentExpansionProgress > 0.005f
     )
     LaunchedEffect(
         prefs.singleSurfaceRenderingEnabled,
         isSingleSurfaceSettling,
+        isDraggingExpansion,
+        isSnappingExpansion,
         modeTransition.isRunning,
         modeTransition.currentState.first,
         modeTransition.targetState.first,
@@ -434,10 +440,10 @@ fun DynamicIslandView(
         if (modeTransition.targetState.first || rawExpanded || isExpanded) {
             wasPreviouslyExpanded = true
         } else if (wasPreviouslyExpanded) {
-            val settled = if (prefs.singleSurfaceRenderingEnabled) {
+            val settled = if (prefs.singleSurfaceRenderingEnabled || isDraggingExpansion || isSnappingExpansion) {
                 !isSingleSurfaceSettling && !expansionAnim.isRunning && expansionAnim.value <= 0.005f
             } else {
-                !modeTransition.isRunning && !modeTransition.currentState.first
+                !modeTransition.isRunning && !modeTransition.currentState.first && !isDraggingExpansion && !isSnappingExpansion
             }
             if (settled) {
                 wasPreviouslyExpanded = false
@@ -498,7 +504,8 @@ fun DynamicIslandView(
             expandedElevationDp = 14f,
             reducedMotion = prefs.reducedMotion
         )
-        val useSingleSurface = prefs.singleSurfaceRenderingEnabled && (isExpanded || rawExpanded || currentExpansionProgress > 0.002f || isDraggingExpansion || expansionProgressOverride != null)
+        val useSingleSurface = (prefs.singleSurfaceRenderingEnabled || isDraggingExpansion || isSnappingExpansion || expansionProgressOverride != null) &&
+            (isExpanded || rawExpanded || currentExpansionProgress > 0.002f || isDraggingExpansion || isSnappingExpansion || expansionProgressOverride != null)
         val activeShape = when {
             useSingleSurface -> RoundedCornerShape(singleSurfaceMetrics.cornerRadiusDp.dp)
             prefs.singleSurfaceRenderingEnabled -> RoundedCornerShape((prefs.compactHeightDp / 2f).coerceIn(14f, 28f).dp)
@@ -639,6 +646,9 @@ fun DynamicIslandView(
                             val velocityTracker = VelocityTracker()
                             detectDragGestures(
                                 onDragStart = {
+                                    snapJob?.cancel()
+                                    snapJob = null
+                                    isSnappingExpansion = false
                                     velocityTracker.resetTracking()
                                     dragOffsetX = 0f
                                     dragOffsetY = 0f
@@ -649,12 +659,17 @@ fun DynamicIslandView(
                                     val p = latestPrefs
                                     val expandedNow = latestIsExpanded
                                     val activeNow = latestHasActive
+                                    val wasDraggingExpansion = isDraggingExpansion
                                     val velocity = velocityTracker.calculateVelocity()
                                     if (p.dragRepositionEnabled && !expandedNow) {
+                                        if (wasDraggingExpansion) {
+                                            isDraggingExpansion = false
+                                            latestOnDragExpansionActiveChange?.invoke(false)
+                                        }
                                         val dxDp = with(density) { dragOffsetX.toDp().value }
                                         val dyDp = with(density) { dragOffsetY.toDp().value }
                                         latestOnDragRepositionEnd(dxDp, dyDp)
-                                    } else if (isDraggingExpansion && activeNow && p.fingerTrackingExpansionEnabled) {
+                                    } else if (wasDraggingExpansion && activeNow && p.fingerTrackingExpansionEnabled) {
                                         val releaseProgress = expansionAnim.value
                                         val shouldExpand = TransitionMath.resolveSnapTarget(
                                             progress = releaseProgress,
@@ -663,24 +678,13 @@ fun DynamicIslandView(
                                             velocityThresholdPxPerSec = fingerVelocityThresholdPx
                                         )
                                         isDraggingExpansion = false
+                                        isSnappingExpansion = true
                                         val target = if (shouldExpand) 1f else 0f
                                         val snapDuration = TransitionMath.effectiveDurationMs(
                                             baseDurationMs = p.singleSurfaceDurationMs,
                                             speedMultiplier = p.fingerTrackingSnapSpeed,
                                             reducedMotion = p.reducedMotion
                                         )
-                                        coroutineScope.launch {
-                                            expansionAnim.animateTo(
-                                                targetValue = target,
-                                                animationSpec = tween(
-                                                    durationMillis = snapDuration,
-                                                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-                                                )
-                                            )
-                                            if (!shouldExpand) {
-                                                latestOnCollapseSettled()
-                                            }
-                                        }
                                         if (shouldExpand != expandedNow) {
                                             performHaptic(HapticFeedbackType.TextHandleMove)
                                             val commit = latestOnDragExpansionCommit
@@ -690,43 +694,77 @@ fun DynamicIslandView(
                                                 latestOnTapToggleExpand()
                                             }
                                         }
-                                    } else if (activeNow) {
-                                        when (
-                                            AnimationEngine.resolveGestureRelease(
-                                                dragX = dragOffsetX,
-                                                dragY = dragOffsetY,
-                                                velocityX = velocity.x,
-                                                velocityY = velocity.y,
-                                                distanceThresholdPx = swipeThresholdPx,
-                                                allowHorizontal = p.swipeHorizontalEnabled,
-                                                allowSwipeUp = p.swipeUpToDismissEnabled
-                                            )
-                                        ) {
-                                            GestureReleaseAction.COLLAPSE_OR_DISMISS -> {
-                                                performHaptic(HapticFeedbackType.LongPress)
-                                                val currentActive = latestPrimary
-                                                val isPersistentLive = currentActive is IslandActivity.CallStatus ||
-                                                    currentActive is IslandActivity.MediaPlayback ||
-                                                    currentActive is IslandActivity.LiveProgressActivity ||
-                                                    (currentActive as? IslandActivity.TimerActivity)?.isRunning == true ||
-                                                    (currentActive as? IslandActivity.StopwatchActivity)?.isRunning == true
-                                                if (expandedNow) {
-                                                    latestCallbacks.onCollapse()
-                                                } else if (!isPersistentLive) {
-                                                    latestOnSwipeDismiss()
+                                        lateinit var launched: kotlinx.coroutines.Job
+                                        launched = coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                                            try {
+                                                expansionAnim.animateTo(
+                                                    targetValue = target,
+                                                    animationSpec = tween(
+                                                        durationMillis = snapDuration,
+                                                        easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                                    )
+                                                )
+                                                if (snapJob === launched) {
+                                                    isSnappingExpansion = false
+                                                    snapJob = null
+                                                    latestOnDragExpansionActiveChange?.invoke(false)
+                                                    if (!shouldExpand) {
+                                                        latestOnCollapseSettled()
+                                                    }
+                                                }
+                                            } finally {
+                                                if (snapJob === launched) {
+                                                    isSnappingExpansion = false
+                                                    snapJob = null
+                                                    latestOnDragExpansionActiveChange?.invoke(false)
                                                 }
                                             }
-                                            GestureReleaseAction.SWITCH_NEXT -> {
-                                                lastSwitchDirection = 1
-                                                performHaptic()
-                                                latestOnSwipeSwitchActivity(1)
+                                        }
+                                        snapJob = launched
+                                        launched.start()
+                                    } else {
+                                        if (wasDraggingExpansion) {
+                                            isDraggingExpansion = false
+                                            latestOnDragExpansionActiveChange?.invoke(false)
+                                        }
+                                        if (activeNow) {
+                                            when (
+                                                AnimationEngine.resolveGestureRelease(
+                                                    dragX = dragOffsetX,
+                                                    dragY = dragOffsetY,
+                                                    velocityX = velocity.x,
+                                                    velocityY = velocity.y,
+                                                    distanceThresholdPx = swipeThresholdPx,
+                                                    allowHorizontal = p.swipeHorizontalEnabled,
+                                                    allowSwipeUp = p.swipeUpToDismissEnabled
+                                                )
+                                            ) {
+                                                GestureReleaseAction.COLLAPSE_OR_DISMISS -> {
+                                                    performHaptic(HapticFeedbackType.LongPress)
+                                                    val currentActive = latestPrimary
+                                                    val isPersistentLive = currentActive is IslandActivity.CallStatus ||
+                                                        currentActive is IslandActivity.MediaPlayback ||
+                                                        currentActive is IslandActivity.LiveProgressActivity ||
+                                                        (currentActive as? IslandActivity.TimerActivity)?.isRunning == true ||
+                                                        (currentActive as? IslandActivity.StopwatchActivity)?.isRunning == true
+                                                    if (expandedNow) {
+                                                        latestCallbacks.onCollapse()
+                                                    } else if (!isPersistentLive) {
+                                                        latestOnSwipeDismiss()
+                                                    }
+                                                }
+                                                GestureReleaseAction.SWITCH_NEXT -> {
+                                                    lastSwitchDirection = 1
+                                                    performHaptic()
+                                                    latestOnSwipeSwitchActivity(1)
+                                                }
+                                                GestureReleaseAction.SWITCH_PREV -> {
+                                                    lastSwitchDirection = -1
+                                                    performHaptic()
+                                                    latestOnSwipeSwitchActivity(-1)
+                                                }
+                                                GestureReleaseAction.NONE -> Unit
                                             }
-                                            GestureReleaseAction.SWITCH_PREV -> {
-                                                lastSwitchDirection = -1
-                                                performHaptic()
-                                                latestOnSwipeSwitchActivity(-1)
-                                            }
-                                            GestureReleaseAction.NONE -> Unit
                                         }
                                     }
                                     isDraggingExpansion = false
@@ -737,11 +775,31 @@ fun DynamicIslandView(
                                 onDragCancel = {
                                     if (isDraggingExpansion) {
                                         val revertTarget = if (latestIsExpanded) 1f else 0f
-                                        coroutineScope.launch {
-                                            expansionAnim.animateTo(revertTarget, tween(180))
+                                        isDraggingExpansion = false
+                                        isSnappingExpansion = true
+                                        lateinit var launched: kotlinx.coroutines.Job
+                                        launched = coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                                            try {
+                                                expansionAnim.animateTo(revertTarget, tween(180))
+                                                if (snapJob === launched) {
+                                                    isSnappingExpansion = false
+                                                    snapJob = null
+                                                    latestOnDragExpansionActiveChange?.invoke(false)
+                                                    if (revertTarget <= 0.005f) {
+                                                        latestOnCollapseSettled()
+                                                    }
+                                                }
+                                            } finally {
+                                                if (snapJob === launched) {
+                                                    isSnappingExpansion = false
+                                                    snapJob = null
+                                                    latestOnDragExpansionActiveChange?.invoke(false)
+                                                }
+                                            }
                                         }
+                                        snapJob = launched
+                                        launched.start()
                                     }
-                                    isDraggingExpansion = false
                                     dragLockedVertical = null
                                     dragOffsetX = 0f
                                     dragOffsetY = 0f
@@ -762,7 +820,10 @@ fun DynamicIslandView(
                                         val allowTrack = dragLockedVertical == true &&
                                             ((!latestIsExpanded && dragOffsetY > 0f) || (latestIsExpanded && dragOffsetY < 0f) || isDraggingExpansion)
                                         if (allowTrack && expansionProgressOverride == null) {
-                                            isDraggingExpansion = true
+                                            if (!isDraggingExpansion) {
+                                                isDraggingExpansion = true
+                                                latestOnDragExpansionActiveChange?.invoke(true)
+                                            }
                                             val nextProgress = TransitionMath.computeDragProgress(
                                                 startProgress = dragStartProgress,
                                                 cumulativeDragYPx = dragOffsetY,

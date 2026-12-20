@@ -187,6 +187,8 @@ class DataStorePreferencesRepository(
         val SINGLE_SURFACE_SPEED = floatPreferencesKey("single_surface_speed")
         val APP_FONT_PACK = stringPreferencesKey("app_font_pack")
         val PILL_FONT_PACK = stringPreferencesKey("pill_font_pack")
+        val APP_INTRO_ENABLED = booleanPreferencesKey("app_intro_animation_enabled")
+        val APP_INTRO_STYLE = stringPreferencesKey("app_intro_style")
     }
 
     override val preferences: Flow<IslandPreferences> = context.islandDataStore.data.map(::mapPreferences)
@@ -343,6 +345,8 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.SINGLE_SURFACE_SPEED] = updated.singleSurfaceSpeed.coerceIn(0.5f, 2.0f)
             mutablePrefs[Keys.APP_FONT_PACK] = updated.appFontPack.name
             mutablePrefs[Keys.PILL_FONT_PACK] = updated.pillFontPack.name
+            mutablePrefs[Keys.APP_INTRO_ENABLED] = updated.appIntroAnimationEnabled
+            mutablePrefs[Keys.APP_INTRO_STYLE] = updated.appIntroStyle.name
         }
     }
 
@@ -506,7 +510,11 @@ class DataStorePreferencesRepository(
             appFontPack = prefs[Keys.APP_FONT_PACK]?.let { runCatching { AppFontPack.valueOf(it) }.getOrNull() }
                 ?: AppFontPack.FREDOKA_CARTOON,
             pillFontPack = prefs[Keys.PILL_FONT_PACK]?.let { runCatching { AppFontPack.valueOf(it) }.getOrNull() }
-                ?: AppFontPack.RIGHTEOUS_POP
+                ?: AppFontPack.RIGHTEOUS_POP,
+            appIntroAnimationEnabled = prefs[Keys.APP_INTRO_ENABLED] ?: true,
+            appIntroStyle = prefs[Keys.APP_INTRO_STYLE]?.let {
+                runCatching { com.example.dynamicisland.domain.model.AppIntroStyle.valueOf(it) }.getOrNull()
+            } ?: com.example.dynamicisland.domain.model.AppIntroStyle.CYBER_SLASH
         )
     }
 

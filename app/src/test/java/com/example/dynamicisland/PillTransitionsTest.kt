@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.example.dynamicisland.data.PreferencesBackupManager
@@ -296,11 +297,102 @@ class PillTransitionsTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pinned_preview_container").assertIsDisplayed()
         composeRule.onNodeWithTag("appearance_settings_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("opening_animation_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("appearance_settings_list")
+            .performScrollToNode(hasTestTag("font_studio_card"))
         composeRule.onNodeWithTag("font_studio_card").assertIsDisplayed()
         composeRule.onNodeWithTag("appearance_settings_list")
             .performScrollToNode(hasTestTag("transition_studio_section"))
         composeRule.onNodeWithTag("transition_studio_section").assertIsDisplayed()
         // Preview must remain pinned & displayed after scrolling settings underneath!
         composeRule.onNodeWithTag("pinned_preview_container").assertIsDisplayed()
+    }
+
+    @Test
+    fun `expansionProgressOverride still morphs pill when singleSurfaceRenderingEnabled is false`() {
+        val media = sampleMedia()
+        val state = IslandUiState(
+            displayState = IslandDisplayState.COMPACT,
+            activities = listOf(media),
+            selectedActivityId = media.id
+        )
+        var progress by mutableFloatStateOf(0f)
+
+        composeRule.setContent {
+            DynamicIslandTheme(darkTheme = true) {
+                Box(modifier = Modifier.width(400.dp), contentAlignment = Alignment.TopCenter) {
+                    DynamicIslandView(
+                        uiState = state,
+                        prefs = IslandPreferences(
+                            singleSurfaceRenderingEnabled = false,
+                            fingerTrackingExpansionEnabled = true
+                        ),
+                        callbacks = noopCallbacks,
+                        onTapToggleExpand = {},
+                        onLongPressContextMenu = {},
+                        onSwipeSwitchActivity = {},
+                        onSwipeDismiss = {},
+                        overrideContainerWidthDp = 400.dp,
+                        expansionProgressOverride = progress
+                    )
+                }
+            }
+        }
+
+        val widthsByProgress = mutableMapOf<Float, Float>()
+        listOf(0f, 0.5f, 1f).forEach { p ->
+            composeRule.runOnIdle { progress = p }
+            composeRule.waitForIdle()
+            widthsByProgress[p] = composeRule
+                .onNodeWithTag("dynamic_island_surface")
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .width
+        }
+
+        val w0 = widthsByProgress[0f]!!
+        val w5 = widthsByProgress[0.5f]!!
+        val w1 = widthsByProgress[1f]!!
+        assertTrue("Expected width at 0.5 ($w5) > compact ($w0)", w5 > w0 + 10f)
+        assertTrue("Expected width at 1.0 ($w1) > mid ($w5)", w1 > w5 + 10f)
+    }
+
+    @Test
+    fun `AppIntroOverlay renders and skip button invokes onFinished`() {
+        var finished = false
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            DynamicIslandTheme(darkTheme = true) {
+                com.example.dynamicisland.ui.intro.AppIntroOverlay(
+                    style = com.example.dynamicisland.domain.model.AppIntroStyle.CYBER_SLASH,
+                    fontPack = AppFontPack.RIGHTEOUS_POP,
+                    reducedMotion = false,
+                    replayKey = 1,
+                    onFinished = { finished = true }
+                )
+            }
+        }
+
+        composeRule.mainClock.advanceTimeBy(120L)
+        composeRule.onNodeWithTag("app_intro_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("intro_skip_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("intro_skip_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTrue("Expected Skip button to invoke onFinished()", finished)
+    }
+
+    @Test
+    fun `backup export and import preserves intro animation preferences`() {
+        val original = IslandPreferences(
+            appIntroAnimationEnabled = false,
+            appIntroStyle = com.example.dynamicisland.domain.model.AppIntroStyle.ANIME_BURST
+        )
+        val json = PreferencesBackupManager.exportToJson(original)
+        val restored = PreferencesBackupManager.importFromJson(json).getOrThrow()
+        assertEquals(false, restored.appIntroAnimationEnabled)
+        assertEquals(
+            com.example.dynamicisland.domain.model.AppIntroStyle.ANIME_BURST,
+            restored.appIntroStyle
+        )
     }
 }

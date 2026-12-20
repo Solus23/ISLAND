@@ -124,6 +124,7 @@ fun AppearanceScreen(
     onSwipeSwitchActivity: (Int) -> Unit,
     onSwipeDismiss: () -> Unit,
     onCollapseOutside: () -> Unit,
+    onReplayIntro: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
@@ -234,6 +235,15 @@ fun AppearanceScreen(
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // Gaming / Anime Opening Animation Card
+            item {
+                com.example.dynamicisland.ui.intro.OpeningAnimationCard(
+                    prefs = prefs,
+                    onUpdatePrefs = onUpdatePrefs,
+                    onReplayIntro = onReplayIntro
+                )
+            }
+
             // Font Studio Card (cool, ghosty, cartoon & pixel fonts for app and pill)
             item {
                 FontStudioCard(

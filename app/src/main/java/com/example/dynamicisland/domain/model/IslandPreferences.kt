@@ -146,6 +146,12 @@ data class PerAppRule(
     val customAccentHex: String? = null
 )
 
+enum class AppIntroStyle(val label: String) {
+    CYBER_SLASH("Cyber Slash"),
+    NEON_OVERDRIVE("Neon Overdrive"),
+    ANIME_BURST("Anime Burst")
+}
+
 /**
  * Built-in one-tap pill style profiles.
  * Preserves user-calibrated cutout dimensions and companion app theme mode.
@@ -425,7 +431,11 @@ data class IslandPreferences(
     // 352 — Single Surface Rendering
     val singleSurfaceRenderingEnabled: Boolean = true,
     val singleSurfaceDurationMs: Int = 260,
-    val singleSurfaceSpeed: Float = 1.0f
+    val singleSurfaceSpeed: Float = 1.0f,
+
+    // Gaming / Anime App Opening Intro Animation
+    val appIntroAnimationEnabled: Boolean = true,
+    val appIntroStyle: AppIntroStyle = AppIntroStyle.CYBER_SLASH
 ) {
     fun resetProgressiveTypography(): IslandPreferences = copy(
         progressiveTypographyEnabled = true,

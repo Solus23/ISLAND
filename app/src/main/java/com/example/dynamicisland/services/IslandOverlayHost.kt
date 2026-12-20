@@ -102,6 +102,7 @@ class IslandOverlayHost(
     private val screenWidthPxFlow = MutableStateFlow(readScreenWidthPx())
     private val isWindowWideFlow = MutableStateFlow(false)
     private val isVisualExpandAllowedFlow = MutableStateFlow(false)
+    private val isFingerDragActiveFlow = MutableStateFlow(false)
 
     val isAttached: Boolean
         get() = overlayView != null
@@ -343,6 +344,9 @@ class IslandOverlayHost(
                                         container.activityManager.collapse()
                                     }
                                 },
+                                onDragExpansionActiveChange = { active ->
+                                    isFingerDragActiveFlow.value = active
+                                },
                                 onToggleIdleHub = { open ->
                                     if (open) {
                                         container.resyncLiveActivities()
@@ -441,6 +445,7 @@ class IslandOverlayHost(
         lastWasWide = false
         isWindowWideFlow.value = false
         isVisualExpandAllowedFlow.value = false
+        isFingerDragActiveFlow.value = false
         lastParamsKey = null
         isReplyFocusedFlow.value = false
         container.activityManager.setAutoCollapsePaused(false)
@@ -501,9 +506,10 @@ class IslandOverlayHost(
                 isReplyFocusedFlow,
                 isDeviceLockedFlow,
                 isLandscapeFlow,
-                IslandAccessibilityService.foregroundPackage
-            ) { replyFocused, locked, landscape, fgPkg ->
-                DeviceSnapshot(replyFocused, locked, landscape, fgPkg)
+                IslandAccessibilityService.foregroundPackage,
+                isFingerDragActiveFlow
+            ) { replyFocused, locked, landscape, fgPkg, fingerDragActive ->
+                DeviceSnapshot(replyFocused, locked, landscape, fgPkg, fingerDragActive)
             }
             combine(
                 container.preferencesState,
@@ -520,7 +526,8 @@ class IslandOverlayHost(
                     replyFocused = dev.replyFocused,
                     isLocked = dev.isLocked,
                     isLandscape = dev.isLandscape,
-                    foregroundPackage = dev.foregroundPackage
+                    foregroundPackage = dev.foregroundPackage,
+                    isFingerDragActive = dev.isFingerDragActive
                 )
             }.collect { snap ->
                 val isDragMode = snap.isDragTargetActive && snap.prefs.enableSmartDrop
@@ -541,7 +548,7 @@ class IslandOverlayHost(
                     snap.prefs.hiddenInPackages.contains(snap.foregroundPackage) &&
                     !isDragMode
                 val suppress = hideForRecording || hideForManual || hideForLock || hideForLandscape || hideForIdle || hideForApp
-                val wantWide = !suppress && (isExpanded || isDragMode)
+                val wantWide = !suppress && (isExpanded || isDragMode || snap.isFingerDragActive)
                 val hasSidePill = !suppress && snap.hasActivity && (
                     (snap.prefs.enableSplitBubble && snap.hasSecondary) ||
                         (snap.prefs.showLiveAppIconBadge && snap.prefs.liveAppIconInMiniPill)
@@ -579,7 +586,7 @@ class IslandOverlayHost(
             (isLandscapeFlow.value && prefs.hideInLandscape && !isDragMode) ||
             (prefs.hideWhenIdle && state.primaryActivity == null && !isDragMode) ||
             hideForApp
-        val wantWide = !suppress && (isExpanded || isDragMode)
+        val wantWide = !suppress && (isExpanded || isDragMode || isFingerDragActiveFlow.value)
         val hasSidePill = !suppress && state.primaryActivity != null && (
             (prefs.enableSplitBubble && state.secondaryActivity != null) ||
                 (prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill)
@@ -740,7 +747,7 @@ class IslandOverlayHost(
         val isDragMode = state.isDragTargetActive && prefs.enableSmartDrop
         val isIdleHub = state.isIdleHubOpen && state.primaryActivity == null
         val isExpanded = (state.displayState == IslandDisplayState.EXPANDED && state.primaryActivity != null) || isIdleHub
-        if (isExpanded || isDragMode) return
+        if (isExpanded || isDragMode || isFingerDragActiveFlow.value) return
         collapseShrinkJob?.cancel()
         collapseShrinkJob = null
         lastWasWide = false
@@ -1058,7 +1065,8 @@ class IslandOverlayHost(
         val replyFocused: Boolean,
         val isLocked: Boolean,
         val isLandscape: Boolean,
-        val foregroundPackage: String?
+        val foregroundPackage: String?,
+        val isFingerDragActive: Boolean
     )
 
     private data class WindowParamsKey(
@@ -1081,7 +1089,8 @@ class IslandOverlayHost(
         val replyFocused: Boolean,
         val isLocked: Boolean,
         val isLandscape: Boolean,
-        val foregroundPackage: String?
+        val foregroundPackage: String?,
+        val isFingerDragActive: Boolean
     )
 
     private class OverlayLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {

@@ -35,7 +35,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -161,6 +165,10 @@ fun DynamicIslandApp(
         val currentRoute = navBackStackEntry?.destination?.route ?: DashboardDestination.HOME.route
         val hideChrome = currentRoute == "gemini_live"
         val aiLaunchRequest by viewModel.aiLaunchRequest.collectAsStateWithLifecycle()
+        var introDone by rememberSaveable { mutableStateOf(false) }
+        var introReplayActive by remember { mutableStateOf(false) }
+        var introReplayKey by remember { mutableIntStateOf(0) }
+        val shouldShowIntro = introReplayActive || (!introDone && prefs.appIntroAnimationEnabled)
 
         LaunchedEffect(aiLaunchRequest?.id) {
             val req = aiLaunchRequest ?: return@LaunchedEffect
@@ -384,7 +392,11 @@ fun DynamicIslandApp(
                                     onLongPressContextMenu = viewModel::toggleContextMenu,
                                     onSwipeSwitchActivity = viewModel::switchActivity,
                                     onSwipeDismiss = viewModel::dismissPrimaryActivity,
-                                    onCollapseOutside = viewModel::collapseIsland
+                                    onCollapseOutside = viewModel::collapseIsland,
+                                    onReplayIntro = {
+                                        introReplayKey += 1
+                                        introReplayActive = true
+                                    }
                                 )
                             }
 
@@ -666,6 +678,19 @@ fun DynamicIslandApp(
                         }
                     }
                 }
+            }
+
+            if (shouldShowIntro) {
+                com.example.dynamicisland.ui.intro.AppIntroOverlay(
+                    style = prefs.appIntroStyle,
+                    fontPack = prefs.pillFontPack,
+                    reducedMotion = prefs.reducedMotion,
+                    replayKey = introReplayKey,
+                    onFinished = {
+                        introDone = true
+                        introReplayActive = false
+                    }
+                )
             }
         }
         }

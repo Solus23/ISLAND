@@ -175,6 +175,8 @@ object PreferencesBackupManager {
             put("singleSurfaceSpeed", prefs.singleSurfaceSpeed.toDouble())
             put("appFontPack", prefs.appFontPack.name)
             put("pillFontPack", prefs.pillFontPack.name)
+            put("appIntroAnimationEnabled", prefs.appIntroAnimationEnabled)
+            put("appIntroStyle", prefs.appIntroStyle.name)
         }
         return root.toString(2)
     }
@@ -336,7 +338,9 @@ object PreferencesBackupManager {
             singleSurfaceDurationMs = root.optInt("singleSurfaceDurationMs", current.singleSurfaceDurationMs).coerceIn(100, 600),
             singleSurfaceSpeed = floatInRange(root, "singleSurfaceSpeed", current.singleSurfaceSpeed, 0.5f, 2.0f),
             appFontPack = enumOrDefault(root.optString("appFontPack"), current.appFontPack),
-            pillFontPack = enumOrDefault(root.optString("pillFontPack"), current.pillFontPack)
+            pillFontPack = enumOrDefault(root.optString("pillFontPack"), current.pillFontPack),
+            appIntroAnimationEnabled = root.optBoolean("appIntroAnimationEnabled", current.appIntroAnimationEnabled),
+            appIntroStyle = enumOrDefault(root.optString("appIntroStyle"), current.appIntroStyle)
         )
     }
 
