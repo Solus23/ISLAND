@@ -604,6 +604,8 @@ fun DynamicIslandApp(
                                 val activeRole by viewModel.activeAgentRole.collectAsStateWithLifecycle()
                                 val pairingCode by viewModel.crossDevicePairingCode.collectAsStateWithLifecycle()
                                 val crossStatus by viewModel.crossDeviceStatus.collectAsStateWithLifecycle()
+                                val audioDevices by viewModel.audioDevices.collectAsStateWithLifecycle()
+                                val audioDeviceStatus by viewModel.audioDeviceStatus.collectAsStateWithLifecycle()
 
                                 com.example.dynamicisland.ai.expansion.AiBrainHubScreen(
                                     prefs = currentPrefs,
@@ -629,7 +631,12 @@ fun DynamicIslandApp(
                                         navController.navigate("gemini_live") { launchSingleTop = true }
                                     },
                                     onTestSpatialCue = viewModel::testSpatialCue,
-                                    onRegeneratePairingCode = viewModel::regeneratePairingCode
+                                    onRegeneratePairingCode = viewModel::regeneratePairingCode,
+                                    audioDevices = audioDevices,
+                                    audioDeviceStatus = audioDeviceStatus,
+                                    onRefreshAudioDevices = viewModel::refreshAudioDevices,
+                                    onSelectAudioDevice = viewModel::selectAudioDevice,
+                                    onOpenBluetoothSettings = viewModel::openBluetoothSettings
                                 )
                             }
 

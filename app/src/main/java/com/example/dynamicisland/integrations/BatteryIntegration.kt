@@ -22,7 +22,8 @@ data class BatteryTelemetry(
 
 class BatteryIntegration(
     private val context: Context,
-    private val activityManager: IslandActivityManager
+    private val activityManager: IslandActivityManager,
+    private val onStudioEvent: ((com.example.dynamicisland.studio.IslandEventType) -> Unit)? = null
 ) {
     private val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -130,6 +131,9 @@ class BatteryIntegration(
                 ).copy(priority = priority),
                 autoDismissAfterMs = if (chargingTransition) 5000L else 6000L
             )
+            if (chargingTransition) {
+                onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.CHARGING_START)
+            }
             return
         }
 
@@ -155,6 +159,7 @@ class BatteryIntegration(
                 ),
                 autoDismissAfterMs = 5000L
             )
+            onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.BATTERY_FULL)
             return
         }
 
@@ -174,6 +179,7 @@ class BatteryIntegration(
                 ),
                 autoDismissAfterMs = 6000L
             )
+            onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.BATTERY_LOW)
         }
     }
 

@@ -36,9 +36,15 @@ class MediaIntegration(
         ComponentName(context, IslandNotificationListenerService::class.java)
 
     private var enabled = true
+    private var showLyrics = true
     private var registered = false
     private var activeController: MediaController? = null
     private var progressJob: Job? = null
+    private var lyricsFetchJob: Job? = null
+    private val lyricsResolver = SyncedLyricsResolver()
+    private var activeTrackKey: String? = null
+    @Volatile
+    private var activeParsedLyrics: ParsedSyncedTrack? = null
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
@@ -88,9 +94,20 @@ class MediaIntegration(
         enabled = isEnabled
         if (!isEnabled) {
             progressJob?.cancel()
+            lyricsFetchJob?.cancel()
             activityManager.removeByType(ActivityType.MEDIA)
         } else {
             refreshActiveSessions()
+        }
+    }
+
+    fun setShowLyrics(enabled: Boolean) {
+        showLyrics = enabled
+        if (!enabled) {
+            lyricsFetchJob?.cancel()
+            activeParsedLyrics = null
+        } else {
+            publishFromController(activeController)
         }
     }
 
@@ -164,6 +181,9 @@ class MediaIntegration(
 
     private fun detachActiveController() {
         progressJob?.cancel()
+        lyricsFetchJob?.cancel()
+        activeTrackKey = null
+        activeParsedLyrics = null
         activeController?.let { runCatching { it.unregisterCallback(controllerCallback) } }
         activeController = null
     }
@@ -205,12 +225,34 @@ class MediaIntegration(
             val n = "${ca.action} ${ca.name}".lowercase()
             n.contains("fav") || n.contains("like") || n.contains("heart") || n.contains("save") || n.contains("thumb")
         }
-        // Only display lyrics if explicitly supplied in standard metadata extras — never fabricate or scrape.
-        val lyricsLine = metadata?.getString("android.media.metadata.LYRICS")
-            ?.lineSequence()
-            ?.firstOrNull { it.isNotBlank() }
-            ?.trim()
-            ?.take(80)
+        val trackKey = "${pkg}|${title.lowercase()}|${artist.lowercase()}|${duration / 5000L}"
+        val rawMetadataLyrics = metadata?.getString("android.media.metadata.LYRICS")
+        if (trackKey != activeTrackKey) {
+            activeTrackKey = trackKey
+            lyricsFetchJob?.cancel()
+            activeParsedLyrics = if (showLyrics) {
+                lyricsResolver.parseLocal(rawMetadataLyrics, source = "metadata")
+                    ?: lyricsResolver.getCached(title, artist, duration)
+            } else {
+                null
+            }
+            if (showLyrics && activeParsedLyrics == null && !lyricsResolver.hasCached(title, artist, duration)) {
+                val expectedKey = trackKey
+                lyricsFetchJob = scope.launch {
+                    val fetched = lyricsResolver.fetchFromLrcLib(title, artist, album, duration)
+                    if (activeTrackKey == expectedKey && fetched != null) {
+                        activeParsedLyrics = fetched
+                        publishFromController(activeController)
+                    }
+                }
+            }
+        } else if (showLyrics && activeParsedLyrics == null && !rawMetadataLyrics.isNullOrBlank()) {
+            activeParsedLyrics = lyricsResolver.parseLocal(rawMetadataLyrics, source = "metadata")
+        }
+
+        val lyricFrame = if (showLyrics) {
+            SyncedLyricsResolver.resolveFrame(activeParsedLyrics, position, duration)
+        } else null
 
         activityManager.upsertActivity(
             IslandActivity.MediaPlayback(
@@ -229,12 +271,14 @@ class MediaIntegration(
                 audioOutputLabel = audioOutput,
                 customActionLabel = favoriteAction?.name?.toString(),
                 customActionId = favoriteAction?.action,
-                lyricsLine = lyricsLine,
+                lyricsLine = lyricFrame?.lineText,
+                lyricsWordIndex = lyricFrame?.activeWordIndex ?: -1,
+                lyricsIsSynced = lyricFrame?.isTimestamped == true,
                 priority = if (isPlaying) ActivityPriority.MEDIUM_HIGH else ActivityPriority.MEDIUM
             )
         )
 
-        if (isPlaying && duration > 0L) {
+        if (isPlaying && (duration > 0L || lyricFrame?.isTimestamped == true)) {
             startProgressTicker(controller, duration)
         } else {
             progressJob?.cancel()
@@ -245,16 +289,23 @@ class MediaIntegration(
         progressJob?.cancel()
         progressJob = scope.launch {
             while (isActive && enabled && activeController?.sessionToken == controller.sessionToken) {
-                delay(1000L)
+                val hasSyncedLyrics = showLyrics && activeParsedLyrics?.isTimestamped == true
+                delay(if (hasSyncedLyrics) 250L else 1000L)
                 val ps = controller.playbackState ?: break
                 if (ps.state != PlaybackState.STATE_PLAYING) break
                 val currentPos = computeCurrentPosition(ps, durationMs)
                 val currentState = activityManager.uiState.value.activities
                     .filterIsInstance<IslandActivity.MediaPlayback>()
                     .firstOrNull { it.id == "media_${controller.packageName}" } ?: break
+                val lyricFrame = if (showLyrics) {
+                    SyncedLyricsResolver.resolveFrame(activeParsedLyrics, currentPos, durationMs)
+                } else null
                 activityManager.upsertActivity(
                     currentState.copy(
                         positionMs = currentPos,
+                        lyricsLine = lyricFrame?.lineText,
+                        lyricsWordIndex = lyricFrame?.activeWordIndex ?: -1,
+                        lyricsIsSynced = lyricFrame?.isTimestamped == true,
                         updatedAtMs = System.currentTimeMillis()
                     )
                 )

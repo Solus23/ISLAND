@@ -39,7 +39,8 @@ import java.util.function.Consumer
  */
 class DeviceStatusMonitor(
     private val context: Context,
-    private val activityManager: IslandActivityManager
+    private val activityManager: IslandActivityManager,
+    private val onStudioEvent: ((com.example.dynamicisland.studio.IslandEventType) -> Unit)? = null
 ) {
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -87,6 +88,7 @@ class DeviceStatusMonitor(
                         isActive = active,
                         autoDismissMs = 4500L
                     )
+                    onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.FOCUS_MODE)
                 }
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
                     val saving = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
@@ -136,6 +138,7 @@ class DeviceStatusMonitor(
                 isActive = true,
                 autoDismissMs = 3500L
             )
+            onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.NETWORK_CHANGED)
         }
 
         override fun onLost(network: Network) {
@@ -149,6 +152,29 @@ class DeviceStatusMonitor(
                 isActive = false,
                 autoDismissMs = 3500L
             )
+            onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.NETWORK_CHANGED)
+        }
+    }
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (!enabled || intent?.action != Intent.ACTION_PACKAGE_ADDED) return
+            if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+            val pkg = intent.data?.schemeSpecificPart.orEmpty()
+            val label = runCatching {
+                val info = context.packageManager.getApplicationInfo(pkg, 0)
+                context.packageManager.getApplicationLabel(info).toString()
+            }.getOrDefault(pkg.substringAfterLast('.'))
+            if (label.isNotBlank()) {
+                publishStatus(
+                    kind = DeviceStatusKind.USB,
+                    title = "App Installed",
+                    subtitle = label,
+                    isActive = true,
+                    autoDismissMs = 5000L
+                )
+                onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.APP_INSTALL)
+            }
         }
     }
 
@@ -168,6 +194,7 @@ class DeviceStatusMonitor(
                 isActive = locked,
                 autoDismissMs = 3500L
             )
+            onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.ROTATION_CHANGED)
         }
     }
 
@@ -186,6 +213,10 @@ class DeviceStatusMonitor(
         }
         runCatching {
             ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+        runCatching {
+            val pkgFilter = IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
+            ContextCompat.registerReceiver(context, packageReceiver, pkgFilter, ContextCompat.RECEIVER_EXPORTED)
         }
 
         runCatching {
@@ -212,6 +243,7 @@ class DeviceStatusMonitor(
         if (!started) return
         started = false
         runCatching { context.unregisterReceiver(receiver) }
+        runCatching { context.unregisterReceiver(packageReceiver) }
         runCatching { connectivityManager?.unregisterNetworkCallback(wifiCallback) }
         runCatching { context.contentResolver.unregisterContentObserver(rotationObserver) }
         if (Build.VERSION.SDK_INT >= 35) {
@@ -255,6 +287,7 @@ class DeviceStatusMonitor(
                         isActive = true,
                         autoDismissMs = null
                     )
+                    onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.RECORDING_STATE)
                 } else {
                     activityManager.removeActivity(idFor(DeviceStatusKind.SCREEN_RECORDING))
                 }

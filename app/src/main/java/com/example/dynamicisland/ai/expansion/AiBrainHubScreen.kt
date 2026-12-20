@@ -20,15 +20,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenShare
+import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
@@ -41,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dynamicisland.domain.model.IslandPreferences
+import com.example.dynamicisland.integrations.ConnectedAudioDevice
 import com.example.dynamicisland.ui.components.GlassDashboardCard
 import com.example.dynamicisland.ui.components.StatusBadgePill
 import com.example.dynamicisland.ui.components.ToggleSettingRow
@@ -81,9 +86,18 @@ fun AiBrainHubScreen(
     onTranslateText: (String) -> Unit,
     onOpenLiveVision: () -> Unit,
     onTestSpatialCue: () -> Unit,
-    onRegeneratePairingCode: () -> Unit
+    onRegeneratePairingCode: () -> Unit,
+    audioDevices: List<ConnectedAudioDevice> = emptyList(),
+    audioDeviceStatus: String = "",
+    onRefreshAudioDevices: () -> Unit = {},
+    onSelectAudioDevice: (Int) -> Unit = {},
+    onOpenBluetoothSettings: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
+
+    LaunchedEffect(Unit) {
+        onRefreshAudioDevices()
+    }
 
     val neu = MaterialTheme.neu
     val primary = MaterialTheme.colorScheme.primary
@@ -385,6 +399,116 @@ fun AiBrainHubScreen(
                 )
                 OutlinedButton(onClick = onTestSpatialCue, modifier = Modifier.fillMaxWidth()) {
                     Text("Test Audio Cue", maxLines = 1)
+                }
+            }
+        }
+
+        // Feature 176 — Audio Device Manager
+        item {
+            GlassDashboardCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Headphones, contentDescription = null, tint = primary)
+                        Text(
+                            text = "Audio Device Manager",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = neu.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefreshAudioDevices,
+                        modifier = Modifier.testTag("audio_devices_refresh_btn")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh audio devices", tint = primary)
+                    }
+                }
+                Text(
+                    text = audioDeviceStatus.ifBlank { "Lists connected outputs and earbud battery only when exposed by Android. Call routing switches on Android 12+; media A2DP opens system Bluetooth settings." },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+                if (audioDevices.isEmpty()) {
+                    Text(
+                        text = "No audio output devices reported yet. Tap refresh to scan.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = neu.mutedInk
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        audioDevices.forEach { device ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(neu.card)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        device.isWireless -> Icons.Rounded.Bluetooth
+                                        device.typeLabel.contains("Head", ignoreCase = true) -> Icons.Rounded.Headphones
+                                        else -> Icons.Rounded.Speaker
+                                    },
+                                    contentDescription = null,
+                                    tint = if (device.isActiveCommunication) primary else neu.mutedInk
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = device.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = neu.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val batteryText = device.batteryPercent?.let { " • $it%" } ?: ""
+                                    Text(
+                                        text = "${device.typeLabel}$batteryText",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = neu.mutedInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (device.isActiveCommunication) {
+                                    StatusBadgePill(
+                                        label = "Active",
+                                        isActive = true,
+                                        activeColor = neu.success,
+                                        inactiveColor = neu.mutedInk
+                                    )
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { onSelectAudioDevice(device.id) },
+                                        modifier = Modifier.testTag("audio_route_${device.id}")
+                                    ) {
+                                        Text("Route", maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onOpenBluetoothSettings,
+                    modifier = Modifier.fillMaxWidth().testTag("audio_open_bt_settings_btn")
+                ) {
+                    Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open Bluetooth Settings", maxLines = 1)
                 }
             }
         }

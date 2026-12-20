@@ -90,7 +90,9 @@ fun DynamicIslandView(
     overrideContainerWidthDp: Dp? = null,
     isVisualExpandAllowed: Boolean = true,
     fillParentWidth: Boolean = true,
-    onCollapseSettled: () -> Unit = {}
+    onCollapseSettled: () -> Unit = {},
+    studioActiveQueue: List<com.example.dynamicisland.studio.QueuedAnimationPlayback> = emptyList(),
+    cutoutCalibration: com.example.dynamicisland.utils.CutoutCalibration? = null
 ) {
     if (uiState.displayState == IslandDisplayState.HIDDEN && !uiState.isDragTargetActive) return
 
@@ -388,6 +390,16 @@ fun DynamicIslandView(
         Modifier.wrapContentWidth(align = horizontalAlign)
     }
 
+    val cutoutNoGoWidthDp = if (prefs.pillAlignment == PillAlignment.CENTER) {
+        com.example.dynamicisland.utils.OverlayBoundsManager.computeCutoutNoGoWidthDp(
+            prefs = prefs,
+            detectedCalibration = cutoutCalibration,
+            isLandscape = false
+        )
+    } else {
+        0f
+    }
+
     BoxWithConstraints(
         modifier = modifier.then(containerWidthModifier),
         contentAlignment = boxHorizontalAlignment
@@ -397,12 +409,26 @@ fun DynamicIslandView(
         val minExpandedWidth = 220.dp.coerceAtMost(maxExpandedWidth)
         val widthFraction = (prefs.expandedWidthPercent.coerceIn(70f, 98f) / 100f)
         val expandedWidth = (effectiveMaxWidth * widthFraction).coerceIn(minExpandedWidth, maxExpandedWidth)
-        val maxCompactWidth = if (showDetachedBubble) {
-            (effectiveMaxWidth - 108.dp).coerceAtMost(240.dp)
+
+        // Keep compact pill sleek and compact — never stretch across the screen like a banner!
+        val hardCompactCapDp = if (cutoutNoGoWidthDp > 0f) {
+            (cutoutNoGoWidthDp + 110f).coerceIn(148f, 196f)
         } else {
-            (effectiveMaxWidth - 36.dp).coerceAtMost(290.dp)
-        }.coerceAtLeast(120.dp)
-        val minCompactWidth = prefs.compactWidthDp.coerceIn(104f, 220f).dp.coerceAtMost(maxCompactWidth)
+            (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f)
+        }
+        val maxCompactWidth = hardCompactCapDp.dp.coerceAtMost((effectiveMaxWidth - 36.dp).coerceAtLeast(120.dp))
+        val minCompactWidth = if (cutoutNoGoWidthDp > 0f) {
+            maxOf(prefs.compactWidthDp.coerceIn(104f, 180f), cutoutNoGoWidthDp + 52f).dp.coerceAtMost(maxCompactWidth)
+        } else {
+            prefs.compactWidthDp.coerceIn(104f, 176f).dp.coerceAtMost(maxCompactWidth)
+        }
+        val maxCompactWidthPx = with(density) { maxCompactWidth.roundToPx() }
+        val minCompactWidthPx = with(density) { minCompactWidth.roundToPx() }
+        val latestMaxCompactPx by rememberUpdatedState(maxCompactWidthPx)
+        val latestTransitionRunning by rememberUpdatedState(modeTransition.isRunning)
+        val latestTransitionWasExpanded by rememberUpdatedState(modeTransition.currentState.first)
+
+        val safeAnchorCompactWidthPx = anchorCompactWidthPx.coerceIn(minCompactWidthPx, maxCompactWidthPx.coerceAtLeast(minCompactWidthPx))
 
         Column(
             horizontalAlignment = columnHorizontalAlignment,
@@ -426,7 +452,13 @@ fun DynamicIslandView(
                 Box(
                     modifier = Modifier
                         .onSizeChanged { size ->
-                            if (!latestIsExpanded && size.width > 0) {
+                            // Critical: never overwrite compact anchor width with the expanded card width mid-collapse
+                            if (!latestIsExpanded &&
+                                !latestTransitionRunning &&
+                                !latestTransitionWasExpanded &&
+                                size.width > 0 &&
+                                size.width <= latestMaxCompactPx + 6
+                            ) {
                                 stableCompactWidthPx = size.width
                             }
                         }
@@ -607,7 +639,8 @@ fun DynamicIslandView(
                         customBorderSecondaryColor = customBorderSecondary,
                         borderGradientEnabled = prefs.borderGradientEnabled
                     ) {
-                        modeTransition.AnimatedContent(
+                        Box {
+                            modeTransition.AnimatedContent(
                             contentAlignment = boxHorizontalAlignment,
                             transitionSpec = {
                                 val expandStateChanged = initialState.first != targetState.first
@@ -695,7 +728,8 @@ fun DynamicIslandView(
                                             onSwitchDirection = { dir ->
                                                 lastSwitchDirection = dir
                                                 performHaptic()
-                                            }
+                                            },
+                                            pinnedActivityIds = uiState.pinnedActivityIds
                                         )
                                         if (canAutoCollapseNow && prefs.showAutoTimeoutBar) {
                                             Box(
@@ -725,6 +759,28 @@ fun DynamicIslandView(
                                     }
                                 }
                                 else -> {
+                                    val compactProgress: Float? = when (primary) {
+                                        is IslandActivity.MediaPlayback -> if (primary.durationMs > 0L) {
+                                            (primary.positionMs.toFloat() / primary.durationMs.toFloat()).coerceIn(0f, 1f)
+                                        } else null
+                                        is IslandActivity.TimerActivity -> if (primary.totalDurationMs > 0L) {
+                                            (primary.remainingMs.toFloat() / primary.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+                                        } else null
+                                        is IslandActivity.LiveProgressActivity -> if (!primary.isIndeterminate) {
+                                            primary.progress.coerceIn(0f, 1f)
+                                        } else null
+                                        is IslandActivity.BatteryStatus -> if (primary.isCharging) {
+                                            (primary.percentage / 100f).coerceIn(0f, 1f)
+                                        } else null
+                                        else -> null
+                                    }
+                                    val compactProgressActive = when (primary) {
+                                        is IslandActivity.MediaPlayback -> primary.isPlaying
+                                        is IslandActivity.TimerActivity -> primary.isRunning
+                                        is IslandActivity.BatteryStatus -> primary.isCharging
+                                        is IslandActivity.LiveProgressActivity -> true
+                                        else -> false
+                                    }
                                     Box(modifier = Modifier.widthIn(min = minCompactWidth, max = maxCompactWidth)) {
                                         BatchedPixelMatrixCanvas(
                                             accentColor = tokens.accentColor,
@@ -742,6 +798,15 @@ fun DynamicIslandView(
                                             speedMultiplier = prefs.animationSpeed,
                                             transferFraction = (primary as? IslandActivity.LiveProgressActivity)
                                                 ?.takeIf { !it.isIndeterminate }?.progress,
+                                            cutoutExclusionWidthDp = cutoutNoGoWidthDp,
+                                            modifier = Modifier.matchParentSize()
+                                        )
+                                        CompactWingProgressRail(
+                                            progress = compactProgress,
+                                            accentColor = tokens.accentColor,
+                                            cutoutExclusionWidthDp = cutoutNoGoWidthDp,
+                                            isActive = compactProgressActive,
+                                            reducedMotion = prefs.reducedMotion,
                                             modifier = Modifier.matchParentSize()
                                         )
                                         CompactIslandContent(
@@ -752,11 +817,20 @@ fun DynamicIslandView(
                                             showInlineSecondaryBadge = !prefs.enableSplitBubble,
                                             redactSensitiveContent = redactSensitiveContent,
                                             privacyDots = uiState.privacyDots,
-                                            activityCount = uiState.activities.size
+                                            activityCount = uiState.activities.size,
+                                            cutoutNoGoWidthDp = cutoutNoGoWidthDp
                                         )
                                     }
                                 }
                             }
+                            }
+                            com.example.dynamicisland.studio.StudioEffectOverlay(
+                                activeQueue = studioActiveQueue,
+                                accentColor = tokens.accentColor,
+                                reducedMotion = prefs.reducedMotion,
+                                cutoutExclusionWidthDp = if (!isExpanded) cutoutNoGoWidthDp else 0f,
+                                modifier = Modifier.matchParentSize()
+                            )
                         }
                     }
                 }
@@ -773,23 +847,23 @@ fun DynamicIslandView(
                         .offset {
                             val xPx = when (prefs.pillAlignment) {
                                 PillAlignment.CENTER -> {
-                                    val sideOffset = (anchorCompactWidthPx / 2f + miniGapPx + miniVisualPx / 2f).roundToInt()
+                                    val sideOffset = (safeAnchorCompactWidthPx / 2f + miniGapPx + miniVisualPx / 2f).roundToInt()
                                     if (miniPillOnLeft) -sideOffset else sideOffset
                                 }
                                 PillAlignment.START -> {
                                     val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
-                                    anchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx
+                                    safeAnchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx
                                 }
                                 PillAlignment.END -> {
                                     val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
-                                    -(anchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx)
+                                    -(safeAnchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx)
                                 }
                             }
                             IntOffset(x = xPx, y = miniCenterYPx)
                         }
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = showLiveAppMiniPill && anchorCompactWidthPx > 0,
+                        visible = showLiveAppMiniPill && !modeTransition.currentState.first && safeAnchorCompactWidthPx > 0,
                         enter = AnimationEngine.stackedPeekEnter(prefs.reducedMotion, prefs.animationSpeed),
                         exit = AnimationEngine.stackedPeekExit(prefs.reducedMotion, prefs.animationSpeed)
                     ) {
@@ -813,15 +887,15 @@ fun DynamicIslandView(
                         .align(boxHorizontalAlignment)
                         .offset {
                             val xPx = when (prefs.pillAlignment) {
-                                PillAlignment.CENTER -> (anchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
-                                PillAlignment.START -> anchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx
-                                PillAlignment.END -> -(anchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx)
+                                PillAlignment.CENTER -> (safeAnchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
+                                PillAlignment.START -> safeAnchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx
+                                PillAlignment.END -> -(safeAnchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx)
                             }
                             IntOffset(x = xPx, y = bubbleCenterYPx)
                         }
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = showDetachedBubble && anchorCompactWidthPx > 0,
+                        visible = showDetachedBubble && !modeTransition.currentState.first && safeAnchorCompactWidthPx > 0,
                         enter = AnimationEngine.stackedPeekEnter(prefs.reducedMotion, prefs.animationSpeed),
                         exit = AnimationEngine.stackedPeekExit(prefs.reducedMotion, prefs.animationSpeed)
                     ) {

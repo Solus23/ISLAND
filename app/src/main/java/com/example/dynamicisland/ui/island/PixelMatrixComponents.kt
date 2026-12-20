@@ -169,6 +169,7 @@ fun BatchedPixelMatrixCanvas(
     reducedMotion: Boolean,
     speedMultiplier: Float = 1.0f,
     transferFraction: Float? = null,
+    cutoutExclusionWidthDp: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val shouldShowPet = isIdleCollar && petStyle != NotchPetStyle.NONE
@@ -252,6 +253,11 @@ fun BatchedPixelMatrixCanvas(
         petPoints.clear()
 
         val dotDiameter = 2.4.dp.toPx()
+        val cutoutPx = cutoutExclusionWidthDp.dp.toPx()
+        val centerX = size.width / 2f
+        val cutoutLeft = centerX - cutoutPx / 2f
+        val cutoutRight = centerX + cutoutPx / 2f
+
         if (shouldDrawMatrix) {
             val cols = 26
             val rows = 7
@@ -261,6 +267,8 @@ fun BatchedPixelMatrixCanvas(
             for (c in 1..cols) {
                 val normX = c.toFloat() / cols
                 val x = c * stepX
+                // Never draw LED dots inside the camera cutout no-go zone
+                if (cutoutPx > 0f && x >= cutoutLeft && x <= cutoutRight) continue
                 val bandVal = DefaultBeatBands[c % DefaultBeatBands.size]
                 val audioWave = if (isActiveAudio) {
                     (0.35f + 0.65f * bandVal * abs(sin(wavePhase + normX * 8f))).coerceIn(0.2f, 1f)
@@ -298,9 +306,16 @@ fun BatchedPixelMatrixCanvas(
             }
             val pStep = 2.0.dp.toPx()
             val spriteWidth = 4f * pStep
-            val safeMarginX = 16.dp.toPx()
-            val minX = safeMarginX.coerceAtMost(((size.width - spriteWidth) * 0.5f).coerceAtLeast(0f))
-            val maxX = (size.width - safeMarginX - spriteWidth).coerceAtLeast(minX)
+            val safeMarginX = 12.dp.toPx()
+            val (minX, maxX) = if (cutoutPx > 0f) {
+                // Keep Notch Pet strictly in the safe right wing outside the camera lens
+                val wingStart = (cutoutRight + 4.dp.toPx()).coerceAtMost(size.width - spriteWidth - 4.dp.toPx())
+                val wingEnd = (size.width - safeMarginX - spriteWidth).coerceAtLeast(wingStart)
+                wingStart to wingEnd
+            } else {
+                val m = safeMarginX.coerceAtMost(((size.width - spriteWidth) * 0.5f).coerceAtLeast(0f))
+                m to (size.width - safeMarginX - spriteWidth).coerceAtLeast(m)
+            }
             val baseX = minX + (maxX - minX) * patrolProgress
             val baseY = size.height * 0.56f + bobY
             val sprite = when (petStyle) {

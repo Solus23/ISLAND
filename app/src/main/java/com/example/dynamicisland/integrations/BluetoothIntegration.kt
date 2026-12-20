@@ -22,11 +22,13 @@ import com.example.dynamicisland.domain.usecase.IslandActivityManager
 
 class BluetoothIntegration(
     private val context: Context,
-    private val activityManager: IslandActivityManager
+    private val activityManager: IslandActivityManager,
+    private val onStudioEvent: ((com.example.dynamicisland.studio.IslandEventType) -> Unit)? = null
 ) {
     private var registered = false
     private var enabled = true
     private val knownBatteryLevels = mutableMapOf<String, Int>()
+    private val knownBatteryByName = mutableMapOf<String, Int>()
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -44,11 +46,19 @@ class BluetoothIntegration(
                     if (device != null && level in 0..100) {
                         knownBatteryLevels[device.address] = level
                         publishDevice(device, connected = true, battery = level)
+                        onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.EARBUDS_BATTERY)
+                    }
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+                    if (device != null && bondState == BluetoothDevice.BOND_BONDED) {
+                        onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.DEVICE_PAIRING)
                     }
                 }
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
                     if (device != null) {
                         publishDevice(device, connected = true, battery = knownBatteryLevels[device.address])
+                        onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.BLUETOOTH_CONNECTED)
                     }
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
@@ -64,6 +74,7 @@ class BluetoothIntegration(
                     if (device != null) {
                         if (state == BluetoothAdapter.STATE_CONNECTED) {
                             publishDevice(device, connected = true, battery = knownBatteryLevels[device.address])
+                            onStudioEvent?.invoke(com.example.dynamicisland.studio.IslandEventType.BLUETOOTH_CONNECTED)
                         } else if (state == BluetoothAdapter.STATE_DISCONNECTED) {
                             knownBatteryLevels.remove(device.address)
                             activityManager.removeActivity(activityIdFor(device.address))
@@ -79,6 +90,7 @@ class BluetoothIntegration(
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
@@ -92,6 +104,9 @@ class BluetoothIntegration(
         )
         registered = true
     }
+
+    fun batteryLevelForDeviceName(deviceName: String): Int? =
+        knownBatteryByName[deviceName.trim().lowercase()]
 
     fun stop() {
         if (!registered) return
@@ -115,6 +130,9 @@ class BluetoothIntegration(
         val deviceClass = runCatching { device.bluetoothClass?.deviceClass }.getOrNull()
         val category = classifyDevice(deviceClass)
         val validBattery = battery?.takeIf { it in 0..100 }
+        if (validBattery != null) {
+            knownBatteryByName[name.trim().lowercase()] = validBattery
+        }
 
         activityManager.upsertActivity(
             IslandActivity.BluetoothDeviceActivity(

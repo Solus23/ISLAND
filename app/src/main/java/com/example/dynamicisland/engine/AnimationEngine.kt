@@ -221,10 +221,10 @@ object AnimationEngine {
         }
 
         val enterDuration = ((if (isExpanding) MAIN_EXPAND_MS + 60 else CONTENT_TRANSITION_MS) / clampedSpeed).toInt()
-        val exitDuration = ((if (isExpanding) 65 else 50) / clampedSpeed).toInt().coerceAtLeast(35)
-        val enterDelay = ((if (isExpanding) 35 else 45) / clampedSpeed).toInt()
+        val exitDuration = ((if (isExpanding) 55 else 45) / clampedSpeed).toInt().coerceAtLeast(30)
+        val enterDelay = ((if (isExpanding) 35 else 60) / clampedSpeed).toInt()
 
-        // Pure opacity cross-fade for content (zero scale/pop/bounce while the pill container morphs smoothly).
+        // Pure opacity cross-fade for content (zero scale/slide/bounce while the pill container morphs smoothly).
         val enter = fadeIn(
             animationSpec = tween(durationMillis = enterDuration, delayMillis = enterDelay, easing = IosSmoothEasing)
         )

@@ -62,8 +62,30 @@ class AppContainer(val appContext: Context) {
     val stateEngine = ActivityStateEngine()
     val activityManager = IslandActivityManager(stateEngine = stateEngine, scope = applicationScope)
 
-    val batteryIntegration = BatteryIntegration(appContext, activityManager)
-    val bluetoothIntegration = BluetoothIntegration(appContext, activityManager)
+    val animationEventManager = AnimationEventManager(appContext)
+    val personalMemoryManager = PersonalMemoryManager(appContext)
+    val conversationHistoryManager = ConversationHistoryManager(appContext)
+    val agentOrchestrator = AgentOrchestrator()
+    val spatialAudioManager = SpatialAudioFeedbackManager(appContext)
+    val crossDeviceManager = CrossDeviceManager(appContext)
+    val cursorDesignManager = CursorDesignManager(appContext)
+
+    fun dispatchStudioEvent(eventType: com.example.dynamicisland.studio.IslandEventType) {
+        val prefs = currentPreferences
+        animationEventManager.dispatchEvent(
+            eventType = eventType,
+            profileId = prefs.activeProfileId,
+            reducedMotion = prefs.reducedMotion,
+            performanceMode = prefs.performanceMode
+        )
+    }
+
+    val batteryIntegration = BatteryIntegration(appContext, activityManager, onStudioEvent = ::dispatchStudioEvent)
+    val bluetoothIntegration = BluetoothIntegration(appContext, activityManager, onStudioEvent = ::dispatchStudioEvent)
+    val audioDeviceManager = com.example.dynamicisland.integrations.AudioDeviceManager(
+        context = appContext,
+        bluetoothBatteryLookup = { name -> bluetoothIntegration.batteryLevelForDeviceName(name) }
+    )
     val volumeIntegration = VolumeIntegration(appContext, activityManager)
     val timerIntegration = TimerIntegration(activityManager, applicationScope)
     val mediaIntegration = MediaIntegration(appContext, activityManager, applicationScope)
@@ -71,7 +93,7 @@ class AppContainer(val appContext: Context) {
     val clipboardAndDropIntegration = ClipboardAndDropIntegration(appContext, activityManager)
     val ringerAndFlashlightIntegration = RingerAndFlashlightIntegration(appContext, activityManager)
     val privacyIndicatorIntegration = PrivacyIndicatorIntegration(appContext, activityManager)
-    val deviceStatusMonitor = DeviceStatusMonitor(appContext, activityManager)
+    val deviceStatusMonitor = DeviceStatusMonitor(appContext, activityManager, onStudioEvent = ::dispatchStudioEvent)
     val testNotificationHelper = TestNotificationHelper(appContext)
 
     val secureApiKeyStore = SecureApiKeyStore(appContext)
@@ -100,14 +122,6 @@ class AppContainer(val appContext: Context) {
         prefsProvider = { currentPreferences },
         scope = applicationScope
     )
-
-    val animationEventManager = AnimationEventManager(appContext)
-    val personalMemoryManager = PersonalMemoryManager(appContext)
-    val conversationHistoryManager = ConversationHistoryManager(appContext)
-    val agentOrchestrator = AgentOrchestrator()
-    val spatialAudioManager = SpatialAudioFeedbackManager(appContext)
-    val crossDeviceManager = CrossDeviceManager(appContext)
-    val cursorDesignManager = CursorDesignManager(appContext)
 
     data class AiLaunchRequest(
         val id: Long = System.currentTimeMillis(),
@@ -150,6 +164,9 @@ class AppContainer(val appContext: Context) {
 
     private val _cutoutSummary = MutableStateFlow("Not calibrated")
     val cutoutSummary: StateFlow<String> = _cutoutSummary.asStateFlow()
+
+    private val _cutoutCalibration = MutableStateFlow<CutoutCalibration?>(null)
+    val cutoutCalibration: StateFlow<CutoutCalibration?> = _cutoutCalibration.asStateFlow()
 
     private var headsUpSuppressedByUs = false
 
@@ -289,6 +306,7 @@ class AppContainer(val appContext: Context) {
     fun detectCutoutCalibration(fallbackCutout: DisplayCutout? = null): CutoutCalibration {
         val result = CutoutHelper.detectCalibration(appContext, fallbackCutout)
         _cutoutSummary.value = result.summary
+        _cutoutCalibration.value = result
         return result
     }
 
@@ -415,6 +433,7 @@ class AppContainer(val appContext: Context) {
             stopwatchEnabled = prefs.enableStopwatch
         )
         mediaIntegration.setEnabled(prefs.enableMedia)
+        mediaIntegration.setShowLyrics(prefs.showMediaLyrics)
         callIntegration.setEnabled(prefs.enableCalls)
         clipboardAndDropIntegration.setEnabled(prefs.enableSmartDrop)
         privacyIndicatorIntegration.setEnabled(prefs.enablePrivacyDots)
@@ -429,7 +448,7 @@ class AppContainer(val appContext: Context) {
             appContext,
             android.Manifest.permission.RECORD_AUDIO
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (prefs.wakeWordEnabled && micGranted && secureApiKeyStore.hasApiKey()) {
+        if (prefs.wakeWordEnabled && micGranted && secureApiKeyStore.configuredProviders().isNotEmpty()) {
             if (!WakeWordService.isRunning.value) {
                 WakeWordService.start(appContext)
             }

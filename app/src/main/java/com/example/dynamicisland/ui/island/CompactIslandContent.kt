@@ -18,11 +18,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -99,6 +101,7 @@ import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.JourneyKind
 import com.example.dynamicisland.domain.model.NavigationDirection
+import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.PrivacyDotState
 import com.example.dynamicisland.domain.model.RingerModeState
 import com.example.dynamicisland.engine.AnimationEngine
@@ -119,16 +122,23 @@ fun CompactIslandContent(
     redactSensitiveContent: Boolean = false,
     privacyDots: PrivacyDotState = PrivacyDotState(),
     activityCount: Int = if (primaryActivity != null) 1 else 0,
+    cutoutNoGoWidthDp: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val accentColor = tokens.accentColor
     val textColor = tokens.primaryTextColor
     val showPrivacyDots = prefs.enablePrivacyDots && privacyDots.anyActive
+    val useSplitWings = cutoutNoGoWidthDp > 0f && prefs.pillAlignment == PillAlignment.CENTER
 
     if (primaryActivity == null) {
+        val idleWidthDp = if (useSplitWings) {
+            maxOf(prefs.compactWidthDp, cutoutNoGoWidthDp + 44f).coerceAtMost(176f)
+        } else {
+            prefs.compactWidthDp.coerceIn(104f, 168f)
+        }
         Box(
             modifier = modifier
-                .width(prefs.compactWidthDp.dp)
+                .width(idleWidthDp.dp)
                 .height(prefs.compactHeightDp.dp)
                 .testTag("compact_idle_pill"),
             contentAlignment = Alignment.Center
@@ -137,18 +147,76 @@ fun CompactIslandContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End
                 ) {
                     PrivacyIndicatorDots(privacyDots = privacyDots, dotSizeDp = 7)
                 }
             } else if (prefs.showIdleIndicatorDot) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(textColor.copy(alpha = 0.16f))
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (useSplitWings) Arrangement.End else Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(textColor.copy(alpha = 0.20f))
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    if (useSplitWings) {
+        // Strict split-wing layout: left wing holds icon/art, center camera zone stays 100% pure black,
+        // right wing holds live visualizer/timer/badge — zero pixels behind the physical camera lens!
+        Row(
+            modifier = modifier
+                .height(prefs.compactHeightDp.coerceAtLeast(32f).dp)
+                .padding(horizontal = 9.dp)
+                .testTag("compact_active_pill"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.widthIn(min = 26.dp, max = 44.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                CompactLeadingVisual(
+                    activity = primaryActivity,
+                    accentColor = accentColor,
+                    prefs = prefs
+                )
+            }
+
+            // Protected camera cutout no-go zone (100% pure black empty spacer)
+            Spacer(
+                modifier = Modifier
+                    .width(cutoutNoGoWidthDp.dp)
+                    .height(prefs.compactHeightDp.coerceAtLeast(32f).dp)
+                    .background(Color.Black)
+                    .testTag("camera_cutout_nogo_zone")
+            )
+
+            Box(
+                modifier = Modifier.widthIn(min = 28.dp, max = 66.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                CompactTrailingIndicator(
+                    activity = primaryActivity,
+                    secondaryActivity = if (showInlineSecondaryBadge) secondaryActivity else null,
+                    accentColor = accentColor,
+                    textColor = textColor,
+                    insetColor = tokens.insetColor,
+                    prefs = prefs,
+                    redactSensitiveContent = redactSensitiveContent,
+                    privacyDots = if (showPrivacyDots) privacyDots else PrivacyDotState(),
+                    activityCount = activityCount
                 )
             }
         }
@@ -158,10 +226,10 @@ fun CompactIslandContent(
     Row(
         modifier = modifier
             .height(prefs.compactHeightDp.coerceAtLeast(32f).dp)
-            .padding(horizontal = 11.dp)
+            .padding(horizontal = 10.dp)
             .testTag("compact_active_pill"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         CompactLeadingVisual(
             activity = primaryActivity,
@@ -173,7 +241,9 @@ fun CompactIslandContent(
             activity = primaryActivity,
             textColor = textColor,
             redactSensitiveContent = redactSensitiveContent,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier
+                .widthIn(max = 78.dp)
+                .weight(1f, fill = false)
         )
 
         CompactTrailingIndicator(

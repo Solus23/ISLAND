@@ -127,6 +127,10 @@ class MainViewModel(
     val studioActiveQueue: StateFlow<List<QueuedAnimationPlayback>> = container.animationEventManager.activeQueue
     val studioEventLog: StateFlow<List<String>> = container.animationEventManager.lastEventLog
 
+    val audioDevices: StateFlow<List<com.example.dynamicisland.integrations.ConnectedAudioDevice>> =
+        container.audioDeviceManager.devices
+    val audioDeviceStatus: StateFlow<String> = container.audioDeviceManager.statusMessage
+
     val aiMemories: StateFlow<List<AiMemoryEntry>> = container.personalMemoryManager.memories
     val aiConversations: StateFlow<List<AiConversationRecord>> = container.conversationHistoryManager.conversations
     val selectedAgentRole: StateFlow<SpecialistAgentRole?> = container.agentOrchestrator.selectedRole
@@ -157,6 +161,7 @@ class MainViewModel(
         }
         override fun onSelectActivity(activityId: String) = container.activityManager.selectActivity(activityId)
         override fun onSwitchNext() = container.activityManager.switchActivity(1)
+        override fun onTogglePinActivity(activityId: String) = container.activityManager.togglePinActivity(activityId)
         override fun onOpenSource(activity: IslandActivity) {
             container.activityManager.setAutoCollapsePaused(false)
             container.activityManager.collapse()
@@ -936,6 +941,15 @@ class MainViewModel(
     fun testSpatialCue() =
         container.spatialAudioManager.playCue(SpatialCue.EXPAND, enabled = true, volumeFraction = preferences.value.spatialAudioVolume)
     fun regeneratePairingCode() = container.crossDeviceManager.regeneratePairingCode()
+    fun refreshAudioDevices() {
+        container.audioDeviceManager.refresh()
+    }
+    fun selectAudioDevice(deviceId: Int) {
+        container.audioDeviceManager.selectCommunicationDevice(deviceId)
+    }
+    fun openBluetoothSettings() {
+        container.audioDeviceManager.openSystemBluetoothSettings()
+    }
 
     fun selectCursorTheme(theme: CursorThemeConfig) = container.cursorDesignManager.selectTheme(theme)
     fun updateCursorTheme(transform: (CursorThemeConfig) -> CursorThemeConfig) = container.cursorDesignManager.updateActive(transform)

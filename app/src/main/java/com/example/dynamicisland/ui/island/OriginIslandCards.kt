@@ -359,26 +359,16 @@ fun ExpandedLiveProgressCard(
 
         if (live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.DOWNLOAD) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (live.isIndeterminate) {
-                    androidx.compose.material3.LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(50)),
-                        color = accent,
-                        trackColor = tokens.insetColor
-                    )
-                } else {
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(50)),
-                        color = accent,
-                        trackColor = tokens.insetColor
-                    )
-                }
+                GlowingProgressBar(
+                    progress = animatedProgress,
+                    accentColor = accent,
+                    trackColor = tokens.insetColor,
+                    height = 7.dp,
+                    isActive = true,
+                    isIndeterminate = live.isIndeterminate,
+                    reducedMotion = prefs.reducedMotion,
+                    speedMultiplier = prefs.animationSpeed
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -398,13 +388,15 @@ fun ExpandedLiveProgressCard(
             }
         } else if (live.journeyKind == com.example.dynamicisland.domain.model.JourneyKind.VOICE_RECORDING) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                androidx.compose.material3.LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(50)),
-                    color = accent,
-                    trackColor = tokens.insetColor
+                GlowingProgressBar(
+                    progress = 0.5f,
+                    accentColor = accent,
+                    trackColor = tokens.insetColor,
+                    height = 6.dp,
+                    isActive = true,
+                    isIndeterminate = true,
+                    reducedMotion = prefs.reducedMotion,
+                    speedMultiplier = prefs.animationSpeed
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

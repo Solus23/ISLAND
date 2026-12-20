@@ -164,6 +164,19 @@ class IslandOverlayHost(
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setViewTreeViewModelStoreOwner(lifecycleOwner)
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                setOnApplyWindowInsetsListener { _, insets ->
+                    val cutout = insets.displayCutout
+                    if (cutout != null) {
+                        container.detectCutoutCalibration(cutout)
+                    }
+                    insets
+                }
+            }
+            if (container.cutoutCalibration.value == null) {
+                container.detectCutoutCalibration()
+            }
+
             setOnTouchListener { _, event ->
                 val state = container.activityManager.uiState.value
                 if (event.action == MotionEvent.ACTION_OUTSIDE &&
@@ -226,6 +239,8 @@ class IslandOverlayHost(
                 val screenWidthPx by screenWidthPxFlow.collectAsStateWithLifecycle()
                 val isWindowWide by isWindowWideFlow.collectAsStateWithLifecycle()
                 val isVisualExpandAllowed by isVisualExpandAllowedFlow.collectAsStateWithLifecycle()
+                val studioQueue by container.animationEventManager.activeQueue.collectAsStateWithLifecycle()
+                val cutoutCalibration by container.cutoutCalibration.collectAsStateWithLifecycle()
                 val density = LocalDensity.current
                 val stableContainerWidthDp = remember(screenWidthPx, density.density) {
                     (with(density) { screenWidthPx.toDp() } - 16.dp).coerceAtLeast(180.dp)
@@ -300,6 +315,8 @@ class IslandOverlayHost(
                                 isVisualExpandAllowed = isVisualExpandAllowed,
                                 fillParentWidth = isWindowWide,
                                 onCollapseSettled = { shrinkWindowToCompactIfIdle() },
+                                studioActiveQueue = studioQueue,
+                                cutoutCalibration = cutoutCalibration,
                                 modifier = pillOffsetModifier,
                                 onTapToggleExpand = {
                                     container.activityManager.toggleExpanded(currentPrefs.expandedAutoCollapseSec)
@@ -649,11 +666,11 @@ class IslandOverlayHost(
         collapseShrinkJob = null
         lastWasWide = false
         isVisualExpandAllowedFlow.value = false
-        isWindowWideFlow.value = false
         val hasSide = state.primaryActivity != null && (
             (prefs.enableSplitBubble && state.secondaryActivity != null) ||
                 (prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill)
         )
+        // Update WindowManager bounds and Compose wide flag on the same frame to avoid a 1-frame lateral jump.
         updateWindowLayoutParams(
             prefs = prefs,
             targetWidthPx = computeCompactWindowWidthPx(prefs, hasSide),
@@ -662,14 +679,24 @@ class IslandOverlayHost(
             isReplyFocused = false,
             isTouchPassthrough = false
         )
+        isWindowWideFlow.value = false
     }
 
     private fun computeCompactWindowWidthPx(prefs: IslandPreferences, hasSidePill: Boolean): Int {
         if (!hasSidePill) return WindowManager.LayoutParams.WRAP_CONTENT
         val density = serviceContext.resources.displayMetrics.density
         val bubbleCount = if (prefs.enableSplitBubble && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill) 2 else 1
-        // Tighter width anchored around user's real compactWidthDp so transparent regions stay touch-through.
-        val actualCompactDp = prefs.compactWidthDp.coerceIn(96f, 224f) + 28f
+        val cutoutExtraDp = OverlayBoundsManager.computeCutoutNoGoWidthDp(
+            prefs = prefs,
+            detectedCalibration = container.cutoutCalibration.value,
+            isLandscape = isLandscapeFlow.value
+        )
+        // Match DynamicIslandView's sleek hard compact cap so transparent regions stay touch-through.
+        val actualCompactDp = if (cutoutExtraDp > 0f) {
+            (cutoutExtraDp + 110f).coerceIn(148f, 196f) + 12f
+        } else {
+            (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f) + 12f
+        }
         val bubbleAllowanceDp = 50f * bubbleCount
         val sideAllowance = if (prefs.pillAlignment == PillAlignment.CENTER) {
             bubbleAllowanceDp * 1.45f
@@ -831,6 +858,7 @@ class IslandOverlayHost(
         }
         override fun onSelectActivity(activityId: String) = container.activityManager.selectActivity(activityId)
         override fun onSwitchNext() = container.activityManager.switchActivity(1)
+        override fun onTogglePinActivity(activityId: String) = container.activityManager.togglePinActivity(activityId)
         override fun onOpenSource(activity: IslandActivity) {
             isReplyFocusedFlow.value = false
             container.activityManager.setAutoCollapsePaused(false)

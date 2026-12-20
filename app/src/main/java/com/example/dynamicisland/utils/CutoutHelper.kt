@@ -13,7 +13,9 @@ data class CutoutCalibration(
     val compactWidthDp: Float,
     val compactHeightDp: Float,
     val hasCutout: Boolean,
-    val summary: String
+    val summary: String,
+    val cutoutWidthDp: Float = 0f,
+    val cutoutHeightDp: Float = 0f
 )
 
 object CutoutHelper {
@@ -25,19 +27,23 @@ object CutoutHelper {
     fun galaxyA145gPreset(): CutoutCalibration = CutoutCalibration(
         topMarginDp = 4f,
         horizontalOffsetDp = 0f,
-        compactWidthDp = 148f,
+        compactWidthDp = 152f,
         compactHeightDp = 38f,
         hasCutout = true,
-        summary = "Galaxy A14 5G Infinity-V (1080×2408 • 90Hz • centered 38dp notch)"
+        summary = "Galaxy A14 5G Infinity-V (1080×2408 • 90Hz • centered 38dp notch)",
+        cutoutWidthDp = 46f,
+        cutoutHeightDp = 36f
     )
 
     fun centerPunchHolePreset(): CutoutCalibration = CutoutCalibration(
         topMarginDp = 10f,
         horizontalOffsetDp = 0f,
-        compactWidthDp = 136f,
+        compactWidthDp = 140f,
         compactHeightDp = 36f,
         hasCutout = true,
-        summary = "Centered punch-hole • 136×36 dp"
+        summary = "Centered punch-hole • 140×36 dp",
+        cutoutWidthDp = 30f,
+        cutoutHeightDp = 28f
     )
 
     fun clampHorizontalOffsetDp(offsetDp: Float): Float = offsetDp.coerceIn(-80f, 80f)
@@ -85,7 +91,9 @@ object CutoutHelper {
                 compactWidthDp = 136f,
                 compactHeightDp = 36f,
                 hasCutout = false,
-                summary = "No top cutout detected • Centered"
+                summary = "No top cutout detected • Centered",
+                cutoutWidthDp = 0f,
+                cutoutHeightDp = 0f
             )
         }
 
@@ -99,8 +107,8 @@ object CutoutHelper {
         val verticalPad = ((heightDp - cutoutHeightDp) / 2f).coerceAtLeast(0f)
         val topMarginDp = (cutoutTopDp - verticalPad).coerceIn(0f, 48f).roundToInt().toFloat()
 
-        // Ensure compact pill cleanly surrounds the camera hole with comfortable padding
-        val widthDp = (cutoutWidthDp + 44f).coerceIn(118f, 200f).roundToInt().toFloat()
+        // Compact pill surrounds the physical camera cutout with sleek left/right wings
+        val widthDp = (cutoutWidthDp + 96f).coerceIn(132f, 184f).roundToInt().toFloat()
 
         val rawOffsetDp = (cutoutCenterX - screenCenterX) / density
         val offsetDp = rawOffsetDp.coerceIn(-80f, 80f).roundToInt().toFloat()
@@ -117,7 +125,9 @@ object CutoutHelper {
             compactWidthDp = widthDp,
             compactHeightDp = heightDp,
             hasCutout = true,
-            summary = "$positionLabel punch-hole (${cutoutWidthDp.roundToInt()}×${cutoutHeightDp.roundToInt()} dp)"
+            summary = "$positionLabel punch-hole (${cutoutWidthDp.roundToInt()}×${cutoutHeightDp.roundToInt()} dp)",
+            cutoutWidthDp = cutoutWidthDp.coerceIn(18f, 120f),
+            cutoutHeightDp = cutoutHeightDp.coerceIn(18f, 64f)
         )
     }
 

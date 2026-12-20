@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -98,8 +99,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dynamicisland.domain.model.IslandActivity
@@ -157,6 +161,7 @@ interface IslandInteractionCallbacks {
     fun onAiLaunchLive() {}
     fun onAiToggleMute() {}
     fun onAiStop() {}
+    fun onTogglePinActivity(activityId: String) {}
 }
 
 val FIXED_EXPANDED_HEIGHT_DP = 192.dp
@@ -173,6 +178,7 @@ fun ExpandedIslandContent(
     redactSensitiveContent: Boolean = false,
     accessibilityActionsAvailable: Boolean = false,
     onSwitchDirection: (Int) -> Unit = {},
+    pinnedActivityIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier
 ) {
     val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 20f).dp
@@ -235,7 +241,10 @@ fun ExpandedIslandContent(
             primaryActivity = primaryActivity,
             activities = allActivities,
             currentIndex = currentIndex,
+            isPinned = pinnedActivityIds.contains(primaryActivity.id),
+            reducedMotion = prefs.reducedMotion,
             tokens = tokens,
+            onTogglePin = { callbacks.onTogglePinActivity(primaryActivity.id) },
             onSelectDirection = { direction ->
                 if (allActivities.size > 1) {
                     val nextIndex = ((currentIndex + direction) % allActivities.size + allActivities.size) % allActivities.size
@@ -362,7 +371,10 @@ private fun StackedActivityHeaderBar(
     primaryActivity: IslandActivity,
     activities: List<IslandActivity>,
     currentIndex: Int,
+    isPinned: Boolean,
+    reducedMotion: Boolean,
     tokens: LiquidGlassTokens,
+    onTogglePin: () -> Unit,
     onSelectDirection: (Int) -> Unit,
     onDismissCurrent: () -> Unit
 ) {
@@ -370,6 +382,16 @@ private fun StackedActivityHeaderBar(
         .replaceFirstChar { it.uppercase() }
     val hasMultiple = activities.size > 1
     val accent = tokens.accentColor
+    val isLiveNow = when (primaryActivity) {
+        is IslandActivity.MediaPlayback -> primaryActivity.isPlaying
+        is IslandActivity.CallStatus -> true
+        is IslandActivity.TimerActivity -> primaryActivity.isRunning
+        is IslandActivity.StopwatchActivity -> primaryActivity.isRunning
+        is IslandActivity.BatteryStatus -> primaryActivity.isCharging
+        is IslandActivity.LiveProgressActivity -> true
+        is IslandActivity.AiAssistantActivity -> primaryActivity.isListening || primaryActivity.isLiveSession || primaryActivity.isThinking
+        else -> false
+    }
 
     Row(
         modifier = Modifier
@@ -406,15 +428,24 @@ private fun StackedActivityHeaderBar(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(tokens.insetColor)
-                    .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(50))
-                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                    .border(BorderStroke(1.dp, accent.copy(alpha = if (isLiveNow) 0.42f else 0.22f)), RoundedCornerShape(50))
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
-                Icon(
-                    imageVector = iconForActivity(primaryActivity),
-                    contentDescription = label,
-                    tint = accent,
-                    modifier = Modifier.size(12.dp)
-                )
+                if (isLiveNow) {
+                    LivePulseStatusDot(
+                        color = accent,
+                        isActive = true,
+                        reducedMotion = reducedMotion,
+                        dotSize = 5.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = iconForActivity(primaryActivity),
+                        contentDescription = label,
+                        tint = accent,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
                 Text(
                     text = if (hasMultiple) "$label • ${currentIndex + 1}/${activities.size}" else label,
                     color = tokens.primaryTextColor,
@@ -468,6 +499,17 @@ private fun StackedActivityHeaderBar(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+            IconButton(
+                onClick = onTogglePin,
+                modifier = Modifier.testTag("activity_pin_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PushPin,
+                    contentDescription = if (isPinned) "Unpin activity" else "Pin activity",
+                    tint = if (isPinned) accent else tokens.secondaryTextColor,
+                    modifier = Modifier.size(18.dp)
+                )
             }
             IconButton(
                 onClick = onDismissCurrent,
@@ -603,21 +645,49 @@ private fun ExpandedMediaCard(
         }
 
         if (prefs.showMediaLyrics && !media.lyricsLine.isNullOrBlank()) {
-            Box(
+            val words = remember(media.lyricsLine) {
+                media.lyricsLine.split(Regex("\\s+")).filter { it.isNotBlank() }
+            }
+            val activeIdx = media.lyricsWordIndex
+            val lyricAnnotated = remember(words, activeIdx, accentColor, tokens.primaryTextColor, tokens.secondaryTextColor) {
+                buildAnnotatedString {
+                    words.forEachIndexed { i, word ->
+                        if (i > 0) append(' ')
+                        val style = when {
+                            activeIdx < 0 -> SpanStyle(color = tokens.primaryTextColor.copy(alpha = 0.90f))
+                            i < activeIdx -> SpanStyle(color = tokens.primaryTextColor, fontWeight = FontWeight.SemiBold)
+                            i == activeIdx -> SpanStyle(color = accentColor, fontWeight = FontWeight.Bold)
+                            else -> SpanStyle(color = tokens.secondaryTextColor.copy(alpha = 0.52f))
+                        }
+                        withStyle(style) { append(word) }
+                    }
+                }
+            }
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(tokens.insetColor)
-                    .border(BorderStroke(1.dp, tokens.borderColor), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                    .testTag("media_lyrics_line")
+                    .border(BorderStroke(1.dp, accentColor.copy(alpha = if (media.lyricsIsSynced) 0.36f else 0.16f)), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                    .testTag("media_lyrics_line"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (media.lyricsIsSynced) {
+                    LivePulseStatusDot(
+                        color = accentColor,
+                        isActive = media.isPlaying,
+                        reducedMotion = prefs.reducedMotion,
+                        dotSize = 4.dp
+                    )
+                }
                 Text(
-                    text = media.lyricsLine,
-                    color = tokens.secondaryTextColor,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = lyricAnnotated,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -632,37 +702,53 @@ private fun ExpandedMediaCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = TimeFormatter.formatDurationMs(displayedPosMs),
                     color = tokens.secondaryTextColor,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1
                 )
-                Slider(
-                    value = displayedFraction,
-                    onValueChange = {
-                        isScrubbing = true
-                        scrubFraction = it
-                    },
-                    onValueChangeFinished = {
-                        callbacks.onMediaSeekTo((scrubFraction * media.durationMs).toLong())
-                        isScrubbing = false
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = tokens.insetColor
-                    ),
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("media_scrubber_slider")
-                )
+                        .height(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GlowingProgressBar(
+                        progress = displayedFraction,
+                        accentColor = accentColor,
+                        trackColor = tokens.insetColor,
+                        height = 5.dp,
+                        isActive = media.isPlaying,
+                        reducedMotion = prefs.reducedMotion,
+                        speedMultiplier = prefs.animationSpeed
+                    )
+                    Slider(
+                        value = displayedFraction,
+                        onValueChange = {
+                            isScrubbing = true
+                            scrubFraction = it
+                        },
+                        onValueChangeFinished = {
+                            callbacks.onMediaSeekTo((scrubFraction * media.durationMs).toLong())
+                            isScrubbing = false
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.Transparent,
+                            activeTrackColor = Color.Transparent,
+                            inactiveTrackColor = Color.Transparent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("media_scrubber_slider")
+                    )
+                }
                 Text(
                     text = "-${TimeFormatter.formatDurationMs((media.durationMs - displayedPosMs).coerceAtLeast(0L))}",
                     color = tokens.secondaryTextColor,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1
                 )
             }
@@ -1047,7 +1133,7 @@ private fun ExpandedTimerCard(
         label = "timer_progress"
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1055,41 +1141,46 @@ private fun ExpandedTimerCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center
+                AnimatedProgressRing(
+                    progress = progress,
+                    accentColor = accentColor,
+                    trackColor = tokens.insetColor,
+                    size = 48.dp,
+                    strokeWidth = 3.5.dp,
+                    isActive = timer.isRunning,
+                    reducedMotion = prefs.reducedMotion
                 ) {
                     Icon(
                         imageVector = iconForActivity(timer),
                         contentDescription = timer.label,
                         tint = accentColor,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Column {
                     Text(
                         text = timer.label,
                         color = tokens.secondaryTextColor,
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelMedium
                     )
                     Text(
                         text = TimeFormatter.formatDurationMs(timer.remainingMs),
                         color = tokens.primaryTextColor,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 IconButton(
                     onClick = { callbacks.onTimerToggleById(timer.id) },
-                    modifier = Modifier.testTag("timer_toggle_btn")
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.22f))
+                        .testTag("timer_toggle_btn")
                 ) {
                     Icon(
                         imageVector = if (timer.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -1100,26 +1191,29 @@ private fun ExpandedTimerCard(
                 }
                 IconButton(
                     onClick = { callbacks.onTimerResetById(timer.id) },
-                    modifier = Modifier.testTag("timer_reset_btn")
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(tokens.insetColor)
+                        .testTag("timer_reset_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Reset timer",
                         tint = tokens.secondaryTextColor,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
 
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(50)),
-            color = accentColor,
-            trackColor = tokens.insetColor
+        GlowingProgressBar(
+            progress = animatedProgress,
+            accentColor = accentColor,
+            trackColor = tokens.insetColor,
+            height = 6.dp,
+            isActive = timer.isRunning,
+            reducedMotion = prefs.reducedMotion,
+            speedMultiplier = prefs.animationSpeed
         )
     }
 }
@@ -1285,23 +1379,21 @@ private fun ExpandedCallCard(
             }
         }
 
-        // Real call controls row
+        // Real equal-width call controls row
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!call.isOngoing) {
-                // Incoming call: Pick up & Decline buttons
+                // Incoming call: equal-width Pick up & Decline pills
                 FilledTonalButton(
                     onClick = { callbacks.onCallAnswer(call) },
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = answerGreen.copy(alpha = 0.28f),
                         contentColor = answerGreen
                     ),
-                    modifier = Modifier.testTag("call_answer_btn")
+                    modifier = Modifier.weight(1f).testTag("call_answer_btn")
                 ) {
                     Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -1313,7 +1405,7 @@ private fun ExpandedCallCard(
                         containerColor = declineRed.copy(alpha = 0.28f),
                         contentColor = declineRed
                     ),
-                    modifier = Modifier.testTag("call_decline_btn")
+                    modifier = Modifier.weight(1f).testTag("call_decline_btn")
                 ) {
                     Icon(Icons.Rounded.CallEnd, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -1415,7 +1507,7 @@ private fun ExpandedBatteryCard(
         animationSpec = AnimationEngine.floatProgressSpec(prefs.reducedMotion, prefs.animationSpeed),
         label = "battery_progress"
     )
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1425,30 +1517,33 @@ private fun ExpandedBatteryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center
+                AnimatedProgressRing(
+                    progress = progress,
+                    accentColor = accentColor,
+                    trackColor = tokens.insetColor,
+                    size = 48.dp,
+                    strokeWidth = 3.5.dp,
+                    isActive = battery.isCharging,
+                    reducedMotion = prefs.reducedMotion
                 ) {
                     Icon(
                         imageVector = iconForActivity(battery),
                         contentDescription = battery.sourceLabel,
                         tint = accentColor,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Column {
                     Text(
                         text = battery.sourceLabel,
                         color = tokens.primaryTextColor,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (battery.isFull) "Battery full" else if (battery.isCharging) "Power connected" else "Below 20% threshold",
+                        text = if (battery.isFull) "Fully charged" else if (battery.isCharging) "Fast power flowing" else "Below 20% threshold",
                         color = tokens.secondaryTextColor,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
@@ -1457,7 +1552,7 @@ private fun ExpandedBatteryCard(
                 Text(
                     text = "${battery.percentage}%",
                     color = accentColor,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold
                 )
                 IconButton(onClick = { callbacks.onDismiss(battery) }) {
@@ -1471,14 +1566,13 @@ private fun ExpandedBatteryCard(
             }
         }
 
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(50)),
-            color = accentColor,
-            trackColor = tokens.insetColor
+        ChargingEnergyFlowBar(
+            progress = progress,
+            isCharging = battery.isCharging,
+            accentColor = accentColor,
+            trackColor = tokens.insetColor,
+            reducedMotion = prefs.reducedMotion,
+            height = 7.dp
         )
 
         val telemetryChips = if (prefs.enableChargingTelemetry) {
@@ -1651,14 +1745,14 @@ private fun ExpandedVolumeCard(
             )
         }
 
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(50)),
-            color = accentColor,
-            trackColor = tokens.insetColor
+        GlowingProgressBar(
+            progress = progress,
+            accentColor = accentColor,
+            trackColor = tokens.insetColor,
+            height = 7.dp,
+            isActive = !volume.isMuted,
+            reducedMotion = prefs.reducedMotion,
+            speedMultiplier = prefs.animationSpeed
         )
 
         Row(

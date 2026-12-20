@@ -23,6 +23,7 @@ class IslandActivityManager(
 
     private val lock = Any()
     private val activeMap = linkedMapOf<String, IslandActivity>()
+    private val pinnedIds = linkedSetOf<String>()
     private var transientJobs = mutableMapOf<String, Job>()
     private var autoCollapseJob: Job? = null
     @Volatile
@@ -62,16 +63,41 @@ class IslandActivityManager(
             )
         }
 
-        if (autoDismissAfterMs != null && autoDismissAfterMs > 0L) {
+        if (autoDismissAfterMs != null && autoDismissAfterMs > 0L && !pinnedIds.contains(activity.id)) {
             scheduleTransientDismiss(activity.id, autoDismissAfterMs)
         } else {
             cancelTransientDismiss(activity.id)
         }
     }
 
+    fun togglePinActivity(activityId: String) {
+        val nowPinned: Boolean
+        synchronized(lock) {
+            if (!activeMap.containsKey(activityId)) return
+            nowPinned = if (pinnedIds.contains(activityId)) {
+                pinnedIds.remove(activityId)
+                false
+            } else {
+                pinnedIds.add(activityId)
+                true
+            }
+            val sorted = sortedActivitiesLocked()
+            _uiState.update { state ->
+                state.copy(
+                    activities = sorted,
+                    pinnedActivityIds = pinnedIds.toSet()
+                )
+            }
+        }
+        if (nowPinned) {
+            cancelTransientDismiss(activityId)
+        }
+    }
+
     fun removeActivity(activityId: String) {
         cancelTransientDismiss(activityId)
         synchronized(lock) {
+            pinnedIds.remove(activityId)
             if (activeMap.remove(activityId) == null) return
             val sorted = sortedActivitiesLocked()
             val prev = _uiState.value
@@ -85,7 +111,8 @@ class IslandActivityManager(
                     displayState = nextState,
                     activities = emptyList(),
                     selectedActivityId = null,
-                    showContextMenu = false
+                    showContextMenu = false,
+                    pinnedActivityIds = emptySet()
                 )
             } else {
                 val currentSelected = prev.selectedActivityId
@@ -97,7 +124,8 @@ class IslandActivityManager(
                 _uiState.update { state ->
                     state.copy(
                         activities = sorted,
-                        selectedActivityId = nextSelected
+                        selectedActivityId = nextSelected,
+                        pinnedActivityIds = pinnedIds.toSet()
                     )
                 }
             }
@@ -244,6 +272,7 @@ class IslandActivityManager(
         }
         cancelTransientDismiss(targetId)
         synchronized(lock) {
+            pinnedIds.remove(targetId)
             activeMap.remove(targetId)
             val sorted = sortedActivitiesLocked()
             val prev = _uiState.value
@@ -255,7 +284,8 @@ class IslandActivityManager(
                 displayState = finalState,
                 activities = sorted,
                 selectedActivityId = sorted.firstOrNull()?.id,
-                showContextMenu = false
+                showContextMenu = false,
+                pinnedActivityIds = pinnedIds.toSet()
             )
         }
     }
@@ -347,6 +377,7 @@ class IslandActivityManager(
         transientJobs.clear()
         synchronized(lock) {
             activeMap.clear()
+            pinnedIds.clear()
             val prev = _uiState.value
             val next = stateEngine.transition(
                 prev.displayState,
@@ -356,14 +387,16 @@ class IslandActivityManager(
                 displayState = next,
                 activities = emptyList(),
                 selectedActivityId = null,
-                showContextMenu = false
+                showContextMenu = false,
+                pinnedActivityIds = emptySet()
             )
         }
     }
 
     private fun sortedActivitiesLocked(): List<IslandActivity> {
         return activeMap.values.sortedWith(
-            compareByDescending<IslandActivity> { effectivePriorityWeight(it) }
+            compareByDescending<IslandActivity> { pinnedIds.contains(it.id) }
+                .thenByDescending { effectivePriorityWeight(it) }
                 .thenByDescending { it.updatedAtMs }
         )
     }

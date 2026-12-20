@@ -206,6 +206,15 @@ fun IslandPreviewStage(
                     ),
                 contentAlignment = Alignment.TopCenter
             ) {
+                val previewCutout = remember(prefs.cutoutProfile) {
+                    when (prefs.cutoutProfile) {
+                        com.example.dynamicisland.domain.model.CutoutProfile.GALAXY_A14_5G ->
+                            com.example.dynamicisland.utils.CutoutHelper.galaxyA145gPreset()
+                        com.example.dynamicisland.domain.model.CutoutProfile.CENTER_PUNCH_HOLE ->
+                            com.example.dynamicisland.utils.CutoutHelper.centerPunchHolePreset()
+                        else -> null
+                    }
+                }
                 DynamicIslandView(
                     uiState = uiState,
                     prefs = prefs,
@@ -217,7 +226,8 @@ fun IslandPreviewStage(
                     systemDarkTheme = true,
                     accessibilityActionsAvailable = accessibilityActionsAvailable,
                     onToggleIdleHub = onToggleIdleHub,
-                    onAutoCollapseInteraction = onAutoCollapseInteraction
+                    onAutoCollapseInteraction = onAutoCollapseInteraction,
+                    cutoutCalibration = previewCutout
                 )
             }
 

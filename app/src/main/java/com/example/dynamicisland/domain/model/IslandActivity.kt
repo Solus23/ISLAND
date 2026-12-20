@@ -239,6 +239,8 @@ sealed class IslandActivity {
         val customActionLabel: String? = null,
         val customActionId: String? = null,
         val lyricsLine: String? = null,
+        val lyricsWordIndex: Int = -1,
+        val lyricsIsSynced: Boolean = false,
         override val priority: ActivityPriority = ActivityPriority.MEDIUM,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = false
@@ -387,7 +389,8 @@ data class IslandUiState(
     val privacyDots: PrivacyDotState = PrivacyDotState(),
     val isIdleHubOpen: Boolean = false,
     val autoCollapsePaused: Boolean = false,
-    val autoCollapseRestartToken: Long = 0L
+    val autoCollapseRestartToken: Long = 0L,
+    val pinnedActivityIds: Set<String> = emptySet()
 ) {
     val primaryActivity: IslandActivity?
         get() = activities.firstOrNull { it.id == selectedActivityId } ?: activities.firstOrNull()
