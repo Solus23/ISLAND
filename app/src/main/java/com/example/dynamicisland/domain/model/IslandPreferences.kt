@@ -149,7 +149,10 @@ data class PerAppRule(
 enum class AppIntroStyle(val label: String) {
     CYBER_SLASH("Cyber Slash"),
     NEON_OVERDRIVE("Neon Overdrive"),
-    ANIME_BURST("Anime Burst")
+    ANIME_BURST("Anime Burst"),
+    MECHA_BOOT("Mecha Boot"),
+    HYPER_WARP("Hyper Warp"),
+    SHADOW_ECLIPSE("Shadow Eclipse")
 }
 
 /**

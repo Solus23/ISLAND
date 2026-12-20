@@ -165,10 +165,17 @@ fun DynamicIslandApp(
         val currentRoute = navBackStackEntry?.destination?.route ?: DashboardDestination.HOME.route
         val hideChrome = currentRoute == "gemini_live"
         val aiLaunchRequest by viewModel.aiLaunchRequest.collectAsStateWithLifecycle()
-        var introDone by rememberSaveable { mutableStateOf(false) }
+        var launchStage by rememberSaveable { mutableStateOf("INTRO") }
         var introReplayActive by remember { mutableStateOf(false) }
         var introReplayKey by remember { mutableIntStateOf(0) }
-        val shouldShowIntro = introReplayActive || (!introDone && prefs.appIntroAnimationEnabled)
+        // Advance past INTRO immediately if disabled in persisted preferences, while still running the 3s skeleton loader.
+        LaunchedEffect(prefs.appIntroAnimationEnabled, launchStage) {
+            if (launchStage == "INTRO" && !prefs.appIntroAnimationEnabled) {
+                launchStage = "SKELETON"
+            }
+        }
+        val shouldShowIntro = introReplayActive || (launchStage == "INTRO" && prefs.appIntroAnimationEnabled)
+        val shouldShowSkeleton = !introReplayActive && launchStage == "SKELETON"
 
         LaunchedEffect(aiLaunchRequest?.id) {
             val req = aiLaunchRequest ?: return@LaunchedEffect
@@ -680,6 +687,14 @@ fun DynamicIslandApp(
                 }
             }
 
+            if (shouldShowSkeleton) {
+                com.example.dynamicisland.ui.intro.AppSkeletonLoader(
+                    fontPack = prefs.pillFontPack,
+                    durationMs = 3000,
+                    onFinished = { launchStage = "DONE" }
+                )
+            }
+
             if (shouldShowIntro) {
                 com.example.dynamicisland.ui.intro.AppIntroOverlay(
                     style = prefs.appIntroStyle,
@@ -687,8 +702,11 @@ fun DynamicIslandApp(
                     reducedMotion = prefs.reducedMotion,
                     replayKey = introReplayKey,
                     onFinished = {
-                        introDone = true
-                        introReplayActive = false
+                        if (introReplayActive) {
+                            introReplayActive = false
+                        } else {
+                            launchStage = "SKELETON"
+                        }
                     }
                 )
             }

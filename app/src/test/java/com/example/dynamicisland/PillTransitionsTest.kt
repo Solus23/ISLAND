@@ -358,13 +358,15 @@ class PillTransitionsTest {
     }
 
     @Test
-    fun `AppIntroOverlay renders and skip button invokes onFinished`() {
+    fun `AppIntroOverlay is unskippable and auto-finishes across all 6 movie styles`() {
+        val styles = com.example.dynamicisland.domain.model.AppIntroStyle.entries
+        assertEquals(6, styles.size)
         var finished = false
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             DynamicIslandTheme(darkTheme = true) {
                 com.example.dynamicisland.ui.intro.AppIntroOverlay(
-                    style = com.example.dynamicisland.domain.model.AppIntroStyle.CYBER_SLASH,
+                    style = com.example.dynamicisland.domain.model.AppIntroStyle.MECHA_BOOT,
                     fontPack = AppFontPack.RIGHTEOUS_POP,
                     reducedMotion = false,
                     replayKey = 1,
@@ -373,25 +375,50 @@ class PillTransitionsTest {
             }
         }
 
-        composeRule.mainClock.advanceTimeBy(120L)
+        composeRule.mainClock.advanceTimeBy(400L)
         composeRule.onNodeWithTag("app_intro_overlay").assertIsDisplayed()
-        composeRule.onNodeWithTag("intro_skip_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("intro_skip_button").performClick()
+        // Confirm no Skip button exists.
+        composeRule.onNodeWithTag("intro_skip_button").assertDoesNotExist()
+        assertTrue("Intro must not finish early at 400ms", !finished)
+        // Advance past full 2850ms timeline.
+        composeRule.mainClock.advanceTimeBy(2600L)
         composeRule.mainClock.advanceTimeByFrame()
-        assertTrue("Expected Skip button to invoke onFinished()", finished)
+        assertTrue("Expected unskippable intro to finish after full duration", finished)
+    }
+
+    @Test
+    fun `AppSkeletonLoader stays visible for 3s then finishes automatically`() {
+        var finished = false
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            DynamicIslandTheme(darkTheme = true) {
+                com.example.dynamicisland.ui.intro.AppSkeletonLoader(
+                    fontPack = AppFontPack.RIGHTEOUS_POP,
+                    durationMs = 3000,
+                    onFinished = { finished = true }
+                )
+            }
+        }
+
+        composeRule.mainClock.advanceTimeBy(1500L)
+        composeRule.onNodeWithTag("app_skeleton_loader").assertIsDisplayed()
+        assertTrue("Skeleton loader must still run at 1.5s", !finished)
+        composeRule.mainClock.advanceTimeBy(1650L)
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTrue("Expected 3s skeleton loader to finish after 3000ms", finished)
     }
 
     @Test
     fun `backup export and import preserves intro animation preferences`() {
         val original = IslandPreferences(
             appIntroAnimationEnabled = false,
-            appIntroStyle = com.example.dynamicisland.domain.model.AppIntroStyle.ANIME_BURST
+            appIntroStyle = com.example.dynamicisland.domain.model.AppIntroStyle.SHADOW_ECLIPSE
         )
         val json = PreferencesBackupManager.exportToJson(original)
         val restored = PreferencesBackupManager.importFromJson(json).getOrThrow()
         assertEquals(false, restored.appIntroAnimationEnabled)
         assertEquals(
-            com.example.dynamicisland.domain.model.AppIntroStyle.ANIME_BURST,
+            com.example.dynamicisland.domain.model.AppIntroStyle.SHADOW_ECLIPSE,
             restored.appIntroStyle
         )
     }

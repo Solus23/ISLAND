@@ -279,9 +279,10 @@
     <string name="manual_hide_island_label">Manual Hide Island</string>
     <string name="manual_hide_island_desc">Immediately hide the floating pill and mini pills as a fallback for undetectable recorders</string>
     <string name="intro_card_title">Opening Animation</string>
-    <string name="intro_card_subtitle">Full-screen gaming &amp; anime launch sequence with cyber slash FX</string>
+    <string name="intro_card_subtitle">6 unskippable movie-style launch intros + 3s startup shimmer</string>
     <string name="intro_enable_label">Play on App Launch</string>
-    <string name="intro_enable_desc">Show the animated opening sequence whenever OG Island opens</string>
+    <string name="intro_enable_desc">Runs the selected cinematic intro automatically when OG Island opens</string>
     <string name="intro_replay_btn">Replay Intro Animation</string>
     <string name="intro_skip_btn">SKIP</string>
+    <string name="skeleton_loading_status">INITIALIZING OG ISLAND...</string>
 </resources>
