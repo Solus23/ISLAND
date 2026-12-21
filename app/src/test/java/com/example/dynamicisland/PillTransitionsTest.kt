@@ -86,22 +86,32 @@ class PillTransitionsTest {
     )
 
     @Test
-    fun `323 progressive reveal staggers slots monotonically and honors reduced motion`() {
-        val headerEarly = TransitionMath.computeSlotReveal(0.28f, RevealSlot.HEADER, 0.14f, 1.0f, 260, false, true)
-        val controlsEarly = TransitionMath.computeSlotReveal(0.28f, RevealSlot.CONTROLS, 0.14f, 1.0f, 260, false, true)
-        assertTrue("Header should lead controls during reveal", headerEarly.alpha > controlsEarly.alpha)
+    fun `323 progressive reveal stays hidden until 75pct shape then staggers through 125pct`() {
+        val before75 = TransitionMath.computeSlotReveal(0.75f, RevealSlot.HEADER, 0.14f, 1.0f, 260, false, true)
+        assertEquals("Content must stay strictly hidden at 75% pill shape", 0f, before75.alpha, 0.001f)
 
-        val full = TransitionMath.computeSlotReveal(1.0f, RevealSlot.CONTROLS, 0.14f, 1.0f, 260, false, true)
+        val headerEarly = TransitionMath.computeSlotReveal(0.95f, RevealSlot.HEADER, 0.14f, 1.0f, 260, false, true)
+        val controlsEarly = TransitionMath.computeSlotReveal(0.95f, RevealSlot.CONTROLS, 0.14f, 1.0f, 260, false, true)
+        assertTrue("Header should lead controls during post-75% reveal", headerEarly.alpha > controlsEarly.alpha)
+
+        val full = TransitionMath.computeSlotReveal(TransitionMath.FULL_TIMELINE_MAX, RevealSlot.CONTROLS, 0.14f, 1.0f, 260, false, true)
         assertEquals(1f, full.alpha, 0.01f)
         assertEquals(1f, full.scale, 0.01f)
         assertEquals(0f, full.offsetYDp, 0.01f)
 
-        val reduced = TransitionMath.computeSlotReveal(0.45f, RevealSlot.TITLE, 0.14f, 1.0f, 260, true, true)
+        val reduced = TransitionMath.computeSlotReveal(1.0f, RevealSlot.TITLE, 0.14f, 1.0f, 260, true, true)
         assertEquals("Reduced motion keeps offset at 0", 0f, reduced.offsetYDp, 0.001f)
         assertEquals("Reduced motion keeps scale at 1", 1f, reduced.scale, 0.001f)
 
         val disabled = TransitionMath.computeSlotReveal(0.10f, RevealSlot.CONTROLS, 0.14f, 1.0f, 260, false, false)
         assertEquals(1f, disabled.alpha, 0.001f)
+
+        // Expanded single-surface alpha stays 0 at 0.75f and reaches 1 at 1.25f
+        val s75 = TransitionMath.computeSingleSurfaceMetrics(0.75f, 170f, 38f, 19f, 360f, 192f, 28f)
+        val s125 = TransitionMath.computeSingleSurfaceMetrics(1.25f, 170f, 38f, 19f, 360f, 192f, 28f)
+        assertEquals(0f, s75.expandedLayerAlpha, 0.001f)
+        assertEquals(1f, s125.expandedLayerAlpha, 0.001f)
+        assertEquals(s125.widthDp, 360f, 0.1f)
     }
 
     @Test
@@ -380,10 +390,10 @@ class PillTransitionsTest {
         // Confirm no Skip button exists.
         composeRule.onNodeWithTag("intro_skip_button").assertDoesNotExist()
         assertTrue("Intro must not finish early at 400ms", !finished)
-        // Advance past full 2850ms timeline.
-        composeRule.mainClock.advanceTimeBy(2600L)
+        // Advance past full 5000ms timeline.
+        composeRule.mainClock.advanceTimeBy(4750L)
         composeRule.mainClock.advanceTimeByFrame()
-        assertTrue("Expected unskippable intro to finish after full duration", finished)
+        assertTrue("Expected unskippable 5s intro to finish after full duration", finished)
     }
 
     @Test
@@ -421,5 +431,156 @@ class PillTransitionsTest {
             com.example.dynamicisland.domain.model.AppIntroStyle.SHADOW_ECLIPSE,
             restored.appIntroStyle
         )
+    }
+
+    @Test
+    fun `AppIntroOverlay holdOnLastFrame freezes briefly before handoff`() {
+        var finished = false
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            DynamicIslandTheme(darkTheme = true) {
+                com.example.dynamicisland.ui.intro.AppIntroOverlay(
+                    style = com.example.dynamicisland.domain.model.AppIntroStyle.HYPER_WARP,
+                    fontPack = AppFontPack.RIGHTEOUS_POP,
+                    reducedMotion = false,
+                    replayKey = 2,
+                    holdOnLastFrame = true,
+                    onFinished = { finished = true }
+                )
+            }
+        }
+
+        composeRule.mainClock.advanceTimeBy(4650L)
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("app_intro_overlay").assertIsDisplayed()
+        assertTrue("Expected intro to still hold on its last frame at 4650ms", !finished)
+
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTrue("Expected intro to hand off cleanly after the 400ms last-frame hold (5s total)", finished)
+    }
+
+    @Test
+    fun `clearNotificationsOnly preserves live activities and removeMediaExcept clears Spotify ghost`() {
+        val manager = com.example.dynamicisland.domain.usecase.IslandActivityManager(
+            stateEngine = com.example.dynamicisland.domain.usecase.ActivityStateEngine(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        )
+        val spotify = sampleMedia().copy(id = "media_com.spotify.music", packageName = "com.spotify.music")
+        val ytMusic = sampleMedia().copy(
+            id = "media_com.google.android.apps.youtube.music",
+            packageName = "com.google.android.apps.youtube.music",
+            appName = "YT Music"
+        )
+        val notif = IslandActivity.NotificationAlert(
+            id = "notif_1",
+            notificationKey = "key_1",
+            packageName = "com.whatsapp",
+            appName = "WhatsApp",
+            title = "Maya",
+            text = "On my way!",
+            timestampMs = 1000L
+        )
+        manager.upsertActivity(spotify)
+        manager.upsertActivity(notif)
+        manager.removeMediaExcept(ytMusic.id)
+        manager.upsertActivity(ytMusic)
+
+        val mediaAfterSwitch = manager.uiState.value.activities.filterIsInstance<IslandActivity.MediaPlayback>()
+        assertEquals(1, mediaAfterSwitch.size)
+        assertEquals("com.google.android.apps.youtube.music", mediaAfterSwitch.first().packageName)
+
+        val removed = manager.clearNotificationsOnly()
+        assertEquals(1, removed)
+        assertEquals(1, manager.uiState.value.activities.size)
+        assertEquals(ytMusic.id, manager.uiState.value.activities.first().id)
+    }
+
+    @Test
+    fun `detectShortVideoKind identifies Instagram Reels and YouTube Shorts`() {
+        assertEquals(
+            IslandActivity.ShortVideoKind.INSTAGRAM_REELS,
+            com.example.dynamicisland.integrations.MediaIntegration.detectShortVideoKind(
+                "com.instagram.android", "Dance Reel", "Creator", "", 30_000L
+            )
+        )
+        assertEquals(
+            IslandActivity.ShortVideoKind.YOUTUBE_SHORTS,
+            com.example.dynamicisland.integrations.MediaIntegration.detectShortVideoKind(
+                "com.google.android.youtube", "Cool trick #shorts", "Channel", "", 45_000L
+            )
+        )
+        assertEquals(
+            IslandActivity.ShortVideoKind.NONE,
+            com.example.dynamicisland.integrations.MediaIntegration.detectShortVideoKind(
+                "com.spotify.music", "Song Title", "Artist", "Album", 210_000L
+            )
+        )
+    }
+
+    @Test
+    fun `non-Spotify expanded media hides extra Spotify buttons and shows clear-all when notifications exist`() {
+        val ytMedia = sampleMedia().copy(
+            id = "media_yt",
+            packageName = "com.google.android.apps.youtube.music",
+            appName = "YT Music"
+        )
+        val notif = IslandActivity.NotificationAlert(
+            id = "notif_wa",
+            notificationKey = "wa_1",
+            packageName = "com.whatsapp",
+            appName = "WhatsApp",
+            title = "Alex",
+            text = "Real message text here",
+            timestampMs = 2000L
+        )
+        var cleared = false
+        val callbacks = object : IslandInteractionCallbacks {
+            override fun onCollapse() {}
+            override fun onDismiss(activity: IslandActivity) {}
+            override fun onClearAllNotifications() { cleared = true }
+            override fun onSelectActivity(activityId: String) {}
+            override fun onSwitchNext() {}
+            override fun onOpenSource(activity: IslandActivity) {}
+            override fun onTriggerNotificationAction(intent: PendingIntent?) {}
+            override fun onMediaTogglePlayPause() {}
+            override fun onMediaNext() {}
+            override fun onMediaPrevious() {}
+            override fun onTimerToggle() {}
+            override fun onTimerReset() {}
+            override fun onStopwatchToggle() {}
+            override fun onStopwatchLap() {}
+            override fun onStopwatchReset() {}
+            override fun onCloseContextMenu() {}
+        }
+
+        composeRule.setContent {
+            DynamicIslandTheme(darkTheme = true) {
+                Box(modifier = Modifier.width(400.dp), contentAlignment = Alignment.TopCenter) {
+                    DynamicIslandView(
+                        uiState = IslandUiState(
+                            displayState = IslandDisplayState.EXPANDED,
+                            activities = listOf(ytMedia, notif),
+                            selectedActivityId = ytMedia.id
+                        ),
+                        prefs = IslandPreferences(),
+                        callbacks = callbacks,
+                        onTapToggleExpand = {},
+                        onLongPressContextMenu = {},
+                        onSwipeSwitchActivity = {},
+                        onSwipeDismiss = {},
+                        overrideContainerWidthDp = 400.dp,
+                        expansionProgressOverride = TransitionMath.FULL_TIMELINE_MAX
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("media_search_queue_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("media_shuffle_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("media_repeat_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("media_sleep_timer_toggle_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("clear_all_notifications_btn").assertIsDisplayed().performClick()
+        assertTrue("Expected clear-all button to trigger callback", cleared)
     }
 }

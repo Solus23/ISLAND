@@ -48,18 +48,22 @@ object TransitionMath {
         val expandedLayerAlpha: Float
     )
 
-    /** Staggered slot windows (start..end in 0f..1f expansion progress) for progressive typography. */
+    /** Shape reaches 100% at 1.0f; content starts appearing at 0.75f and settles at 1.25f. */
+    const val CONTENT_REVEAL_START = 0.75f
+    const val FULL_TIMELINE_MAX = 1.25f
+
+    /** Staggered slot windows (0.75f..1.25f timeline) for progressive typography & controls reveal. */
     enum class RevealSlot(
         val baseStart: Float,
         val baseEnd: Float,
         val maxOffsetYDp: Float,
         val initialScale: Float
     ) {
-        HEADER(baseStart = 0.08f, baseEnd = 0.44f, maxOffsetYDp = 6f, initialScale = 0.96f),
-        TITLE(baseStart = 0.14f, baseEnd = 0.54f, maxOffsetYDp = 9f, initialScale = 0.94f),
-        SUBTITLE(baseStart = 0.24f, baseEnd = 0.68f, maxOffsetYDp = 11f, initialScale = 0.94f),
-        BODY(baseStart = 0.30f, baseEnd = 0.78f, maxOffsetYDp = 13f, initialScale = 0.95f),
-        CONTROLS(baseStart = 0.38f, baseEnd = 0.90f, maxOffsetYDp = 14f, initialScale = 0.93f)
+        HEADER(baseStart = 0.75f, baseEnd = 1.05f, maxOffsetYDp = 6f, initialScale = 0.96f),
+        TITLE(baseStart = 0.80f, baseEnd = 1.10f, maxOffsetYDp = 9f, initialScale = 0.94f),
+        SUBTITLE(baseStart = 0.86f, baseEnd = 1.15f, maxOffsetYDp = 11f, initialScale = 0.94f),
+        BODY(baseStart = 0.90f, baseEnd = 1.20f, maxOffsetYDp = 13f, initialScale = 0.95f),
+        CONTROLS(baseStart = 0.95f, baseEnd = 1.25f, maxOffsetYDp = 14f, initialScale = 0.93f)
     }
 
     /** Fast cubic ease-out matching modern OLED sheet deceleration. */
@@ -117,31 +121,32 @@ object TransitionMath {
         if (!enabled) {
             return RevealState(alpha = 1f, offsetYDp = 0f, scale = 1f)
         }
-        val p = progress.coerceIn(0f, 1f)
-        if (p <= 0.001f) {
+        val p = progress.coerceIn(0f, FULL_TIMELINE_MAX)
+        // Strict 75% rule: keep every element hidden until the pill reaches 75% expansion shape.
+        if (p <= CONTENT_REVEAL_START) {
             return RevealState(
                 alpha = 0f,
                 offsetYDp = if (reducedMotion) 0f else maxOffsetYDp,
                 scale = if (reducedMotion) 1f else initialScale
             )
         }
-        if (p >= 0.999f) {
+        if (p >= FULL_TIMELINE_MAX - 0.001f) {
             return RevealState(alpha = 1f, offsetYDp = 0f, scale = 1f)
         }
 
-        // Shift window start by delayBias while ensuring start < end <= 1f.
+        // Shift window start by delayBias while keeping strictly inside [0.75f, 1.25f].
         val speedFactor = speedMultiplier.coerceIn(0.5f, 2.0f)
         val durationStretch = (durationMs.coerceIn(100, 600) / 260f).coerceIn(0.65f, 1.5f)
-        val baseWidth = (slotEnd - slotStart).coerceAtLeast(0.16f)
-        val adjustedWidth = ((baseWidth * durationStretch) / speedFactor).coerceIn(0.14f, 0.72f)
-        val shiftedStart = (slotStart + (delayBias.coerceIn(0f, 0.45f) - 0.14f) * 0.65f).coerceIn(0f, 0.80f)
-        val adjustedEnd = (shiftedStart + adjustedWidth).coerceIn(shiftedStart + 0.12f, 1.0f)
+        val baseWidth = (slotEnd - slotStart).coerceAtLeast(0.14f)
+        val adjustedWidth = ((baseWidth * durationStretch) / speedFactor).coerceIn(0.12f, 0.42f)
+        val shiftedStart = (slotStart + (delayBias.coerceIn(0f, 0.45f) - 0.14f) * 0.25f)
+            .coerceIn(CONTENT_REVEAL_START, FULL_TIMELINE_MAX - 0.10f)
+        val adjustedEnd = (shiftedStart + adjustedWidth).coerceIn(shiftedStart + 0.08f, FULL_TIMELINE_MAX)
 
         val localLinear = ((p - shiftedStart) / (adjustedEnd - shiftedStart)).coerceIn(0f, 1f)
         val eased = easeOutCubic(localLinear)
 
         return if (reducedMotion) {
-            // Opacity-only crisp reveal for reduced motion accessibility.
             RevealState(alpha = eased, offsetYDp = 0f, scale = 1f)
         } else {
             RevealState(
@@ -275,7 +280,8 @@ object TransitionMath {
         expandedElevationDp: Float = 14f,
         reducedMotion: Boolean = false
     ): SingleSurfaceMetrics {
-        val raw = progress.coerceIn(0f, 1f)
+        val timelineRaw = progress.coerceIn(0f, FULL_TIMELINE_MAX)
+        val raw = timelineRaw.coerceIn(0f, 1f)
         val eased = if (reducedMotion) raw else easeOutCubic(raw)
 
         val safeCompactW = compactWidthDp.coerceAtLeast(48f)
@@ -286,8 +292,9 @@ object TransitionMath {
         // Compact content glides out cleanly between 0.0..0.38 so it never collides with expanded content.
         val compactAlpha = (1f - (raw / 0.36f)).coerceIn(0f, 1f)
         val compactScale = if (reducedMotion) 1f else lerp(1f, 0.92f, (raw / 0.42f).coerceIn(0f, 1f))
-        // Expanded content gently starts fading in at 0.14 so there is never an empty black frame.
-        val expandedAlpha = ((raw - 0.12f) / 0.42f).coerceIn(0f, 1f)
+        // Strict 75% -> 100%+25% rule: expanded content stays invisible until shape reaches 75%,
+        // then smoothly fades to 100% over the extra 25% post-shape window (0.75..1.25).
+        val expandedAlpha = ((timelineRaw - CONTENT_REVEAL_START) / (FULL_TIMELINE_MAX - CONTENT_REVEAL_START)).coerceIn(0f, 1f)
 
         return SingleSurfaceMetrics(
             widthDp = lerp(safeCompactW, safeExpandedW, eased),

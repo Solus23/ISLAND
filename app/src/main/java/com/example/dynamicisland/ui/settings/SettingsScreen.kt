@@ -74,7 +74,7 @@ import com.example.dynamicisland.ui.components.SliderSettingRow
 import com.example.dynamicisland.ui.components.StatusBadgePill
 import com.example.dynamicisland.ui.components.ToggleSettingRow
 import com.example.dynamicisland.ui.components.roundToIntStep
-import com.example.dynamicisland.utils.AdbCommandHelper
+import com.example.dynamicisland.utils.ShizukuSnapshot
 import com.example.ui.theme.SpaceMonoFamily
 import com.example.ui.theme.neu
 
@@ -111,13 +111,15 @@ fun SettingsScreen(
     onOpenAnimationStudio: () -> Unit = {},
     onOpenAiHub: () -> Unit = {},
     onOpenCursorStudio: () -> Unit = {},
+    shizukuState: ShizukuSnapshot = ShizukuSnapshot(),
+    onRequestShizukuPermission: () -> Unit = {},
+    onRunShizukuUnlock: () -> Unit = {},
+    onRefreshShizuku: () -> Unit = {},
+    onOpenShizuku: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
     val primary = MaterialTheme.colorScheme.primary
-    val adbCommands = remember(packageName) { AdbCommandHelper.buildCommands(packageName) }
-    val combinedAdbCommand = remember(packageName) { AdbCommandHelper.buildCombinedShellCommand(packageName) }
-    var showIndividualAdb by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showAutoHideDialog by remember { mutableStateOf(false) }
 
@@ -548,148 +550,24 @@ fun SettingsScreen(
             }
         }
 
-        // One-Time ADB Power Unlock Card
+        // Shizuku & One-Time ADB Power Unlock Card
         item {
-            GlassDashboardCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Terminal,
-                            contentDescription = null,
-                            tint = primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "One-Time ADB Unlock",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = neu.ink
-                        )
-                    }
-                    StatusBadgePill(
-                        label = if (permissions.writeSecureSettingsGranted) "Unlocked" else "Locked",
-                        isActive = permissions.writeSecureSettingsGranted,
-                        activeColor = neu.success,
-                        inactiveColor = neu.mutedInk
-                    )
-                }
-
-                Text(
-                    text = "Run once from a PC over USB or Wireless Debugging (no root, no extra app). Persists across reboots until you uninstall.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = neu.mutedInk
-                )
-
-                ToggleSettingRow(
-                    title = stringResource(R.string.suppress_heads_up_label),
-                    subtitle = stringResource(R.string.suppress_heads_up_desc),
-                    icon = Icons.Rounded.NotificationsPaused,
-                    checked = prefs.suppressSystemHeadsUp,
-                    enabled = permissions.writeSecureSettingsGranted,
-                    onCheckedChange = onToggleSuppressHeadsUp,
-                    testTag = "toggle_suppress_heads_up"
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    NeumorphicPillButton(
-                        text = stringResource(R.string.restore_heads_up_btn),
-                        onClick = onRestoreSystemHeadsUp,
-                        enabled = permissions.writeSecureSettingsGranted,
-                        modifier = Modifier.weight(1f).testTag("restore_heads_up_btn")
-                    )
-                    NeumorphicPillButton(
-                        text = stringResource(R.string.self_heal_bridges_btn),
-                        icon = Icons.Rounded.Build,
-                        onClick = onRunSelfHealBridges,
-                        enabled = permissions.writeSecureSettingsGranted,
-                        modifier = Modifier.weight(1f).testTag("self_heal_bridges_btn")
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    NeumorphicPillButton(
-                        text = stringResource(R.string.copy_all_adb_btn),
-                        icon = Icons.Rounded.ContentCopy,
-                        onClick = { onCopyCommand("All ADB Commands", combinedAdbCommand) },
-                        emphasized = true,
-                        modifier = Modifier.weight(1.15f).testTag("copy_all_adb_btn")
-                    )
-                    NeumorphicPillButton(
-                        text = stringResource(R.string.developer_options_btn),
-                        icon = Icons.Rounded.DeveloperMode,
-                        onClick = onOpenDeveloperOptions,
-                        modifier = Modifier.weight(1f).testTag("open_dev_options_btn")
-                    )
-                }
-
-                NeumorphicPillButton(
-                    text = if (showIndividualAdb) "Hide Individual Commands" else "Show Individual Commands (${adbCommands.size})",
-                    icon = if (showIndividualAdb) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    onClick = { showIndividualAdb = !showIndividualAdb },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("toggle_individual_adb_btn")
-                )
-
-                if (showIndividualAdb) {
-                    adbCommands.forEach { item ->
-                        NeumorphicInsetPanel(contentPadding = 12.dp, verticalSpacing = 6.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = neu.ink
-                                    )
-                                    Text(
-                                        text = item.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = neu.mutedInk
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onCopyCommand(item.title, item.command) },
-                                    modifier = Modifier.testTag("copy_adb_${item.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = "Copy ${item.title}",
-                                        tint = primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = item.command,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = SpaceMonoFamily,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
-                                ),
-                                color = primary
-                            )
-                        }
-                    }
-                }
-            }
+            ShizukuAdbUnlockCard(
+                prefs = prefs,
+                permissions = permissions,
+                shizuku = shizukuState,
+                packageName = packageName,
+                onRequestShizukuPermission = onRequestShizukuPermission,
+                onRunShizukuUnlock = onRunShizukuUnlock,
+                onRefreshShizuku = onRefreshShizuku,
+                onOpenShizuku = onOpenShizuku,
+                onOpenDeveloperOptions = onOpenDeveloperOptions,
+                onOpenAppInfo = onOpenAppInfo,
+                onToggleSuppressHeadsUp = onToggleSuppressHeadsUp,
+                onRestoreSystemHeadsUp = onRestoreSystemHeadsUp,
+                onRunSelfHealBridges = onRunSelfHealBridges,
+                onCopyCommand = onCopyCommand
+            )
         }
 
         // Backup & Restore Card

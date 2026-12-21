@@ -505,6 +505,76 @@ fun LiveAppIconMiniPill(
     }
 }
 
+/**
+ * Dedicated mini counter pill displaying the total number of active notifications & activities
+ * with a crisp zero-blur glowy white/accent number halo. Counts as 1 of the max-4 mini pill slots.
+ */
+@Composable
+fun ActivityCountMiniPill(
+    count: Int,
+    prefs: IslandPreferences,
+    baseTokens: LiquidGlassTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pillSize = (prefs.compactHeightDp * 0.68f).coerceIn(22f, 28f).dp
+    val accent = baseTokens.accentColor
+    val label = if (count > 99) "99+" else count.toString()
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(pillSize)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("activity_count_mini_pill"),
+        contentAlignment = Alignment.Center
+    ) {
+        DarkGlassSurface(
+            shape = CircleShape,
+            tokens = baseTokens.copy(accentColor = accent),
+            cornerRadiusForGlow = pillSize / 2,
+            glowIntensity = (prefs.glowIntensity * 0.9f).coerceAtLeast(0.5f),
+            showGlow = true,
+            reducedMotion = prefs.reducedMotion,
+            rgbCircularBorderEnabled = false,
+            borderWidthPx = 1.6f,
+            customBorderColor = Color.White.copy(alpha = 0.72f),
+            customBorderSecondaryColor = accent,
+            borderGradientEnabled = true
+        ) {
+            Box(
+                modifier = Modifier.size(pillSize),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.size(pillSize)) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.24f),
+                                accent.copy(alpha = 0.14f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = size.minDimension * 0.55f
+                        )
+                    )
+                }
+                Text(
+                    text = label,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (label.length >= 3) 8.sp else 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CompactLeadingVisual(
     activity: IslandActivity,
@@ -519,13 +589,33 @@ private fun CompactLeadingVisual(
     Box(contentAlignment = Alignment.BottomEnd) {
         when (activity) {
             is IslandActivity.MediaPlayback -> {
-                AnimatedTexturedMusicIcon(
-                    accentColor = accentColor,
-                    isPlaying = activity.isPlaying,
-                    reducedMotion = prefs.reducedMotion,
-                    iconSize = (badgeSizeDp + 3).dp,
-                    modifier = Modifier.testTag("compact_animated_music_icon")
-                )
+                when (activity.shortVideoKind) {
+                    IslandActivity.ShortVideoKind.INSTAGRAM_REELS -> {
+                        AnimatedReelsIcon(
+                            isPlaying = activity.isPlaying,
+                            reducedMotion = prefs.reducedMotion,
+                            iconSize = (badgeSizeDp + 3).dp,
+                            modifier = Modifier.testTag("compact_animated_reels_icon")
+                        )
+                    }
+                    IslandActivity.ShortVideoKind.YOUTUBE_SHORTS -> {
+                        AnimatedShortsIcon(
+                            isPlaying = activity.isPlaying,
+                            reducedMotion = prefs.reducedMotion,
+                            iconSize = (badgeSizeDp + 3).dp,
+                            modifier = Modifier.testTag("compact_animated_shorts_icon")
+                        )
+                    }
+                    IslandActivity.ShortVideoKind.NONE -> {
+                        AnimatedTexturedMusicIcon(
+                            accentColor = accentColor,
+                            isPlaying = activity.isPlaying,
+                            reducedMotion = prefs.reducedMotion,
+                            iconSize = (badgeSizeDp + 3).dp,
+                            modifier = Modifier.testTag("compact_animated_music_icon")
+                        )
+                    }
+                }
             }
             is IslandActivity.NotificationAlert -> {
                 BitmapOrIconBadge(
@@ -892,9 +982,26 @@ private fun AnimatedTexturedMusicIcon(
             }
         }
 
-        // 9. Twinkling micro-sparkle glints along top rim while playing
+        // 9. Orbiting micro-equalizer sparks around the outer bezel while playing
         if (shouldAnimate) {
-            val spAlpha = (0.35f + 0.65f * kotlin.math.abs(sin(beatPhase * 0.9f))).coerceIn(0f, 1f)
+            val spAlpha = (0.40f + 0.60f * kotlin.math.abs(sin(beatPhase * 1.1f))).coerceIn(0f, 1f)
+            val orbitDeg = (spinDeg * 1.6f) % 360f
+            rotate(degrees = orbitDeg, pivot = Offset(cx, cy)) {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.92f * spAlpha),
+                    start = Offset(cx, cy - outerR * 0.98f),
+                    end = Offset(cx, cy - outerR * 1.10f),
+                    strokeWidth = 1.4.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = brightAccent.copy(alpha = 0.88f * spAlpha),
+                    start = Offset(cx, cy + outerR * 0.98f),
+                    end = Offset(cx, cy + outerR * 1.09f),
+                    strokeWidth = 1.3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
             val sx1 = cx + outerR * 0.68f
             val sy1 = cy - outerR * 0.64f
             drawCircle(
@@ -908,6 +1015,179 @@ private fun AnimatedTexturedMusicIcon(
                 radius = 0.9.dp.toPx(),
                 center = Offset(cx - outerR * 0.72f, cy + outerR * 0.56f)
             )
+        }
+    }
+}
+
+/**
+ * Custom animated Instagram Reels emblem rendered directly in the compact leading slot
+ * (zero blur; smooth clapper-board open/close beat pulse + gradient border shimmer).
+ */
+@Composable
+private fun AnimatedReelsIcon(
+    isPlaying: Boolean,
+    reducedMotion: Boolean,
+    iconSize: Dp = 25.dp,
+    modifier: Modifier = Modifier
+) {
+    val shouldAnimate = isPlaying && !reducedMotion
+    val phase: Float
+    if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "reels_icon_fx")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+            label = "reels_phase"
+        )
+        phase = p
+    } else {
+        phase = 0f
+    }
+    val clapperLift = if (shouldAnimate) kotlin.math.abs(sin(phase)) * 0.08f else 0f
+    val glowPulse = if (shouldAnimate) 0.75f + 0.25f * sin(phase) else 0.65f
+    val playPath = remember { Path() }
+
+    Canvas(modifier = modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val corner = w * 0.28f
+        val gradient = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF833AB4),
+                Color(0xFFFD1D1D),
+                Color(0xFFFCB045)
+            ),
+            start = Offset(0f, h),
+            end = Offset(w, 0f)
+        )
+        // Outer rounded-square frame
+        drawRoundRect(
+            brush = gradient,
+            topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
+            size = androidx.compose.ui.geometry.Size(w - 2.dp.toPx(), h - 2.dp.toPx()),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+            alpha = glowPulse
+        )
+        // Inner dark plate
+        val inset = w * 0.12f
+        drawRoundRect(
+            color = Color(0xFF0E0B14),
+            topLeft = Offset(inset, inset),
+            size = androidx.compose.ui.geometry.Size(w - inset * 2f, h - inset * 2f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner * 0.72f, corner * 0.72f)
+        )
+        // Clapper bar with animated diagonal slashes
+        val barY = h * (0.34f - clapperLift)
+        drawLine(
+            brush = gradient,
+            start = Offset(inset + 1.dp.toPx(), barY),
+            end = Offset(w - inset - 1.dp.toPx(), barY),
+            strokeWidth = 1.4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        val slashShift = if (shouldAnimate) (sin(phase) * w * 0.04f) else 0f
+        listOf(0.30f, 0.56f).forEach { frac ->
+            val sx = w * frac + slashShift
+            drawLine(
+                color = Color.White.copy(alpha = 0.92f),
+                start = Offset(sx, barY),
+                end = Offset(sx - w * 0.09f, inset + 1.2.dp.toPx()),
+                strokeWidth = 1.3.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+        // Center pulsing play triangle
+        val scale = if (shouldAnimate) 0.94f + 0.12f * kotlin.math.abs(sin(phase)) else 1f
+        val triCx = w * 0.52f
+        val triCy = h * 0.63f
+        val r = w * 0.18f * scale
+        playPath.reset()
+        playPath.moveTo(triCx - r * 0.72f, triCy - r)
+        playPath.lineTo(triCx + r * 0.95f, triCy)
+        playPath.lineTo(triCx - r * 0.72f, triCy + r)
+        playPath.close()
+        drawPath(playPath, color = Color.White)
+    }
+}
+
+/**
+ * Custom animated YouTube Shorts emblem rendered directly in the compact leading slot
+ * (zero blur; iconic twin-capsule lightning S-bolt pulsing on beat).
+ */
+@Composable
+private fun AnimatedShortsIcon(
+    isPlaying: Boolean,
+    reducedMotion: Boolean,
+    iconSize: Dp = 25.dp,
+    modifier: Modifier = Modifier
+) {
+    val shouldAnimate = isPlaying && !reducedMotion
+    val phase: Float
+    if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "shorts_icon_fx")
+        val p by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart),
+            label = "shorts_phase"
+        )
+        phase = p
+    } else {
+        phase = 0f
+    }
+    val bounce = if (shouldAnimate) 1f + 0.08f * sin(phase) else 1f
+    val tilt = if (shouldAnimate) sin(phase) * 7f else 0f
+    val playPath = remember { Path() }
+
+    Canvas(modifier = modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+
+        // Subtle red pulse ring behind emblem
+        if (shouldAnimate) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFF0033).copy(alpha = 0.45f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = w * 0.54f
+                ),
+                radius = w * 0.54f,
+                center = Offset(cx, cy)
+            )
+        }
+
+        rotate(degrees = tilt, pivot = Offset(cx, cy)) {
+            val bw = w * 0.52f * bounce
+            val bh = h * 0.30f * bounce
+            // Upper tilted crimson capsule
+            rotate(degrees = -26f, pivot = Offset(cx, cy - h * 0.10f)) {
+                drawRoundRect(
+                    color = Color(0xFFFF0033),
+                    topLeft = Offset(cx - bw / 2f, cy - h * 0.10f - bh / 2f),
+                    size = androidx.compose.ui.geometry.Size(bw, bh),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(bh / 2f, bh / 2f)
+                )
+            }
+            // Lower tilted crimson capsule
+            rotate(degrees = -26f, pivot = Offset(cx, cy + h * 0.10f)) {
+                drawRoundRect(
+                    color = Color(0xFFFF2442),
+                    topLeft = Offset(cx - bw / 2f, cy + h * 0.10f - bh / 2f),
+                    size = androidx.compose.ui.geometry.Size(bw, bh),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(bh / 2f, bh / 2f)
+                )
+            }
+            // Crisp white center play triangle
+            val r = w * 0.145f * bounce
+            playPath.reset()
+            playPath.moveTo(cx - r * 0.65f, cy - r)
+            playPath.lineTo(cx + r * 0.92f, cy)
+            playPath.lineTo(cx - r * 0.65f, cy + r)
+            playPath.close()
+            drawPath(playPath, color = Color.White)
         }
     }
 }
@@ -1229,8 +1509,9 @@ private fun CompactTrailingIndicator(
 }
 
 /**
- * 5-bar iOS-style live audio visualizer. Stops running its infinite transition immediately
- * when paused, disabled, or reduced motion is enabled to stay battery-friendly.
+ * Flowing multi-harmonic 7-band wave visualizer for the compact pill.
+ * Uses a single continuous phase driver with layered sine harmonics so motion feels
+ * silky, liquid, and genuinely wavy while halting instantly when paused or reducedMotion=true.
  */
 @Composable
 private fun CompactAudioBars(
@@ -1238,60 +1519,61 @@ private fun CompactAudioBars(
     animate: Boolean,
     accentColor: Color
 ) {
-    val heightsDp: List<Float> = if (animate) {
+    val phase: Float = if (animate) {
         val transition = rememberInfiniteTransition(label = "media_waveform")
-        val b1 by transition.animateFloat(
-            initialValue = 4f,
-            targetValue = 13f,
-            animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-            label = "bar1"
+        val p by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
+            label = "wave_phase"
         )
-        val b2 by transition.animateFloat(
-            initialValue = 14f,
-            targetValue = 5f,
-            animationSpec = infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse),
-            label = "bar2"
-        )
-        val b3 by transition.animateFloat(
-            initialValue = 6f,
-            targetValue = 15f,
-            animationSpec = infiniteRepeatable(tween(480, easing = LinearEasing), RepeatMode.Reverse),
-            label = "bar3"
-        )
-        val b4 by transition.animateFloat(
-            initialValue = 12f,
-            targetValue = 4f,
-            animationSpec = infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse),
-            label = "bar4"
-        )
-        val b5 by transition.animateFloat(
-            initialValue = 5f,
-            targetValue = 10f,
-            animationSpec = infiniteRepeatable(tween(450, easing = LinearEasing), RepeatMode.Reverse),
-            label = "bar5"
-        )
-        listOf(b1, b2, b3, b4, b5)
-    } else if (isPlaying) {
-        listOf(6f, 12f, 9f, 14f, 7f)
+        p
     } else {
-        listOf(3.5f, 3.5f, 3.5f, 3.5f, 3.5f)
+        0.9f
     }
-
+    val brightTip = remember(accentColor) {
+        Color(
+            red = (accentColor.red + (1f - accentColor.red) * 0.55f).coerceIn(0f, 1f),
+            green = (accentColor.green + (1f - accentColor.green) * 0.55f).coerceIn(0f, 1f),
+            blue = (accentColor.blue + (1f - accentColor.blue) * 0.55f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    }
+    val waveCount = 7
     Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.7.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .height(16.dp)
+            .height(17.dp)
             .testTag("compact_audio_waveform")
     ) {
-        heightsDp.forEachIndexed { idx, h ->
-            val alpha = if (isPlaying) (0.78f + (idx % 2) * 0.22f) else 0.45f
+        for (i in 0 until waveCount) {
+            val h = when {
+                animate -> {
+                    val primary = sin(phase * 1.0f - i * 0.78f)
+                    val harmonic = sin(phase * 2.0f + i * 1.15f)
+                    val env = 0.68f + 0.32f * sin((i.toFloat() / (waveCount - 1)) * PI.toFloat())
+                    val norm = ((0.52f + 0.34f * primary + 0.14f * harmonic) * env).coerceIn(0.18f, 1f)
+                    3.6f + norm * 12.4f
+                }
+                isPlaying -> {
+                    listOf(5.5f, 10.5f, 14f, 11.5f, 15f, 9.5f, 5.5f)[i]
+                }
+                else -> 3.4f
+            }
+            val barBrush = Brush.verticalGradient(
+                colors = if (isPlaying) {
+                    listOf(brightTip, accentColor, accentColor.copy(alpha = 0.78f))
+                } else {
+                    listOf(accentColor.copy(alpha = 0.45f), accentColor.copy(alpha = 0.32f))
+                }
+            )
             Box(
                 modifier = Modifier
-                    .width(2.2.dp)
+                    .width(2.0.dp)
                     .height(h.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(accentColor.copy(alpha = alpha))
+                    .background(barBrush)
             )
         }
     }

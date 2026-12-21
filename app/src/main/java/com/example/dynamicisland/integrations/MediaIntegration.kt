@@ -12,6 +12,7 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.ActivityType
 import com.example.dynamicisland.domain.model.IslandActivity
@@ -55,7 +56,13 @@ class MediaIntegration(
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-            publishFromController(activeController)
+            // Re-evaluate sessions so a newly playing app (YouTube / YT Music / Samsung Music)
+            // immediately takes over from a paused Spotify session.
+            if (state?.state == PlaybackState.STATE_STOPPED || state?.state == PlaybackState.STATE_NONE) {
+                refreshActiveSessions()
+            } else {
+                publishFromController(activeController)
+            }
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
@@ -88,6 +95,9 @@ class MediaIntegration(
 
     fun stop() {
         progressJob?.cancel()
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerRemainingSec = 0
         detachActiveController()
         val manager = mediaSessionManager
         if (registered && manager != null) {
@@ -127,26 +137,83 @@ class MediaIntegration(
         handleSessionsChanged(controllers)
     }
 
+    private fun resolveLiveController(): MediaController? {
+        val current = activeController
+        val isAlive = current != null && runCatching { current.playbackState != null }.getOrDefault(false)
+        if (isAlive) return current
+        val sessions = runCatching {
+            mediaSessionManager?.getActiveSessions(listenerComponent)
+        }.getOrNull().orEmpty()
+        if (sessions.isEmpty()) return current
+        val visibleMediaPkg = activityManager.uiState.value.activities
+            .filterIsInstance<IslandActivity.MediaPlayback>()
+            .firstOrNull { it.id == activityManager.uiState.value.selectedActivityId }
+            ?.packageName
+        val picked = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: visibleMediaPkg?.let { pkg -> sessions.firstOrNull { it.packageName == pkg } }
+            ?: sessions.firstOrNull()
+        if (picked != null && picked.sessionToken != activeController?.sessionToken) {
+            handleSessionsChanged(sessions)
+        }
+        return picked ?: current
+    }
+
+    private fun dispatchMediaKey(keyCode: Int) {
+        val am = audioManager ?: return
+        runCatching {
+            val now = SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        }
+    }
+
     fun togglePlayPause() {
-        val controller = activeController ?: return
+        val controller = resolveLiveController()
+        if (controller == null) {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            return
+        }
         val state = controller.playbackState?.state
-        if (state == PlaybackState.STATE_PLAYING) {
-            controller.transportControls.pause()
-        } else {
-            controller.transportControls.play()
+        val sent = runCatching {
+            if (state == PlaybackState.STATE_PLAYING) {
+                controller.transportControls.pause()
+            } else {
+                controller.transportControls.play()
+            }
+            true
+        }.getOrDefault(false)
+        if (!sent) {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         }
     }
 
     fun skipToNext() {
-        activeController?.transportControls?.skipToNext()
+        val controller = resolveLiveController()
+        val sent = controller != null && runCatching {
+            controller.transportControls.skipToNext()
+            true
+        }.getOrDefault(false)
+        if (!sent) {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
     }
 
     fun skipToPrevious() {
-        activeController?.transportControls?.skipToPrevious()
+        val controller = resolveLiveController()
+        val sent = controller != null && runCatching {
+            controller.transportControls.skipToPrevious()
+            true
+        }.getOrDefault(false)
+        if (!sent) {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
     }
 
     fun seekTo(positionMs: Long) {
-        activeController?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+        val controller = resolveLiveController() ?: return
+        runCatching {
+            controller.transportControls.seekTo(positionMs.coerceAtLeast(0L))
+        }
     }
 
     fun performCustomAction(actionId: String) {
@@ -217,24 +284,70 @@ class MediaIntegration(
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
+        setSleepTimerSeconds(minutes * 60)
+    }
+
+    fun setSleepTimerSeconds(totalSec: Int) {
         sleepTimerJob?.cancel()
-        if (minutes <= 0) {
+        sleepTimerJob = null
+        if (totalSec <= 0) {
             sleepTimerRemainingSec = 0
             publishFromController(activeController)
             return
         }
-        sleepTimerRemainingSec = minutes * 60
+        sleepTimerRemainingSec = totalSec.coerceIn(1, 12 * 3600)
         publishFromController(activeController)
         sleepTimerJob = scope.launch {
             while (isActive && sleepTimerRemainingSec > 0) {
                 delay(1000L)
                 sleepTimerRemainingSec = (sleepTimerRemainingSec - 1).coerceAtLeast(0)
                 if (sleepTimerRemainingSec == 0) {
-                    activeController?.transportControls?.pause()
+                    forcePauseAllMedia()
                 }
                 publishSleepTimerTick()
             }
         }
+    }
+
+    /**
+     * Force-pauses/stops ALL active media sessions (Spotify, YouTube, YT Music, Samsung Music, etc.)
+     * and dispatches a system MEDIA_PAUSE key event fallback when a player ignores session pause().
+     */
+    fun forcePauseAllMedia() {
+        var pausedAny = false
+        val active = activeController
+        if (active != null) {
+            val state = active.playbackState?.state
+            if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
+                pausedAny = true
+            }
+            runCatching { active.transportControls.pause() }
+            runCatching {
+                if (active.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                    active.transportControls.stop()
+                }
+            }
+        }
+        val allControllers = runCatching {
+            mediaSessionManager?.getActiveSessions(listenerComponent)
+        }.getOrNull().orEmpty()
+        allControllers.forEach { ctrl ->
+            val st = ctrl.playbackState?.state
+            if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) {
+                pausedAny = true
+                runCatching { ctrl.transportControls.pause() }
+            }
+        }
+        // Hardware media key fallback guarantees stubborn players stop immediately
+        val am = audioManager
+        if (am != null && (pausedAny || am.isMusicActive)) {
+            runCatching {
+                val now = SystemClock.uptimeMillis()
+                am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+                am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+            }
+        }
+        publishFromController(activeController)
     }
 
     private fun publishSleepTimerTick() {
@@ -321,18 +434,36 @@ class MediaIntegration(
 
     private fun handleSessionsChanged(controllers: List<MediaController>) {
         if (!enabled) return
-        val preferred = controllers.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING
-        } ?: controllers.firstOrNull {
-            val st = it.playbackState?.state
-            st == PlaybackState.STATE_PAUSED || st == PlaybackState.STATE_BUFFERING
+        fun hasTitle(c: MediaController): Boolean {
+            val md = c.metadata ?: return false
+            val t = md.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                ?: ""
+            return t.isNotBlank()
         }
+        // Prefer the most recently active STATE_PLAYING session WITH real metadata so switching
+        // from Spotify to YouTube / YT Music / Samsung Music never gets stuck on a stale Spotify card.
+        val preferred = controllers
+            .filter { it.playbackState?.state == PlaybackState.STATE_PLAYING && hasTitle(it) }
+            .maxByOrNull { it.playbackState?.lastPositionUpdateTime ?: 0L }
+            ?: controllers
+                .filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                .maxByOrNull { it.playbackState?.lastPositionUpdateTime ?: 0L }
+            ?: controllers
+                .filter {
+                    val st = it.playbackState?.state
+                    (st == PlaybackState.STATE_PAUSED || st == PlaybackState.STATE_BUFFERING) && hasTitle(it)
+                }
+                .maxByOrNull { it.playbackState?.lastPositionUpdateTime ?: 0L }
 
         if (preferred == null) {
             detachActiveController()
             activityManager.removeByType(ActivityType.MEDIA)
             return
         }
+
+        val keepId = "media_${preferred.packageName}"
+        activityManager.removeMediaExcept(keepId)
 
         if (activeController?.sessionToken != preferred.sessionToken) {
             detachActiveController()
@@ -437,9 +568,15 @@ class MediaIntegration(
             SyncedLyricsResolver.resolveFrame(activeParsedLyrics, position, duration)
         } else null
 
+        val isSpotify = pkg == "com.spotify.music"
+        val shortVideoKind = detectShortVideoKind(pkg, title, artist, album, duration)
+        val keepId = "media_$pkg"
+        // Guarantee no stale media card from another app (e.g. Spotify ghost) survives.
+        activityManager.removeMediaExcept(keepId)
+
         activityManager.upsertActivity(
             IslandActivity.MediaPlayback(
-                id = "media_$pkg",
+                id = keepId,
                 title = title,
                 artist = artist,
                 album = album,
@@ -452,19 +589,20 @@ class MediaIntegration(
                 appIcon = appIcon,
                 accentColorArgb = accentArgb,
                 audioOutputLabel = audioOutput,
-                customActionLabel = favoriteAction?.name?.toString(),
-                customActionId = favoriteAction?.action,
-                shuffleActionId = shuffleAction?.action,
-                repeatActionId = repeatAction?.action,
-                isShuffleOn = localShuffleOn,
-                repeatMode = localRepeatMode,
+                customActionLabel = if (isSpotify) favoriteAction?.name?.toString() else null,
+                customActionId = if (isSpotify) favoriteAction?.action else null,
+                shuffleActionId = if (isSpotify) shuffleAction?.action else null,
+                repeatActionId = if (isSpotify) repeatAction?.action else null,
+                isShuffleOn = if (isSpotify) localShuffleOn else false,
+                repeatMode = if (isSpotify) localRepeatMode else 0,
                 sleepTimerRemainingSec = sleepTimerRemainingSec,
-                queueItems = queueEntries,
+                queueItems = if (isSpotify) queueEntries else emptyList(),
                 lyricsLine = lyricFrame?.lineText,
                 lyricsWordIndex = lyricFrame?.activeWordIndex ?: -1,
                 lyricsWordProgress = lyricFrame?.wordProgress ?: 0f,
                 lyricsNextLine = lyricFrame?.nextLineText,
                 lyricsIsSynced = lyricFrame?.isTimestamped == true,
+                shortVideoKind = shortVideoKind,
                 priority = if (isPlaying) ActivityPriority.MEDIUM_HIGH else ActivityPriority.MEDIUM
             )
         )
@@ -481,7 +619,8 @@ class MediaIntegration(
         progressJob = scope.launch {
             while (isActive && enabled && activeController?.sessionToken == controller.sessionToken) {
                 val hasSyncedLyrics = showLyrics && activeParsedLyrics?.isTimestamped == true
-                delay(if (hasSyncedLyrics) 80L else 1000L)
+                // Fast ~45ms polling for crisp line-by-line synced lyric transitions.
+                delay(if (hasSyncedLyrics) 45L else 1000L)
                 val ps = controller.playbackState ?: break
                 if (ps.state != PlaybackState.STATE_PLAYING) break
                 val currentPos = computeCurrentPosition(ps, durationMs)
@@ -557,6 +696,27 @@ class MediaIntegration(
     }
 
     companion object {
+        fun detectShortVideoKind(
+            packageName: String,
+            title: String,
+            artist: String,
+            album: String,
+            durationMs: Long
+        ): IslandActivity.ShortVideoKind {
+            val lowerPkg = packageName.lowercase()
+            val combined = "$title $artist $album".lowercase()
+            val isShortDuration = durationMs in 1_000L..90_000L
+            return when {
+                lowerPkg.contains("instagram") && (
+                    combined.contains("reel") || isShortDuration || lowerPkg == "com.instagram.android"
+                ) -> IslandActivity.ShortVideoKind.INSTAGRAM_REELS
+                (lowerPkg == "com.google.android.youtube" || lowerPkg.contains("youtube.android")) && (
+                    combined.contains("#shorts") || combined.contains("shorts") || isShortDuration
+                ) -> IslandActivity.ShortVideoKind.YOUTUBE_SHORTS
+                else -> IslandActivity.ShortVideoKind.NONE
+            }
+        }
+
         fun computeCurrentPosition(state: PlaybackState?, durationMs: Long): Long {
             if (state == null) return 0L
             val basePos = state.position.coerceAtLeast(0L)

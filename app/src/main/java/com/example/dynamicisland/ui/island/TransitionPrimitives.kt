@@ -101,7 +101,7 @@ fun Modifier.progressiveReveal(
 ): Modifier {
     val progress = progressOverride ?: LocalExpansionProgress.current
     val cfg = configOverride ?: LocalPillTransitionConfig.current
-    if (!cfg.progressiveTypographyEnabled || progress >= 0.999f) return this
+    if (!cfg.progressiveTypographyEnabled || progress >= TransitionMath.FULL_TIMELINE_MAX - 0.001f) return this
 
     val state = TransitionMath.computeSlotReveal(
         progress = progress,

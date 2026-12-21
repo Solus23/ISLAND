@@ -43,8 +43,10 @@ import com.example.dynamicisland.engine.SmartActionType
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
 import com.example.dynamicisland.services.IslandAccessibilityService
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
+import com.example.dynamicisland.utils.AdbCommandHelper
 import com.example.dynamicisland.utils.CutoutHelper
 import com.example.dynamicisland.utils.DeviceCompatibilityInfo
+import com.example.dynamicisland.utils.ShizukuSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -69,6 +71,7 @@ class MainViewModel(
 
     val islandUiState: StateFlow<IslandUiState> = container.activityManager.uiState
     val permissions: StateFlow<PermissionSnapshot> = container.permissionManager.permissions
+    val shizukuState: StateFlow<ShizukuSnapshot> = container.shizukuManager.state
     val overlayRunning: StateFlow<Boolean> = container.overlayRunning
     val overlayLayerLabel: StateFlow<String> = container.overlayLayerLabel
     val cutoutSummary: StateFlow<String> = container.cutoutSummary
@@ -158,6 +161,10 @@ class MainViewModel(
         override fun onDismiss(activity: IslandActivity) {
             container.activityManager.setAutoCollapsePaused(false)
             container.handleDismissActivity(activity)
+        }
+        override fun onClearAllNotifications() {
+            val removed = container.activityManager.clearNotificationsOnly()
+            _statusBannerMessage.value = if (removed > 0) "Cleared $removed notifications" else "No notifications to clear"
         }
         override fun onSelectActivity(activityId: String) = container.activityManager.selectActivity(activityId)
         override fun onSwitchNext() = container.activityManager.switchActivity(1)
@@ -263,6 +270,23 @@ class MainViewModel(
                 _statusBannerMessage.value = if (mins > 0) "Sleep timer set for $mins min" else "Sleep timer turned off"
             }
         }
+        override fun onMediaSetCustomSleepTimer(seconds: Int) {
+            val preview = islandUiState.value.primaryActivity as? IslandActivity.MediaPlayback
+            if (preview != null && preview.id == "preview_media_demo") {
+                container.activityManager.upsertActivity(
+                    preview.copy(sleepTimerRemainingSec = seconds.coerceAtLeast(0), updatedAtMs = System.currentTimeMillis())
+                )
+            } else {
+                container.mediaIntegration.setSleepTimerSeconds(seconds)
+            }
+            _statusBannerMessage.value = if (seconds > 0) {
+                val m = seconds / 60
+                val s = seconds % 60
+                if (m > 0 && s > 0) "Sleep timer set for ${m}m ${s}s" else if (m > 0) "Sleep timer set for ${m}m" else "Sleep timer set for ${s}s"
+            } else {
+                "Sleep timer turned off"
+            }
+        }
         override fun onMediaSkipToQueueItem(queueId: Long) {
             container.mediaIntegration.skipToQueueItem(queueId)
         }
@@ -358,6 +382,7 @@ class MainViewModel(
 
     fun refreshPermissions() {
         container.permissionManager.refresh()
+        container.shizukuManager.refresh()
         val prefs = container.currentPreferences
         if (prefs.islandEnabled && container.permissionManager.readSnapshot().coreOverlayReady) {
             container.syncOverlayServiceState(prefs)
@@ -541,6 +566,46 @@ class MainViewModel(
         container.copyText(label, command)
         _statusBannerMessage.value = "Copied $label."
     }
+
+    fun refreshShizukuStatus() {
+        val snap = container.shizukuManager.refresh()
+        container.permissionManager.refresh()
+        _statusBannerMessage.value = when {
+            container.permissionManager.readSnapshot().writeSecureSettingsGranted ->
+                "Unlocked! WRITE_SECURE_SETTINGS is granted."
+            snap.isAuthorized -> "Shizuku connected & authorized — tap Unlock Now."
+            snap.isBinderAlive -> "Shizuku is running — tap Authorize Shizuku."
+            snap.isInstalled -> "Shizuku is installed but stopped. Start it in Shizuku first."
+            else -> "Shizuku not installed. Use PC ADB commands or install Shizuku."
+        }
+    }
+
+    fun requestShizukuPermission() {
+        val dispatched = container.shizukuManager.requestPermission()
+        if (!dispatched) {
+            _statusBannerMessage.value = "Shizuku isn't responding. Open Shizuku, make sure it says Running, then tap Refresh."
+        }
+    }
+
+    fun runShizukuUnlock() {
+        viewModelScope.launch {
+            val commands = AdbCommandHelper.buildCommands(packageName)
+            val result = container.shizukuManager.executeUnlockCommands(commands)
+            container.permissionManager.refresh()
+            val granted = container.permissionManager.readSnapshot().writeSecureSettingsGranted
+            result.onSuccess {
+                _statusBannerMessage.value = if (granted) {
+                    "Unlocked via Shizuku! Secure Settings & stability tweaks applied."
+                } else {
+                    "Commands ran — check the result log inside the Shizuku card."
+                }
+            }.onFailure { err ->
+                _statusBannerMessage.value = err.message ?: "Shizuku unlock failed."
+            }
+        }
+    }
+
+    fun getOpenShizukuIntent() = container.shizukuManager.createOpenShizukuIntent()
 
     fun sendTestNotification() {
         val posted = container.testNotificationHelper.sendTestNotification()

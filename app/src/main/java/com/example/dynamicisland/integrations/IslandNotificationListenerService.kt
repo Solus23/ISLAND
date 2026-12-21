@@ -56,7 +56,9 @@ object NotificationParser {
         val isOngoing: Boolean,
         val actions: List<NotificationActionItem>,
         val otpCode: String? = null,
-        val liveProgress: ParsedProgress? = null
+        val liveProgress: ParsedProgress? = null,
+        val conversationTitle: String? = null,
+        val messages: List<IslandActivity.NotificationMessageEntry> = emptyList()
     )
 
     fun parse(notification: Notification, defaultAppName: String): ParsedNotification? {
@@ -65,9 +67,26 @@ object NotificationParser {
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val bodyText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+            ?.toString()?.trim()?.takeIf { it.isNotBlank() }
 
-        val finalTitle = rawTitle.ifBlank { defaultAppName }
-        val finalText = bigText.ifBlank { bodyText }.ifBlank { subText }
+        // Extract FULL real MessagingStyle history (WhatsApp, Instagram, Telegram, SMS, Messenger, etc.)
+        val threadMessages = extractMessagingStyleEntries(extras, rawTitle, defaultAppName)
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf { line -> line.isNotBlank() } }
+            .orEmpty()
+        val combinedFallback = when {
+            threadMessages.isNotEmpty() -> threadMessages.last().text
+            bigText.isNotBlank() -> bigText
+            textLines.isNotEmpty() -> textLines.joinToString("\n")
+            bodyText.isNotBlank() -> bodyText
+            else -> subText
+        }
+
+        val finalTitle = conversationTitle ?: rawTitle.ifBlank {
+            threadMessages.lastOrNull()?.sender?.takeIf { it.isNotBlank() } ?: defaultAppName
+        }
+        val finalText = combinedFallback
         if (finalTitle.isBlank() && finalText.isBlank()) return null
 
         val template = extras.getString(Notification.EXTRA_TEMPLATE).orEmpty()
@@ -98,7 +117,7 @@ object NotificationParser {
                     null
                 }
             }
-            ?.take(4)
+            ?.take(8)
             ?: emptyList()
 
         val otpCode = SmartIntentRecognizer.extractOtpFromNotification(finalTitle, finalText)
@@ -121,6 +140,27 @@ object NotificationParser {
             indeterminate = indeterminate
         )
 
+        val fallbackThread = if (threadMessages.isEmpty() && textLines.size > 1) {
+            textLines.map { line ->
+                val sepIdx = line.indexOf(':')
+                if (sepIdx in 1..28) {
+                    IslandActivity.NotificationMessageEntry(
+                        sender = line.substring(0, sepIdx).trim(),
+                        text = line.substring(sepIdx + 1).trim(),
+                        timestampMs = notification.`when`
+                    )
+                } else {
+                    IslandActivity.NotificationMessageEntry(
+                        sender = rawTitle.ifBlank { defaultAppName },
+                        text = line,
+                        timestampMs = notification.`when`
+                    )
+                }
+            }
+        } else {
+            threadMessages
+        }
+
         return ParsedNotification(
             title = finalTitle,
             text = finalText,
@@ -130,8 +170,44 @@ object NotificationParser {
             isOngoing = isOngoing,
             actions = parsedActions,
             otpCode = otpCode,
-            liveProgress = liveProgress
+            liveProgress = liveProgress,
+            conversationTitle = conversationTitle,
+            messages = fallbackThread
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractMessagingStyleEntries(
+        extras: Bundle,
+        fallbackSender: String,
+        defaultAppName: String
+    ): List<IslandActivity.NotificationMessageEntry> {
+        val out = mutableListOf<IslandActivity.NotificationMessageEntry>()
+        val keys = arrayOf(Notification.EXTRA_HISTORIC_MESSAGES, Notification.EXTRA_MESSAGES)
+        for (key in keys) {
+            val arr = runCatching { extras.getParcelableArray(key) }.getOrNull() ?: continue
+            for (item in arr) {
+                val bundle = item as? Bundle ?: continue
+                val msgText = bundle.getCharSequence("text")?.toString()?.trim().orEmpty()
+                if (msgText.isBlank()) continue
+                val senderName = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    (bundle.getParcelable("sender_person") as? android.app.Person)?.name?.toString()?.trim()
+                } else {
+                    null
+                }
+                    ?: bundle.getCharSequence("sender")?.toString()?.trim()
+                    ?: fallbackSender.ifBlank { defaultAppName }
+                val ts = bundle.getLong("time", 0L)
+                out.add(
+                    IslandActivity.NotificationMessageEntry(
+                        sender = senderName,
+                        text = msgText,
+                        timestampMs = ts
+                    )
+                )
+            }
+        }
+        return out
     }
 
     private fun parseLiveProgress(
@@ -286,7 +362,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
         if (prefs.enableNotifications) {
             runCatching { activeNotifications }
                 .getOrNull()
-                ?.take(6)
+                ?.sortedByDescending { it.postTime }
                 ?.forEach { processPostedNotification(it, prefs) }
         }
     }
@@ -414,8 +490,13 @@ class IslandNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        // Skip low-priority silent ongoing system services without live progress
-        if (parsed.isOngoing && sbn.packageName != packageName) {
+        // Only skip silent low-importance system-service background notifications; allow real
+        // ongoing live activities from user apps (timers, recorders, maps, rides, downloads, etc.).
+        val isSilentSystemService = parsed.isOngoing &&
+            sbn.packageName != packageName &&
+            (sbn.packageName == "android" || sbn.packageName == "com.android.systemui") &&
+            parsed.actions.isEmpty()
+        if (isSilentSystemService) {
             return
         }
 
@@ -426,6 +507,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
 
         val resolvedOtp = if (prefs.enableOtpQuickCopy && appRule?.privacyHideBody != true) parsed.otpCode else null
         val displayBody = if (appRule?.privacyHideBody == true) "Hidden by per-app privacy rule" else parsed.text
+        val displayMessages = if (appRule?.privacyHideBody == true) emptyList() else parsed.messages
         val activity = IslandActivity.NotificationAlert(
             id = activityIdFor(sbn.key),
             notificationKey = sbn.key,
@@ -442,6 +524,8 @@ class IslandNotificationListenerService : NotificationListenerService() {
             groupKey = sbn.groupKey,
             customAccentHex = appRule?.customAccentHex,
             priorityOffset = appRule?.priorityOffset ?: 0,
+            conversationTitle = parsed.conversationTitle,
+            messages = displayMessages,
             priority = ActivityPriority.HIGH
         )
 
@@ -461,10 +545,11 @@ class IslandNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        val autoDismissMs = (prefs.autoHideDurationSec.coerceAtLeast(3) * 1000L) + 4000L
+        // Persist notifications in the pill until the user manually dismisses them or taps
+        // "Clear All Notifications" (never auto-disappear real messages).
         container.activityManager.upsertActivity(
             activity = activity,
-            autoDismissAfterMs = autoDismissMs
+            autoDismissAfterMs = null
         )
         if (prefs.autoExpandOnAlert) {
             val collapseSec = if (prefs.expandedAutoCollapseSec > 0) {
@@ -528,7 +613,22 @@ class IslandNotificationListenerService : NotificationListenerService() {
 
         fun triggerPendingIntent(pendingIntent: PendingIntent?) {
             if (pendingIntent == null) return
-            runCatching { pendingIntent.send() }
+            val sentWithOpts = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching {
+                    val opts = android.app.ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                        .toBundle()
+                    pendingIntent.send(null, 0, null, null, null, null, opts)
+                    true
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            if (!sentWithOpts) {
+                runCatching { pendingIntent.send() }
+            }
         }
 
         fun sendInlineReply(
@@ -546,7 +646,16 @@ class IslandNotificationListenerService : NotificationListenerService() {
                 }
                 val fillInIntent = Intent()
                 RemoteInput.addResultsToIntent(arrayOf(remoteInput), fillInIntent, results)
-                pending.send(context, 0, fillInIntent)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val opts = android.app.ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                        .toBundle()
+                    pending.send(context, 0, fillInIntent, null, null, null, opts)
+                } else {
+                    pending.send(context, 0, fillInIntent)
+                }
                 true
             }.getOrDefault(false)
         }

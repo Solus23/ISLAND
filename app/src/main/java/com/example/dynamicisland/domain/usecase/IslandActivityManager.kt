@@ -292,6 +292,83 @@ class IslandActivityManager(
         }
     }
 
+    /**
+     * Removes ONLY NotificationAlert items from the pill while preserving all live activities
+     * (music, calls, timers, stopwatch, charging, navigation, downloads, Bluetooth, etc.).
+     */
+    fun clearNotificationsOnly(): Int {
+        val removedIds: List<String>
+        synchronized(lock) {
+            removedIds = activeMap.values
+                .filter { it.type == ActivityType.NOTIFICATION }
+                .map { it.id }
+            if (removedIds.isEmpty()) return 0
+            removedIds.forEach {
+                pinnedIds.remove(it)
+                activeMap.remove(it)
+            }
+            val sorted = sortedActivitiesLocked()
+            val prev = _uiState.value
+            val prevSelected = prev.selectedActivityId
+            val nextSelected = if (prevSelected != null && sorted.any { it.id == prevSelected }) {
+                prevSelected
+            } else {
+                sorted.firstOrNull()?.id
+            }
+            val nextDisplayState = if (sorted.isEmpty()) {
+                IslandDisplayState.COMPACT
+            } else {
+                prev.displayState
+            }
+            _uiState.value = prev.copy(
+                displayState = nextDisplayState,
+                activities = sorted,
+                selectedActivityId = nextSelected,
+                showContextMenu = false,
+                pinnedActivityIds = pinnedIds.toSet()
+            )
+        }
+        removedIds.forEach { cancelTransientDismiss(it) }
+        return removedIds.size
+    }
+
+    /**
+     * Removes any stale MEDIA activities other than [keepId] so switching players
+     * (e.g., Spotify -> YouTube / YT Music / Samsung Music) never leaves a ghost player card.
+     */
+    fun removeMediaExcept(keepId: String) {
+        val staleIds: List<String>
+        synchronized(lock) {
+            staleIds = activeMap.values
+                .filter { it.type == ActivityType.MEDIA && it.id != keepId }
+                .map { it.id }
+            if (staleIds.isEmpty()) return
+            staleIds.forEach {
+                pinnedIds.remove(it)
+                activeMap.remove(it)
+            }
+            val sorted = sortedActivitiesLocked()
+            val prev = _uiState.value
+            val nextSelected = if (prev.selectedActivityId != null && sorted.any { it.id == prev.selectedActivityId }) {
+                prev.selectedActivityId
+            } else {
+                sorted.firstOrNull()?.id
+            }
+            val nextDisplayState = if (sorted.isEmpty()) {
+                IslandDisplayState.COMPACT
+            } else {
+                prev.displayState
+            }
+            _uiState.value = prev.copy(
+                displayState = nextDisplayState,
+                activities = sorted,
+                selectedActivityId = nextSelected,
+                pinnedActivityIds = pinnedIds.toSet()
+            )
+        }
+        staleIds.forEach { cancelTransientDismiss(it) }
+    }
+
     fun setAutoCollapsePaused(paused: Boolean) {
         autoCollapsePaused = paused
         if (paused) {

@@ -188,9 +188,11 @@ fun DynamicIslandView(
     var stableCompactWidthPx by remember { mutableIntStateOf(0) }
     var petJumpTick by remember { mutableLongStateOf(0L) }
     var lastRenderedPrimary by remember { mutableStateOf<IslandActivity?>(primary) }
-    LaunchedEffect(primary) {
+    LaunchedEffect(primary, isExpanded) {
         if (primary != null) {
             lastRenderedPrimary = primary
+        } else if (!isExpanded) {
+            lastRenderedPrimary = null
         }
     }
 
@@ -220,32 +222,33 @@ fun DynamicIslandView(
     val latestOnDragExpansionActiveChange by rememberUpdatedState(onDragExpansionActiveChange)
     val coroutineScope = rememberCoroutineScope()
     val transitionConfig = remember(prefs) { PillTransitionConfig.fromPreferences(prefs) }
-    val expansionAnim = remember { Animatable(if (isExpanded) 1f else 0f) }
+    val expansionAnim = remember { Animatable(if (isExpanded) TransitionMath.FULL_TIMELINE_MAX else 0f) }
     var isDraggingExpansion by remember { mutableStateOf(false) }
     var isSnappingExpansion by remember { mutableStateOf(false) }
     var snapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var dragStartProgress by remember { mutableFloatStateOf(0f) }
     var dragLockedVertical by remember { mutableStateOf<Boolean?>(null) }
 
-    // Synchronize the single source-of-truth expansion scalar whenever target state changes (interruption-safe).
+    // Synchronize the single source-of-truth expansion scalar (0f -> 1.25f on expand so shape finishes
+    // at 1.0f and elements smoothly stagger from 75% to 125% with silky iOS-style damped spring).
     LaunchedEffect(isExpanded, isDraggingExpansion, isSnappingExpansion, expansionProgressOverride, prefs.singleSurfaceDurationMs, prefs.singleSurfaceSpeed, prefs.reducedMotion) {
         if (expansionProgressOverride != null || isDraggingExpansion || isSnappingExpansion) return@LaunchedEffect
-        val target = if (isExpanded) 1f else 0f
+        val target = if (isExpanded) TransitionMath.FULL_TIMELINE_MAX else 0f
         if (abs(expansionAnim.value - target) < 0.001f) return@LaunchedEffect
-        val duration = TransitionMath.effectiveDurationMs(
-            baseDurationMs = prefs.singleSurfaceDurationMs,
-            speedMultiplier = prefs.singleSurfaceSpeed * prefs.animationSpeed.coerceIn(0.6f, 1.8f),
-            reducedMotion = prefs.reducedMotion
-        )
-        expansionAnim.animateTo(
-            targetValue = target,
-            animationSpec = tween(
-                durationMillis = duration,
-                easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+        if (prefs.reducedMotion) {
+            expansionAnim.animateTo(targetValue = target, animationSpec = tween(durationMillis = 120))
+        } else {
+            val speed = (prefs.singleSurfaceSpeed * prefs.animationSpeed).coerceIn(0.6f, 1.8f)
+            expansionAnim.animateTo(
+                targetValue = target,
+                animationSpec = spring(
+                    dampingRatio = if (isExpanded) 0.78f else 0.90f,
+                    stiffness = (if (isExpanded) 380f else 460f) * speed
+                )
             )
-        )
+        }
     }
-    val currentExpansionProgress = (expansionProgressOverride ?: expansionAnim.value).coerceIn(0f, 1f)
+    val currentExpansionProgress = (expansionProgressOverride ?: expansionAnim.value).coerceIn(0f, TransitionMath.FULL_TIMELINE_MAX)
 
     // Discrete one-shot impulse animatables (never run continuously when idle).
     val notificationStretchX = remember { Animatable(1f) }
@@ -614,14 +617,18 @@ fun DynamicIslandView(
                                         lastTapTimeMs = nowMs
                                         petJumpTick = System.currentTimeMillis()
                                         performHaptic()
-                                        when (p.tapAction) {
-                                            TapAction.EXPAND_COLLAPSE -> latestOnTapToggleExpand()
-                                            TapAction.OPEN_APP -> latestCallbacks.onOpenSource(active)
-                                            TapAction.TOGGLE_PLAYBACK -> {
-                                                if (active is IslandActivity.MediaPlayback) {
-                                                    latestCallbacks.onMediaTogglePlayPause()
-                                                } else {
-                                                    latestOnTapToggleExpand()
+                                        if (latestIsExpanded) {
+                                            latestOnTapToggleExpand()
+                                        } else {
+                                            when (p.tapAction) {
+                                                TapAction.EXPAND_COLLAPSE -> latestOnTapToggleExpand()
+                                                TapAction.OPEN_APP -> latestCallbacks.onOpenSource(active)
+                                                TapAction.TOGGLE_PLAYBACK -> {
+                                                    if (active is IslandActivity.MediaPlayback) {
+                                                        latestCallbacks.onMediaTogglePlayPause()
+                                                    } else {
+                                                        latestOnTapToggleExpand()
+                                                    }
                                                 }
                                             }
                                         }
@@ -679,7 +686,7 @@ fun DynamicIslandView(
                                         )
                                         isDraggingExpansion = false
                                         isSnappingExpansion = true
-                                        val target = if (shouldExpand) 1f else 0f
+                                        val target = if (shouldExpand) TransitionMath.FULL_TIMELINE_MAX else 0f
                                         val snapDuration = TransitionMath.effectiveDurationMs(
                                             baseDurationMs = p.singleSurfaceDurationMs,
                                             speedMultiplier = p.fingerTrackingSnapSpeed,
@@ -774,7 +781,7 @@ fun DynamicIslandView(
                                 },
                                 onDragCancel = {
                                     if (isDraggingExpansion) {
-                                        val revertTarget = if (latestIsExpanded) 1f else 0f
+                                        val revertTarget = if (latestIsExpanded) TransitionMath.FULL_TIMELINE_MAX else 0f
                                         isDraggingExpansion = false
                                         isSnappingExpansion = true
                                         lateinit var launched: kotlinx.coroutines.Job
@@ -1300,7 +1307,7 @@ fun DynamicIslandView(
         val miniTouchPadHalfPx = ((minTouchPx - miniVisualPx).coerceAtLeast(0) / 2f).roundToInt()
         val bubbleTouchPadHalfPx = ((minTouchPx - bubbleWidthPx).coerceAtLeast(0) / 2f).roundToInt()
         val showSidePillsNow = if (prefs.singleSurfaceRenderingEnabled) {
-            !isExpanded && !rawExpanded && currentExpansionProgress <= 0.04f
+            !isExpanded && !rawExpanded && currentExpansionProgress <= 0.15f
         } else {
             !modeTransition.currentState.first && !isExpanded && !rawExpanded
         }
@@ -1373,6 +1380,74 @@ fun DynamicIslandView(
             }
         }
 
+        // ── STRICT MAX-4 MINI PILL RULE ──
+        // At most 4 detached mini pills appear simultaneously, including 1 dedicated glowy count mini pill:
+        // Slot budget = 1 (LiveAppIconMiniPill if shown) + 1 (ActivityCountMiniPill if any activity) + up to remaining SecondaryActivityBubbles.
+        val totalActivities = uiState.activities.size
+        val showCountPill = totalActivities > 0
+        val usedByCore = (if (showLiveAppMiniPill) 1 else 0) + (if (showCountPill) 1 else 0)
+        val remainingBubbleSlots = (4 - usedByCore).coerceAtLeast(0)
+        val extraBubbleActivities = if (showDetachedBubble && primary != null) {
+            uiState.activities.filter { it.id != primary.id }.take(remainingBubbleSlots)
+        } else {
+            emptyList()
+        }
+
+        val countAlpha by animateFloatAsState(
+            targetValue = if (showCountPill && showSidePillsNow && safeAnchorCompactWidthPx > 0) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (prefs.reducedMotion) 70 else if (showCountPill && showSidePillsNow) 165 else 90,
+                delayMillis = if (prefs.reducedMotion) 0 else if (showCountPill && showSidePillsNow) 65 else 0
+            ),
+            label = "count_pill_alpha"
+        )
+        val countScale by animateFloatAsState(
+            targetValue = if (showCountPill && showSidePillsNow && safeAnchorCompactWidthPx > 0) 1f else 0.72f,
+            animationSpec = if (prefs.reducedMotion) tween(70) else spring(dampingRatio = 0.78f, stiffness = 520f),
+            label = "count_pill_scale"
+        )
+
+        if (countAlpha > 0.01f && primary != null) {
+            val stepPx = miniVisualPx + miniGapPx
+            val leftStackIndex = if (showLiveAppMiniPill && miniPillOnLeft) 1 else 0
+            Box(
+                modifier = Modifier
+                    .align(boxHorizontalAlignment)
+                    .offset {
+                        val xPx = when (prefs.pillAlignment) {
+                            PillAlignment.CENTER -> {
+                                val dist = (safeAnchorCompactWidthPx / 2f + miniGapPx + miniVisualPx / 2f + leftStackIndex * stepPx).roundToInt()
+                                -dist
+                            }
+                            PillAlignment.START -> {
+                                safeAnchorCompactWidthPx + miniGapPx + (if (showLiveAppMiniPill) stepPx else 0) - miniTouchPadHalfPx
+                            }
+                            PillAlignment.END -> {
+                                -(safeAnchorCompactWidthPx + miniGapPx + (if (showLiveAppMiniPill) stepPx else 0) - miniTouchPadHalfPx)
+                            }
+                        }
+                        IntOffset(x = xPx + smoothDragX.roundToInt(), y = miniCenterYPx + smoothDragY.roundToInt())
+                    }
+                    .graphicsLayer {
+                        alpha = countAlpha
+                        scaleX = countScale
+                        scaleY = countScale
+                    }
+            ) {
+                ActivityCountMiniPill(
+                    count = totalActivities,
+                    prefs = prefs,
+                    baseTokens = tokens,
+                    onClick = {
+                        if (showCountPill && showSidePillsNow) {
+                            performHaptic()
+                            onTapToggleExpand()
+                        }
+                    }
+                )
+            }
+        }
+
         val bubbleAlpha by animateFloatAsState(
             targetValue = if (bubbleTargetVisible) 1f else 0f,
             animationSpec = tween(
@@ -1397,38 +1472,41 @@ fun DynamicIslandView(
             label = "secondary_bubble_slide"
         )
 
-        if (bubbleAlpha > 0.01f && secondary != null) {
-            Box(
-                modifier = Modifier
-                    .align(boxHorizontalAlignment)
-                    .offset {
-                        val xPx = when (prefs.pillAlignment) {
-                            PillAlignment.CENTER -> (safeAnchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f).roundToInt()
-                            PillAlignment.START -> safeAnchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx
-                            PillAlignment.END -> -(safeAnchorCompactWidthPx + bubbleGapPx - bubbleTouchPadHalfPx)
+        if (bubbleAlpha > 0.01f && extraBubbleActivities.isNotEmpty()) {
+            extraBubbleActivities.forEachIndexed { idx, bubbleActivity ->
+                val slotStep = idx * (bubbleWidthPx + bubbleGapPx)
+                Box(
+                    modifier = Modifier
+                        .align(boxHorizontalAlignment)
+                        .offset {
+                            val xPx = when (prefs.pillAlignment) {
+                                PillAlignment.CENTER -> (safeAnchorCompactWidthPx / 2f + bubbleGapPx + bubbleWidthPx / 2f + slotStep).roundToInt()
+                                PillAlignment.START -> safeAnchorCompactWidthPx + bubbleGapPx + slotStep - bubbleTouchPadHalfPx
+                                PillAlignment.END -> -(safeAnchorCompactWidthPx + bubbleGapPx + slotStep - bubbleTouchPadHalfPx)
+                            }
+                            IntOffset(x = xPx + smoothDragX.roundToInt(), y = bubbleCenterYPx + smoothDragY.roundToInt())
                         }
-                        IntOffset(x = xPx + smoothDragX.roundToInt(), y = bubbleCenterYPx + smoothDragY.roundToInt())
-                    }
-                    .graphicsLayer {
-                        alpha = bubbleAlpha
-                        scaleX = bubbleScale
-                        scaleY = bubbleScale
-                        translationX = bubbleSlidePx
-                    }
-            ) {
-                SecondaryActivityBubble(
-                    activity = secondary,
-                    prefs = prefs,
-                    baseTokens = tokens,
-                    onClick = {
-                        if (bubbleTargetVisible) {
-                            performHaptic()
-                            lastSwitchDirection = 1
-                            callbacks.onSelectActivity(secondary.id)
-                            onTapToggleExpand()
+                        .graphicsLayer {
+                            alpha = bubbleAlpha
+                            scaleX = bubbleScale
+                            scaleY = bubbleScale
+                            translationX = bubbleSlidePx
                         }
-                    }
-                )
+                ) {
+                    SecondaryActivityBubble(
+                        activity = bubbleActivity,
+                        prefs = prefs,
+                        baseTokens = tokens,
+                        onClick = {
+                            if (bubbleTargetVisible) {
+                                performHaptic()
+                                lastSwitchDirection = 1
+                                callbacks.onSelectActivity(bubbleActivity.id)
+                                onTapToggleExpand()
+                            }
+                        }
+                    )
+                }
             }
         }
         }

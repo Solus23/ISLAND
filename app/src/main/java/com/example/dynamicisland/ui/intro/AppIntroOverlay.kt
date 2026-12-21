@@ -85,6 +85,7 @@ fun AppIntroOverlay(
     fontPack: AppFontPack,
     reducedMotion: Boolean,
     replayKey: Int,
+    holdOnLastFrame: Boolean = false,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -94,14 +95,26 @@ fun AppIntroOverlay(
     val palette = remember(style) { paletteFor(style) }
     val timeline = remember(replayKey) { Animatable(0f) }
 
-    LaunchedEffect(replayKey, reducedMotion, style) {
-        val totalMs = if (reducedMotion) 950 else 2850
-        timeline.snapTo(0f)
-        timeline.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = totalMs, easing = LinearEasing)
-        )
-        onFinished()
+    LaunchedEffect(replayKey, reducedMotion, style, holdOnLastFrame) {
+        if (holdOnLastFrame) {
+            val animMs = if (reducedMotion) 1200 else 4600
+            timeline.snapTo(0f)
+            timeline.animateTo(
+                targetValue = 0.78f,
+                animationSpec = tween(durationMillis = animMs, easing = LinearEasing)
+            )
+            // Stop cleanly on the final climax frame before instant 0ms handoff to the loading screen.
+            kotlinx.coroutines.delay(if (reducedMotion) 300L else 400L)
+            onFinished()
+        } else {
+            val totalMs = if (reducedMotion) 1200 else 5000
+            timeline.snapTo(0f)
+            timeline.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = totalMs, easing = LinearEasing)
+            )
+            onFinished()
+        }
     }
 
     val t = timeline.value
@@ -109,16 +122,16 @@ fun AppIntroOverlay(
 
     val heroArtAlpha = when {
         !showVortexBackdrop -> 0f
-        reducedMotion -> smoothstep(0.0f, 0.25f, t) * (1f - smoothstep(0.75f, 1.0f, t)) * 0.72f
-        else -> smoothstep(0.18f, 0.36f, t) * (1f - smoothstep(0.84f, 1.0f, t)) * 0.90f
+        reducedMotion -> smoothstep(0.0f, 0.25f, t) * (if (holdOnLastFrame) 1f else 1f - smoothstep(0.75f, 1.0f, t)) * 0.72f
+        else -> smoothstep(0.18f, 0.36f, t) * (if (holdOnLastFrame) 1f else 1f - smoothstep(0.84f, 1.0f, t)) * 0.90f
     }
     val heroScale = if (reducedMotion) 1f else {
-        0.74f + 0.34f * easeOutCubic(segment(t, 0.16f, 0.88f)) + 0.08f * smoothstep(0.84f, 1.0f, t)
+        0.74f + 0.34f * easeOutCubic(segment(t, 0.16f, 0.88f)) + (if (holdOnLastFrame) 0f else 0.08f * smoothstep(0.84f, 1.0f, t))
     }
     val heroRotation = if (reducedMotion) 0f else (-14f * (1f - easeOutCubic(segment(t, 0.16f, 0.64f))))
 
-    val overlayExitAlpha = 1f - smoothstep(0.84f, 1.0f, t)
-    val overlayExitScale = if (reducedMotion) 1f else 1f + 0.08f * smoothstep(0.85f, 1.0f, t)
+    val overlayExitAlpha = if (holdOnLastFrame) 1f else 1f - smoothstep(0.92f, 1.0f, t)
+    val overlayExitScale = if (reducedMotion || holdOnLastFrame) 1f else 1f + 0.04f * smoothstep(0.92f, 1.0f, t)
 
     val shakeStrength = if (reducedMotion) 0f else when (style) {
         AppIntroStyle.CYBER_SLASH -> {
@@ -153,14 +166,14 @@ fun AppIntroOverlay(
     val pillWidthDp = 56f + 224f * pillEnter.coerceIn(0f, 1.06f) - 110f * pillLaunchUp
     val pillHeightDp = 42f + 22f * pillEnter.coerceIn(0f, 1.04f) - 24f * pillLaunchUp
     val titleAlpha = smoothstep(if (reducedMotion) 0.12f else 0.50f, if (reducedMotion) 0.35f else 0.66f, t) *
-        (1f - smoothstep(0.85f, 0.98f, t))
+        (if (holdOnLastFrame) 1f else 1f - smoothstep(0.85f, 0.98f, t))
     val glitchOffsetDp = if (reducedMotion) 0f else {
         val g = 1f - segment(t, 0.50f, 0.68f)
         if (g > 0.01f && (style == AppIntroStyle.CYBER_SLASH || style == AppIntroStyle.NEON_OVERDRIVE || style == AppIntroStyle.MECHA_BOOT)) {
             sin(t * 320f) * g * 6.5f
         } else 0f
     }
-    val bootProgress = segment(t, 0.46f, 0.86f).coerceIn(0f, 1f)
+    val bootProgress = segment(t, 0.46f, if (holdOnLastFrame) 0.76f else 0.86f).coerceIn(0f, 1f)
     val percentText = (bootProgress * 100f).roundToInt()
 
     Box(

@@ -183,6 +183,8 @@ class DynamicIslandRobolectricUiTest {
             DynamicIslandApp(viewModel = viewModel)
         }
 
+        // Wait for the unskippable 5s movie intro + 3s gaming loading screen to finish.
+        composeRule.mainClock.advanceTimeBy(8500L)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("island_preview_stage").assertIsDisplayed()

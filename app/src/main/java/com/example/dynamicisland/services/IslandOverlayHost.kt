@@ -182,6 +182,7 @@ class IslandOverlayHost(
             setOnTouchListener { _, event ->
                 val state = container.activityManager.uiState.value
                 if (event.action == MotionEvent.ACTION_OUTSIDE &&
+                    !isReplyFocusedFlow.value &&
                     container.currentPreferences.tapOutsideToCollapse &&
                     (state.displayState == IslandDisplayState.EXPANDED || state.isIdleHubOpen)
                 ) {
@@ -329,7 +330,7 @@ class IslandOverlayHost(
                                         container.resyncLiveActivities()
                                     }
                                     if (container.activityManager.uiState.value.primaryActivity != null) {
-                                        container.activityManager.toggleExpanded(currentPrefs.expandedAutoCollapseSec)
+                                        container.activityManager.toggleExpanded(container.currentPreferences.expandedAutoCollapseSec)
                                     }
                                 },
                                 onDragExpansionCommit = { expand ->
@@ -338,7 +339,7 @@ class IslandOverlayHost(
                                             container.resyncLiveActivities()
                                         }
                                         if (container.activityManager.uiState.value.primaryActivity != null) {
-                                            container.activityManager.expand(currentPrefs.expandedAutoCollapseSec)
+                                            container.activityManager.expand(container.currentPreferences.expandedAutoCollapseSec)
                                         }
                                     } else {
                                         container.activityManager.collapse()
@@ -351,17 +352,17 @@ class IslandOverlayHost(
                                     if (open) {
                                         container.resyncLiveActivities()
                                         if (container.activityManager.uiState.value.primaryActivity != null) {
-                                            container.activityManager.expand(currentPrefs.expandedAutoCollapseSec)
+                                            container.activityManager.expand(container.currentPreferences.expandedAutoCollapseSec)
                                             return@DynamicIslandView
                                         }
                                     }
-                                    container.activityManager.setIdleHubOpen(open, currentPrefs.expandedAutoCollapseSec)
+                                    container.activityManager.setIdleHubOpen(open, container.currentPreferences.expandedAutoCollapseSec)
                                 },
                                 onAutoCollapseInteraction = { paused ->
                                     if (paused) {
                                         container.activityManager.setAutoCollapsePaused(true)
                                     } else if (!isReplyFocusedFlow.value) {
-                                        container.activityManager.restartAutoCollapse(currentPrefs.expandedAutoCollapseSec)
+                                        container.activityManager.restartAutoCollapse(container.currentPreferences.expandedAutoCollapseSec)
                                     }
                                 },
                                 onIdleTapOpenApp = {
@@ -372,15 +373,16 @@ class IslandOverlayHost(
                                     }
                                 },
                                 onDoubleTapOpenSource = {
-                                    if (currentPrefs.doubleTapOpensApp) {
-                                        uiState.primaryActivity?.let { primary ->
+                                    if (container.currentPreferences.doubleTapOpensApp) {
+                                        container.activityManager.uiState.value.primaryActivity?.let { primary ->
                                             container.activityManager.collapse()
                                             container.openActivitySource(primary)
                                         }
                                     }
                                 },
                                 onLongPressContextMenu = {
-                                    container.activityManager.setContextMenuVisible(!uiState.showContextMenu)
+                                    val cur = container.activityManager.uiState.value.showContextMenu
+                                    container.activityManager.setContextMenuVisible(!cur)
                                 },
                                 onSwipeSwitchActivity = { direction ->
                                     container.activityManager.switchActivity(direction)
@@ -549,10 +551,8 @@ class IslandOverlayHost(
                     !isDragMode
                 val suppress = hideForRecording || hideForManual || hideForLock || hideForLandscape || hideForIdle || hideForApp
                 val wantWide = !suppress && (isExpanded || isDragMode || snap.isFingerDragActive)
-                val hasSidePill = !suppress && snap.hasActivity && (
-                    (snap.prefs.enableSplitBubble && snap.hasSecondary) ||
-                        (snap.prefs.showLiveAppIconBadge && snap.prefs.liveAppIconInMiniPill)
-                )
+                // Include ActivityCountMiniPill whenever any activity exists so WindowManager never clips its touch area
+                val hasSidePill = !suppress && snap.hasActivity
                 applyWidthTransition(
                     prefs = snap.prefs,
                     wantWide = wantWide,
@@ -587,10 +587,7 @@ class IslandOverlayHost(
             (prefs.hideWhenIdle && state.primaryActivity == null && !isDragMode) ||
             hideForApp
         val wantWide = !suppress && (isExpanded || isDragMode || isFingerDragActiveFlow.value)
-        val hasSidePill = !suppress && state.primaryActivity != null && (
-            (prefs.enableSplitBubble && state.secondaryActivity != null) ||
-                (prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill)
-        )
+        val hasSidePill = !suppress && state.primaryActivity != null
         applyWidthTransition(
             prefs = prefs,
             wantWide = wantWide,
@@ -634,7 +631,7 @@ class IslandOverlayHost(
                 val view = overlayView
                 val targetScreenW = screenWidthPxFlow.value
                 if (view != null && view.isAttachedToWindow) {
-                    if (view.width >= targetScreenW - 4) {
+                    if (view.width >= (targetScreenW * 0.92f).toInt()) {
                         isWindowWideFlow.value = true
                         isVisualExpandAllowedFlow.value = true
                     } else {
@@ -752,10 +749,7 @@ class IslandOverlayHost(
         collapseShrinkJob = null
         lastWasWide = false
         isVisualExpandAllowedFlow.value = false
-        val hasSide = state.primaryActivity != null && (
-            (prefs.enableSplitBubble && state.secondaryActivity != null) ||
-                (prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill)
-        )
+        val hasSide = state.primaryActivity != null
         // Update WindowManager bounds and Compose wide flag on the same frame to avoid a 1-frame lateral jump.
         updateWindowLayoutParams(
             prefs = prefs,
@@ -771,15 +765,26 @@ class IslandOverlayHost(
     private fun computeCompactWindowWidthPx(prefs: IslandPreferences, hasSidePill: Boolean): Int {
         if (!hasSidePill) return WindowManager.LayoutParams.WRAP_CONTENT
         val density = serviceContext.resources.displayMetrics.density
-        val bubbleCount = if (prefs.enableSplitBubble && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill) 2 else 1
-        // Match DynamicIslandView's sleek hard compact cap so transparent regions stay touch-through.
-        val actualCompactDp = (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f) + 12f
-        val bubbleAllowanceDp = 52f * bubbleCount
-        val sideAllowance = if (prefs.pillAlignment == PillAlignment.CENTER) {
-            // Symmetric extra width on both sides keeps the centered main pill pinned at dead-center screen.
-            bubbleAllowanceDp * 2f + 16f
+        // Account for up to 4 detached mini pills (count pill + app icon pill + extra activity bubbles)
+        val totalActivities = container.activityManager.uiState.value.activities.size
+        val activeSidePills = if (prefs.enableSplitBubble) {
+            totalActivities.coerceIn(1, 4)
         } else {
-            bubbleAllowanceDp + 10f
+            val core = (if (prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill) 1 else 0) +
+                (if (totalActivities > 0) 1 else 0)
+            core.coerceAtLeast(1)
+        }
+        val actualCompactDp = (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f) + 12f
+        val perSideCount = if (prefs.pillAlignment == PillAlignment.CENTER) {
+            ((activeSidePills + 1) / 2).coerceIn(1, 2)
+        } else {
+            activeSidePills.coerceIn(1, 4)
+        }
+        val bubbleAllowanceDp = 50f * perSideCount
+        val sideAllowance = if (prefs.pillAlignment == PillAlignment.CENTER) {
+            bubbleAllowanceDp * 2f + 24f
+        } else {
+            bubbleAllowanceDp + 16f
         }
         val neededPx = kotlin.math.round((actualCompactDp + sideAllowance) * density).toInt()
         return neededPx.coerceAtMost(screenWidthPxFlow.value)
@@ -795,7 +800,7 @@ class IslandOverlayHost(
         }
         val tightDp = OverlayBoundsManager.computeTightExpandedWindowHeightDp(container.currentPreferences)
         val preferred = (tightDp * density).toInt()
-        return preferred.coerceAtMost((screenHeightPx * 0.45f).toInt().coerceAtLeast(220))
+        return preferred.coerceAtMost((screenHeightPx * 0.50f).toInt().coerceAtLeast(240))
     }
 
     private fun computeWindowX(prefs: IslandPreferences, isWideWindow: Boolean, density: Float): Int {
@@ -934,6 +939,10 @@ class IslandOverlayHost(
             container.activityManager.setAutoCollapsePaused(false)
             container.handleDismissActivity(activity)
         }
+        override fun onClearAllNotifications() {
+            isReplyFocusedFlow.value = false
+            container.activityManager.clearNotificationsOnly()
+        }
         override fun onSelectActivity(activityId: String) = container.activityManager.selectActivity(activityId)
         override fun onSwitchNext() = container.activityManager.switchActivity(1)
         override fun onTogglePinActivity(activityId: String) = container.activityManager.togglePinActivity(activityId)
@@ -981,6 +990,9 @@ class IslandOverlayHost(
         }
         override fun onMediaCycleSleepTimer() {
             container.mediaIntegration.cycleSleepTimer()
+        }
+        override fun onMediaSetCustomSleepTimer(seconds: Int) {
+            container.mediaIntegration.setSleepTimerSeconds(seconds)
         }
         override fun onMediaSkipToQueueItem(queueId: Long) {
             container.mediaIntegration.skipToQueueItem(queueId)

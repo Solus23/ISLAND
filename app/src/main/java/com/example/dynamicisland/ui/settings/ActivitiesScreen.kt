@@ -85,6 +85,7 @@ fun ActivitiesScreen(
     onToggleAllowedApp: (String) -> Unit,
     onStartTimerSeconds: (Int) -> Unit,
     onStartStopwatch: () -> Unit,
+    onSetSleepTimerSeconds: (Int) -> Unit = {},
     onCopyHistoryOtp: (String) -> Unit = {},
     onRemoveHistoryEntry: (String) -> Unit = {},
     onClearNotificationHistory: () -> Unit = {},
@@ -152,6 +153,74 @@ fun ActivitiesScreen(
                 }
                 Text(
                     text = "Launch multiple timers concurrently — swipe the pill to switch between them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+            }
+        }
+
+        // Custom Media Sleep Timer (force pauses/stops all active music players)
+        item {
+            var sleepMinText by remember { mutableStateOf("15") }
+            var sleepSecText by remember { mutableStateOf("0") }
+            NeumorphicCard(verticalSpacing = 10.dp) {
+                Text(
+                    text = "Custom Sleep Timer",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = sleepMinText,
+                        onValueChange = { v -> sleepMinText = v.filter { it.isDigit() }.take(3) },
+                        label = { Text("Minutes") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("custom_sleep_minutes_input")
+                    )
+                    OutlinedTextField(
+                        value = sleepSecText,
+                        onValueChange = { v -> sleepSecText = v.filter { it.isDigit() }.take(2) },
+                        label = { Text("Seconds") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("custom_sleep_seconds_input")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NeumorphicPillButton(
+                        text = "Start Sleep Timer",
+                        emphasized = true,
+                        onClick = {
+                            val mins = sleepMinText.toIntOrNull() ?: 0
+                            val secs = (sleepSecText.toIntOrNull() ?: 0).coerceIn(0, 59)
+                            val total = mins * 60 + secs
+                            if (total > 0) {
+                                onSetSleepTimerSeconds(total)
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("custom_sleep_start_btn")
+                    )
+                    NeumorphicPillButton(
+                        text = "Off",
+                        onClick = { onSetSleepTimerSeconds(0) },
+                        modifier = Modifier.testTag("custom_sleep_cancel_btn")
+                    )
+                }
+                Text(
+                    text = "Force-pauses active music across Spotify, YouTube, YT Music, and Samsung Music when time runs out.",
                     style = MaterialTheme.typography.bodySmall,
                     color = neu.mutedInk
                 )

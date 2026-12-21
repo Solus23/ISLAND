@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DoneAll
@@ -136,6 +137,7 @@ import com.example.ui.theme.monoFamily
 interface IslandInteractionCallbacks {
     fun onCollapse()
     fun onDismiss(activity: IslandActivity)
+    fun onClearAllNotifications() {}
     fun onSelectActivity(activityId: String)
     fun onSwitchNext()
     fun onOpenSource(activity: IslandActivity)
@@ -154,6 +156,7 @@ interface IslandInteractionCallbacks {
     fun onMediaToggleShuffle() {}
     fun onMediaCycleRepeat() {}
     fun onMediaCycleSleepTimer() {}
+    fun onMediaSetCustomSleepTimer(seconds: Int) {}
     fun onMediaSkipToQueueItem(queueId: Long) {}
     fun onMediaSearchAndPlay(query: String, targetApp: String? = null) {}
     fun onTimerToggle()
@@ -274,7 +277,9 @@ fun ExpandedIslandContent(
                         callbacks.onSelectActivity(allActivities[nextIndex].id)
                     }
                 },
-                onDismissCurrent = { callbacks.onDismiss(primaryActivity) }
+                onDismissCurrent = { callbacks.onDismiss(primaryActivity) },
+                notificationCount = allActivities.count { it is IslandActivity.NotificationAlert },
+                onClearAllNotifications = callbacks::onClearAllNotifications
             )
         }
 
@@ -405,7 +410,9 @@ private fun StackedActivityHeaderBar(
     tokens: LiquidGlassTokens,
     onTogglePin: () -> Unit,
     onSelectDirection: (Int) -> Unit,
-    onDismissCurrent: () -> Unit
+    onDismissCurrent: () -> Unit,
+    notificationCount: Int = 0,
+    onClearAllNotifications: () -> Unit = {}
 ) {
     val label = primaryActivity.type.name.replace('_', ' ').lowercase()
         .replaceFirstChar { it.uppercase() }
@@ -425,7 +432,7 @@ private fun StackedActivityHeaderBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(48.dp)
             .testTag("multi_activity_switcher"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -485,7 +492,7 @@ private fun StackedActivityHeaderBar(
                 )
             }
 
-            if (hasMultiple) {
+            if (hasMultiple && notificationCount == 0) {
                 Spacer(Modifier.width(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -529,6 +536,20 @@ private fun StackedActivityHeaderBar(
                     modifier = Modifier.testTag("activity_next_btn")
                 )
             }
+            if (notificationCount > 0) {
+                GlowingControlIconButton(
+                    icon = Icons.Rounded.ClearAll,
+                    contentDescription = "Clear all notifications (keeps live activities)",
+                    onClick = onClearAllNotifications,
+                    tint = tokens.secondaryTextColor,
+                    accentColor = accent,
+                    reducedMotion = reducedMotion,
+                    visualSize = 28.dp,
+                    iconSize = 16.dp,
+                    showBadgeDot = notificationCount > 1,
+                    modifier = Modifier.testTag("clear_all_notifications_btn")
+                )
+            }
             GlowingControlIconButton(
                 icon = Icons.Rounded.PushPin,
                 contentDescription = if (isPinned) "Unpin activity" else "Pin activity",
@@ -564,7 +585,10 @@ private fun ExpandedMediaCard(
     callbacks: IslandInteractionCallbacks
 ) {
     val accentColor = tokens.accentColor
+    val isSpotify = media.packageName == "com.spotify.music"
     var showSearchQueue by remember(media.id) { mutableStateOf(false) }
+    var showCustomSleep by remember(media.id) { mutableStateOf(false) }
+    var customSleepMin by remember(media.id) { mutableStateOf("15") }
     var searchQuery by remember(media.id) { mutableStateOf("") }
     var selectedTargetApp by remember(media.id) { mutableStateOf<String?>(null) }
 
@@ -699,24 +723,46 @@ private fun ExpandedMediaCard(
                 }
             }
 
-            // Toggle inline song search & live queue picker
+            // Sleep timer shortcut for ALL players (custom duration supported)
             GlowingControlIconButton(
-                icon = if (showSearchQueue) Icons.Rounded.Close else Icons.Rounded.Search,
-                contentDescription = if (showSearchQueue) "Close song search" else "Search & queue songs",
+                icon = Icons.Rounded.Bedtime,
+                contentDescription = "Set sleep timer",
                 onClick = {
-                    val next = !showSearchQueue
-                    showSearchQueue = next
-                    if (!next) callbacks.onReplyFocusChanged(false)
+                    showCustomSleep = !showCustomSleep
+                    if (showCustomSleep) showSearchQueue = false
+                    callbacks.onReplyFocusChanged(showCustomSleep)
                 },
                 tint = tokens.secondaryTextColor,
                 accentColor = accentColor,
-                isActive = showSearchQueue,
+                isActive = showCustomSleep || media.sleepTimerRemainingSec > 0,
                 reducedMotion = prefs.reducedMotion,
                 visualSize = 30.dp,
                 iconSize = 15.dp,
-                showBadgeDot = media.queueItems.isNotEmpty() && !showSearchQueue,
-                modifier = Modifier.testTag("media_search_queue_btn")
+                showBadgeDot = media.sleepTimerRemainingSec > 0 && !showCustomSleep,
+                modifier = Modifier.testTag("media_sleep_timer_toggle_btn")
             )
+
+            // Extra song search & live queue button ONLY for Spotify (removed on YouTube / YT Music / Samsung Music)
+            if (isSpotify) {
+                GlowingControlIconButton(
+                    icon = if (showSearchQueue) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = if (showSearchQueue) "Close song search" else "Search & queue songs",
+                    onClick = {
+                        val next = !showSearchQueue
+                        showSearchQueue = next
+                        if (next) showCustomSleep = false
+                        if (!next) callbacks.onReplyFocusChanged(false)
+                    },
+                    tint = tokens.secondaryTextColor,
+                    accentColor = accentColor,
+                    isActive = showSearchQueue,
+                    reducedMotion = prefs.reducedMotion,
+                    visualSize = 30.dp,
+                    iconSize = 15.dp,
+                    showBadgeDot = media.queueItems.isNotEmpty() && !showSearchQueue,
+                    modifier = Modifier.testTag("media_search_queue_btn")
+                )
+            }
 
             GlowingControlIconButton(
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -731,152 +777,16 @@ private fun ExpandedMediaCard(
             )
         }
 
-        // 2. Windowed word-by-word RAINBOW GLOWY karaoke synced lyrics (zero blur!)
+        // 2. Line-by-line NEON WHITE GLOWY synced lyrics with typography transform & particle dissolve exit (zero blur!)
         if (prefs.showMediaLyrics && !media.lyricsLine.isNullOrBlank()) {
-            val pillFontPack = LocalPillFontPack.current
-            val rainbowStops = remember {
-                listOf(
-                    Color(0xFFFF4D8D), // Neon Rose
-                    Color(0xFFFF8A3D), // Vivid Orange
-                    Color(0xFFFFE047), // Solar Gold
-                    Color(0xFF34F59B), // Cyber Emerald
-                    Color(0xFF38E4FF), // Prism Cyan
-                    Color(0xFFA78BFA), // Electric Violet
-                    Color(0xFFFF4D8D)  // Wrap cleanly
-                )
-            }
-            val rainbowPhase = if (!prefs.reducedMotion && media.isPlaying) {
-                val infinite = rememberInfiniteTransition(label = "lyrics_rainbow_glow")
-                val p by infinite.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(
-                            durationMillis = (2600 / prefs.animationSpeed.coerceIn(0.6f, 1.8f)).toInt().coerceAtLeast(1200),
-                            easing = LinearEasing
-                        ),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "lyrics_rainbow_phase"
-                )
-                p
-            } else {
-                0.22f
-            }
-            val shiftIndex = (rainbowPhase * (rainbowStops.size - 1)).toInt() % (rainbowStops.size - 1)
-            val rotatedRainbow = remember(shiftIndex) {
-                List(rainbowStops.size) { i ->
-                    rainbowStops[(i + shiftIndex) % (rainbowStops.size - 1)]
-                }
-            }
-            val leadRainbowColor = rotatedRainbow.first()
-            val trailRainbowColor = rotatedRainbow[3]
-            val rainbowTextBrush = Brush.horizontalGradient(colors = rotatedRainbow)
-
-            val words = remember(media.lyricsLine) {
-                media.lyricsLine.split(Regex("\\s+")).filter { it.isNotBlank() }
-            }
-            val activeIdx = media.lyricsWordIndex
-            val windowWords = remember(words, activeIdx) {
-                if (words.size <= 7 || activeIdx < 0) {
-                    words.mapIndexed { idx, w -> idx to w }
-                } else {
-                    val start = (activeIdx - 2).coerceIn(0, (words.size - 7).coerceAtLeast(0))
-                    val end = (start + 7).coerceAtMost(words.size)
-                    (start until end).map { idx -> idx to words[idx] }
-                }
-            }
-            val lyricAnnotated = remember(
-                windowWords,
-                activeIdx,
-                shiftIndex,
-                tokens.primaryTextColor,
-                tokens.secondaryTextColor
-            ) {
-                buildAnnotatedString {
-                    windowWords.forEachIndexed { pos, (realIdx, word) ->
-                        if (pos > 0) append(' ')
-                        val rainbowWordColor = rainbowStops[(realIdx + shiftIndex) % (rainbowStops.size - 1)]
-                        val style = when {
-                            activeIdx < 0 -> SpanStyle(
-                                brush = rainbowTextBrush,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            realIdx < activeIdx -> SpanStyle(
-                                color = rainbowWordColor.copy(alpha = 0.88f),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            realIdx == activeIdx -> SpanStyle(
-                                brush = rainbowTextBrush,
-                                background = rainbowWordColor.copy(alpha = 0.24f),
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            else -> SpanStyle(
-                                color = tokens.secondaryTextColor.copy(alpha = 0.46f)
-                            )
-                        }
-                        withStyle(style) { append(word) }
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .progressiveReveal(RevealSlot.BODY)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                leadRainbowColor.copy(alpha = 0.16f),
-                                Color(0xFF0A0D16).copy(alpha = 0.94f),
-                                trailRainbowColor.copy(alpha = 0.16f)
-                            )
-                        )
-                    )
-                    .border(
-                        BorderStroke(
-                            width = if (media.lyricsIsSynced) 1.3.dp else 1.dp,
-                            brush = Brush.horizontalGradient(colors = rotatedRainbow)
-                        ),
-                        RoundedCornerShape(10.dp)
-                    )
-                    .padding(horizontal = 9.dp, vertical = 3.5.dp)
-                    .testTag("media_lyrics_line"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (media.lyricsIsSynced) {
-                    LivePulseStatusDot(
-                        color = leadRainbowColor,
-                        isActive = media.isPlaying,
-                        reducedMotion = prefs.reducedMotion,
-                        dotSize = 4.5.dp
-                    )
-                }
-                Text(
-                    text = lyricAnnotated,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = pillFontPack.bodyFamily(),
-                        fontSize = 11.sp
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!media.lyricsNextLine.isNullOrBlank()) {
-                    Text(
-                        text = media.lyricsNextLine,
-                        color = trailRainbowColor.copy(alpha = 0.50f),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = pillFontPack.bodyFamily(),
-                            fontSize = 9.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(64.dp)
-                    )
-                }
-            }
+            NeonWhiteLyricsRow(
+                currentLine = media.lyricsLine,
+                isSynced = media.lyricsIsSynced,
+                isPlaying = media.isPlaying,
+                reducedMotion = prefs.reducedMotion,
+                speedMultiplier = prefs.animationSpeed,
+                modifier = Modifier.progressiveReveal(RevealSlot.BODY)
+            )
         }
 
         // 3. True animated wavy scrubber / progress bar
@@ -954,18 +864,20 @@ private fun ExpandedMediaCard(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlowingControlIconButton(
-                icon = Icons.Rounded.Shuffle,
-                contentDescription = if (media.isShuffleOn) "Disable shuffle" else "Enable shuffle",
-                onClick = callbacks::onMediaToggleShuffle,
-                tint = tokens.secondaryTextColor,
-                accentColor = accentColor,
-                isActive = media.isShuffleOn,
-                reducedMotion = prefs.reducedMotion,
-                visualSize = 32.dp,
-                iconSize = 17.dp,
-                modifier = Modifier.testTag("media_shuffle_btn")
-            )
+            if (isSpotify) {
+                GlowingControlIconButton(
+                    icon = Icons.Rounded.Shuffle,
+                    contentDescription = if (media.isShuffleOn) "Disable shuffle" else "Enable shuffle",
+                    onClick = callbacks::onMediaToggleShuffle,
+                    tint = tokens.secondaryTextColor,
+                    accentColor = accentColor,
+                    isActive = media.isShuffleOn,
+                    reducedMotion = prefs.reducedMotion,
+                    visualSize = 32.dp,
+                    iconSize = 17.dp,
+                    modifier = Modifier.testTag("media_shuffle_btn")
+                )
+            }
 
             GlowingControlIconButton(
                 icon = Icons.Rounded.SkipPrevious,
@@ -1055,29 +967,101 @@ private fun ExpandedMediaCard(
                 modifier = Modifier.testTag("media_next_btn")
             )
 
-            val repeatActive = media.repeatMode > 0
-            GlowingControlIconButton(
-                icon = if (media.repeatMode == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                contentDescription = when (media.repeatMode) {
-                    1 -> "Repeat all active, tap for repeat one"
-                    2 -> "Repeat one active, tap to turn off"
-                    else -> "Enable repeat"
-                },
-                onClick = callbacks::onMediaCycleRepeat,
-                tint = tokens.secondaryTextColor,
-                accentColor = accentColor,
-                isActive = repeatActive,
-                reducedMotion = prefs.reducedMotion,
-                visualSize = 32.dp,
-                iconSize = 17.dp,
-                showBadgeDot = media.repeatMode == 2,
-                modifier = Modifier.testTag("media_repeat_btn")
-            )
+            if (isSpotify) {
+                val repeatActive = media.repeatMode > 0
+                GlowingControlIconButton(
+                    icon = if (media.repeatMode == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    contentDescription = when (media.repeatMode) {
+                        1 -> "Repeat all active, tap for repeat one"
+                        2 -> "Repeat one active, tap to turn off"
+                        else -> "Enable repeat"
+                    },
+                    onClick = callbacks::onMediaCycleRepeat,
+                    tint = tokens.secondaryTextColor,
+                    accentColor = accentColor,
+                    isActive = repeatActive,
+                    reducedMotion = prefs.reducedMotion,
+                    visualSize = 32.dp,
+                    iconSize = 17.dp,
+                    showBadgeDot = media.repeatMode == 2,
+                    modifier = Modifier.testTag("media_repeat_btn")
+                )
+            }
         }
 
-        // 5. Expandable Song Search, App Picker (Spotify / YT Music / YouTube / Samsung Music), Sleep Timer & Live Queue
+        // Inline custom Sleep Timer input (available on ALL players — force-pauses/stops when timer hits 0)
         AnimatedVisibility(
-            visible = showSearchQueue,
+            visible = showCustomSleep,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.insetColor)
+                    .border(BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .testTag("media_custom_sleep_panel"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = customSleepMin,
+                    onValueChange = { v -> customSleepMin = v.filter { it.isDigit() }.take(3) },
+                    placeholder = { Text("Min", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = tokens.primaryTextColor,
+                        unfocusedTextColor = tokens.primaryTextColor,
+                        focusedBorderColor = accentColor,
+                        unfocusedBorderColor = tokens.borderColor,
+                        cursorColor = accentColor
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusChanged { callbacks.onReplyFocusChanged(it.isFocused) }
+                        .testTag("media_custom_sleep_input")
+                )
+                FilledTonalButton(
+                    onClick = {
+                        val mins = customSleepMin.toIntOrNull() ?: 0
+                        callbacks.onMediaSetCustomSleepTimer(mins * 60)
+                        showCustomSleep = false
+                        callbacks.onReplyFocusChanged(false)
+                    },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = accentColor.copy(alpha = 0.28f),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("media_custom_sleep_apply_btn")
+                ) {
+                    Text("Set", maxLines = 1)
+                }
+                if (media.sleepTimerRemainingSec > 0) {
+                    GlowingControlIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Turn off sleep timer",
+                        onClick = {
+                            callbacks.onMediaSetCustomSleepTimer(0)
+                            showCustomSleep = false
+                            callbacks.onReplyFocusChanged(false)
+                        },
+                        tint = tokens.secondaryTextColor,
+                        accentColor = accentColor,
+                        reducedMotion = prefs.reducedMotion,
+                        visualSize = 32.dp,
+                        iconSize = 15.dp,
+                        modifier = Modifier.testTag("media_custom_sleep_off_btn")
+                    )
+                }
+            }
+        }
+
+        // 5. Spotify-ONLY Song Search, App Picker, Sleep Timer & Live Queue
+        AnimatedVisibility(
+            visible = isSpotify && showSearchQueue,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
@@ -1388,12 +1372,28 @@ private fun ExpandedNotificationCard(
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1
                     )
+                } else if (showPreview && alert.messages.isNotEmpty()) {
+                    // Display FULL real MessagingStyle thread (WhatsApp, Instagram, Telegram, SMS, etc.)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        alert.messages.takeLast(5).forEach { entry ->
+                            Text(
+                                text = if (entry.sender.isNotBlank() && entry.sender != alert.title) {
+                                    "${entry.sender}: ${entry.text}"
+                                } else {
+                                    entry.text
+                                },
+                                color = tokens.secondaryTextColor,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("notif_full_message_entry")
+                            )
+                        }
+                    }
                 } else if (showPreview && alert.text.isNotBlank()) {
                     Text(
                         text = alert.text,
                         color = tokens.secondaryTextColor,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
+                        maxLines = 6,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1442,6 +1442,7 @@ private fun ExpandedNotificationCard(
                         ),
                         modifier = Modifier
                             .weight(1f)
+                            .onFocusChanged { callbacks.onReplyFocusChanged(it.isFocused) }
                             .testTag("notif_inline_reply_input")
                     )
                     IconButton(
@@ -1508,7 +1509,7 @@ private fun ExpandedNotificationCard(
                         Text("Open", maxLines = 1)
                     }
 
-                    alert.actions.take(4).forEach { action ->
+                    alert.actions.take(8).forEach { action ->
                         val isMarkRead = action.isMarkAsRead
                         FilledTonalButton(
                             onClick = {

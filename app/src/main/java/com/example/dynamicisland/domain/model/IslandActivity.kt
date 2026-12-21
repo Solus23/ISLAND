@@ -222,10 +222,22 @@ sealed class IslandActivity {
         override val type: ActivityType = ActivityType.STOPWATCH
     }
 
+    enum class ShortVideoKind {
+        NONE,
+        INSTAGRAM_REELS,
+        YOUTUBE_SHORTS
+    }
+
     data class MediaQueueEntry(
         val queueId: Long,
         val title: String,
         val subtitle: String = ""
+    )
+
+    data class NotificationMessageEntry(
+        val sender: String,
+        val text: String,
+        val timestampMs: Long = 0L
     )
 
     data class MediaPlayback(
@@ -255,6 +267,7 @@ sealed class IslandActivity {
         val lyricsWordProgress: Float = 0f,
         val lyricsNextLine: String? = null,
         val lyricsIsSynced: Boolean = false,
+        val shortVideoKind: ShortVideoKind = ShortVideoKind.NONE,
         override val priority: ActivityPriority = ActivityPriority.MEDIUM,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = false
@@ -278,6 +291,8 @@ sealed class IslandActivity {
         val groupKey: String? = null,
         val customAccentHex: String? = null,
         val priorityOffset: Int = 0,
+        val conversationTitle: String? = null,
+        val messages: List<NotificationMessageEntry> = emptyList(),
         override val priority: ActivityPriority = ActivityPriority.HIGH,
         override val updatedAtMs: Long = System.currentTimeMillis(),
         override val autoCollapseEligible: Boolean = true

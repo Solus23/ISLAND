@@ -351,7 +351,7 @@ data class IslandPreferences(
     val hideWhenIdle: Boolean = false,
     val hideInLandscape: Boolean = true,
     val showOnLockScreen: Boolean = true,
-    val hideSensitiveOnLockScreen: Boolean = true,
+    val hideSensitiveOnLockScreen: Boolean = false,
 
     // Per-app auto-hide & priority/privacy rules
     val autoHideInAppsEnabled: Boolean = true,

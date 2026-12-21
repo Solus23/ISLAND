@@ -175,7 +175,9 @@ fun DynamicIslandApp(
             }
         }
         val shouldShowIntro = introReplayActive || (launchStage == "INTRO" && prefs.appIntroAnimationEnabled)
-        val shouldShowSkeleton = !introReplayActive && launchStage == "SKELETON"
+        // Mount the gaming loading screen underneath during INTRO too so the handoff is 0ms with zero flash of the main UI.
+        val shouldMountLoadingScreen = !introReplayActive && (launchStage == "INTRO" || launchStage == "SKELETON")
+        val isLoadingTimerActive = !introReplayActive && launchStage == "SKELETON"
 
         LaunchedEffect(aiLaunchRequest?.id) {
             val req = aiLaunchRequest ?: return@LaunchedEffect
@@ -425,6 +427,7 @@ fun DynamicIslandApp(
                                     onToggleAllowedApp = viewModel::toggleAllowedPackage,
                                     onStartTimerSeconds = { sec -> viewModel.startDemoTimer(sec) },
                                     onStartStopwatch = viewModel::startDemoStopwatch,
+                                    onSetSleepTimerSeconds = { sec -> viewModel.islandCallbacks.onMediaSetCustomSleepTimer(sec) },
                                     onCopyHistoryOtp = { code -> viewModel.copyCommandToClipboard("OTP", code) },
                                     onRemoveHistoryEntry = viewModel::removeHistoryEntry,
                                     onClearNotificationHistory = viewModel::clearNotificationHistory
@@ -447,6 +450,7 @@ fun DynamicIslandApp(
                                 val currentCutout by viewModel.cutoutSummary.collectAsStateWithLifecycle()
                                 val currentNotifConnected by viewModel.notificationListenerConnected.collectAsStateWithLifecycle()
                                 val currentInstalledApps by viewModel.installedApps.collectAsStateWithLifecycle()
+                                val currentShizuku by viewModel.shizukuState.collectAsStateWithLifecycle()
                                 val diagnostics = remember(
                                     currentPerms,
                                     currentLayer,
@@ -507,7 +511,14 @@ fun DynamicIslandApp(
                                     onOpenAiAgent = { navController.navigate("gemini_ai") { launchSingleTop = true } },
                                     onOpenAnimationStudio = { navController.navigate("animation_studio") { launchSingleTop = true } },
                                     onOpenAiHub = { navController.navigate("ai_hub") { launchSingleTop = true } },
-                                    onOpenCursorStudio = { navController.navigate("cursor_studio") { launchSingleTop = true } }
+                                    onOpenCursorStudio = { navController.navigate("cursor_studio") { launchSingleTop = true } },
+                                    shizukuState = currentShizuku,
+                                    onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                                    onRunShizukuUnlock = viewModel::runShizukuUnlock,
+                                    onRefreshShizuku = viewModel::refreshShizukuStatus,
+                                    onOpenShizuku = {
+                                        viewModel.getOpenShizukuIntent()?.let { launchSettingsSafely(it) }
+                                    }
                                 )
                             }
 
@@ -687,10 +698,11 @@ fun DynamicIslandApp(
                 }
             }
 
-            if (shouldShowSkeleton) {
+            if (shouldMountLoadingScreen) {
                 com.example.dynamicisland.ui.intro.AppSkeletonLoader(
                     fontPack = prefs.pillFontPack,
                     durationMs = 3000,
+                    isActive = isLoadingTimerActive,
                     onFinished = { launchStage = "DONE" }
                 )
             }
@@ -701,6 +713,7 @@ fun DynamicIslandApp(
                     fontPack = prefs.pillFontPack,
                     reducedMotion = prefs.reducedMotion,
                     replayKey = introReplayKey,
+                    holdOnLastFrame = !introReplayActive,
                     onFinished = {
                         if (introReplayActive) {
                             introReplayActive = false

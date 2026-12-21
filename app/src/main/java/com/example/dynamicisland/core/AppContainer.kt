@@ -43,6 +43,7 @@ import com.example.dynamicisland.services.TestNotificationHelper
 import com.example.dynamicisland.utils.CutoutCalibration
 import com.example.dynamicisland.utils.CutoutHelper
 import com.example.dynamicisland.utils.SecureSettingsHelper
+import com.example.dynamicisland.utils.ShizukuManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +60,7 @@ class AppContainer(val appContext: Context) {
     val preferencesRepository: PreferencesRepository = DataStorePreferencesRepository(appContext)
     val notificationHistoryRepository = NotificationHistoryRepository(appContext, applicationScope)
     val permissionManager = PermissionManager(appContext)
+    val shizukuManager = ShizukuManager(appContext)
     val stateEngine = ActivityStateEngine()
     val activityManager = IslandActivityManager(stateEngine = stateEngine, scope = applicationScope)
 
@@ -171,6 +173,11 @@ class AppContainer(val appContext: Context) {
     private var headsUpSuppressedByUs = false
 
     init {
+        shizukuManager.start { granted ->
+            if (granted) {
+                permissionManager.refresh()
+            }
+        }
         applicationScope.launch {
             preferencesRepository.preferences.collectLatest { prefs ->
                 _preferencesState.value = prefs

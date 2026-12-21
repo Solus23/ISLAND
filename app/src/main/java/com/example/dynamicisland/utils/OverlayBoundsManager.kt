@@ -90,7 +90,7 @@ object OverlayBoundsManager {
         val expandedW = (screenWidthDp * (prefs.expandedWidthPercent.coerceIn(70f, 98f) / 100f))
             .coerceIn(220f, min(screenWidthDp - 16f, 460f))
         val expandedLeft = ((screenWidthDp - expandedW) / 2f).coerceAtLeast(8f)
-        val expandedTop = topY + prefs.expandedTopOffsetDp.coerceIn(0f, 24f)
+        val expandedTop = topY + prefs.expandedTopOffsetDp.coerceIn(0f, 36f)
         val expanded = RectF(
             expandedLeft,
             expandedTop,
@@ -124,7 +124,7 @@ object OverlayBoundsManager {
 
     /** Computes tight expanded overlay window height so space far below the card never blocks touches. */
     fun computeTightExpandedWindowHeightDp(prefs: IslandPreferences): Float {
-        val topPad = prefs.topMarginDp.coerceIn(0f, 48f) + prefs.expandedTopOffsetDp.coerceIn(0f, 24f)
-        return (topPad + FIXED_EXPANDED_HEIGHT_DP + 28f).coerceIn(210f, 286f)
+        val topPad = prefs.topMarginDp.coerceIn(0f, 48f) + prefs.expandedTopOffsetDp.coerceIn(0f, 36f)
+        return (topPad + FIXED_EXPANDED_HEIGHT_DP + 48f).coerceIn(228f, 316f)
     }
 }

@@ -442,7 +442,7 @@ class DataStorePreferencesRepository(
             hideWhenIdle = prefs[Keys.HIDE_WHEN_IDLE] ?: false,
             hideInLandscape = prefs[Keys.HIDE_IN_LANDSCAPE] ?: true,
             showOnLockScreen = prefs[Keys.SHOW_ON_LOCK_SCREEN] ?: true,
-            hideSensitiveOnLockScreen = prefs[Keys.HIDE_SENSITIVE_LOCK_SCREEN] ?: true,
+            hideSensitiveOnLockScreen = prefs[Keys.HIDE_SENSITIVE_LOCK_SCREEN] ?: false,
             autoHideInAppsEnabled = prefs[Keys.AUTO_HIDE_IN_APPS_ENABLED] ?: true,
             hiddenInPackages = prefs[Keys.HIDDEN_IN_PACKAGES] ?: emptySet(),
             perAppRules = decodePerAppRules(prefs[Keys.PER_APP_RULES_JSON]),
