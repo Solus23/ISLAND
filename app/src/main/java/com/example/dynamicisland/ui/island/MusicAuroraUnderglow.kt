@@ -24,11 +24,13 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 // Classic Apple Intelligence multi-color aurora palette (zero blur APIs).
-private val AuroraCyan = Color(0xFF4CC9F0)
-private val AuroraAzure = Color(0xFF3B82F6)
-private val AuroraViolet = Color(0xFF8B5CF6)
-private val AuroraMagenta = Color(0xFFEC4899)
-private val AuroraCoral = Color(0xFFFB923C)
+val DefaultAuroraColors = listOf(
+    Color(0xFF4CC9F0),
+    Color(0xFF3B82F6),
+    Color(0xFF8B5CF6),
+    Color(0xFFEC4899),
+    Color(0xFFFB923C)
+)
 
 /**
  * Zero-blur, GPU-friendly Apple-inspired multi-color Aurora underglow rendered strictly beneath
@@ -43,8 +45,10 @@ fun MusicAuroraUnderglow(
     glowIntensity: Float,
     reducedMotion: Boolean,
     speedMultiplier: Float,
+    colors: List<Color> = DefaultAuroraColors,
     modifier: Modifier = Modifier
 ) {
+    val palette = if (colors.size >= 2) colors.take(6) else DefaultAuroraColors
     val targetAlpha = if (visible) {
         (0.45f + 0.55f * glowIntensity.coerceIn(0f, 1f)).coerceIn(0.25f, 1f)
     } else {
@@ -60,7 +64,7 @@ fun MusicAuroraUnderglow(
     val phase: Float
     val breath: Float
     if (visible && !reducedMotion) {
-        val cycleMs = (6200f / speedMultiplier.coerceIn(0.6f, 1.8f)).toInt().coerceIn(3200, 9000)
+        val cycleMs = (6200f / speedMultiplier.coerceIn(0.4f, 2.5f)).toInt().coerceIn(2400, 10000)
         val infinite = rememberInfiniteTransition(label = "music_aurora_drift")
         val p by infinite.animateFloat(
             initialValue = 0f,
@@ -103,20 +107,19 @@ fun MusicAuroraUnderglow(
         val driftAmpX = w * 0.14f
         val driftAmpY = h * 0.09f
 
-        val lobes = listOf(
-            Triple(AuroraCyan, 0.22f, 0f),
-            Triple(AuroraAzure, 0.36f, 1.25f),
-            Triple(AuroraViolet, 0.50f, 2.4f),
-            Triple(AuroraMagenta, 0.64f, 3.65f),
-            Triple(AuroraCoral, 0.78f, 4.9f)
-        )
+        val lobeCount = palette.size.coerceIn(2, 6)
+        val startFrac = 0.20f
+        val spanFrac = 0.60f
 
         // Wide feathered ambient under-plumes (elliptical radial gradients for buttery zero-blur falloff)
-        lobes.forEachIndexed { idx, (color, baseFrac, offset) ->
+        palette.forEachIndexed { idx, color ->
+            val t = if (lobeCount <= 1) 0.5f else idx.toFloat() / (lobeCount - 1).toFloat()
+            val baseFrac = startFrac + t * spanFrac
+            val offset = idx * 1.25f
             val cx = w * baseFrac + sin(phase + offset) * driftAmpX * if (idx % 2 == 0) 1f else -0.82f
             val cy = anchorY + cos(phase * 1.3f + offset) * driftAmpY + h * 0.12f
-            val radius = w * 0.28f
-            val plumeAlpha = (0.34f * effectiveAlpha).coerceIn(0f, 0.55f)
+            val radius = w * (0.26f + (if (lobeCount <= 3) 0.06f else 0.02f))
+            val plumeAlpha = (0.36f * effectiveAlpha).coerceIn(0f, 0.58f)
             scale(scaleX = 1.25f, scaleY = 0.62f, pivot = Offset(cx, cy)) {
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -136,16 +139,16 @@ fun MusicAuroraUnderglow(
 
         // Secondary tighter inner core ribbon directly kissing the underside of the compact pill
         val sweepOffset = sin(phase * 0.9f) * (w * 0.12f)
+        val coreStops = buildList {
+            add(Color.Transparent)
+            palette.forEachIndexed { idx, color ->
+                val stopAlpha = if (idx == 0 || idx == palette.lastIndex) 0.54f else 0.64f
+                add(color.copy(alpha = stopAlpha * effectiveAlpha))
+            }
+            add(Color.Transparent)
+        }
         val coreBrush = Brush.linearGradient(
-            colors = listOf(
-                Color.Transparent,
-                AuroraCyan.copy(alpha = 0.58f * effectiveAlpha),
-                AuroraAzure.copy(alpha = 0.62f * effectiveAlpha),
-                AuroraViolet.copy(alpha = 0.64f * effectiveAlpha),
-                AuroraMagenta.copy(alpha = 0.58f * effectiveAlpha),
-                AuroraCoral.copy(alpha = 0.48f * effectiveAlpha),
-                Color.Transparent
-            ),
+            colors = coreStops,
             start = Offset(sweepOffset - w * 0.08f, anchorY),
             end = Offset(w + sweepOffset + w * 0.08f, anchorY)
         )
@@ -157,15 +160,16 @@ fun MusicAuroraUnderglow(
         )
 
         // Crisp luminous hairline shimmer directly along the bottom lip
+        val rimStops = buildList {
+            add(Color.Transparent)
+            palette.forEachIndexed { idx, color ->
+                val rimAlpha = if (idx == 0 || idx == palette.lastIndex) 0.64f else 0.78f
+                add(color.copy(alpha = rimAlpha * effectiveAlpha))
+            }
+            add(Color.Transparent)
+        }
         val rimBrush = Brush.horizontalGradient(
-            colors = listOf(
-                Color.Transparent,
-                AuroraCyan.copy(alpha = 0.72f * effectiveAlpha),
-                AuroraViolet.copy(alpha = 0.78f * effectiveAlpha),
-                AuroraMagenta.copy(alpha = 0.72f * effectiveAlpha),
-                AuroraCoral.copy(alpha = 0.58f * effectiveAlpha),
-                Color.Transparent
-            ),
+            colors = rimStops,
             startX = w * 0.06f,
             endX = w * 0.94f
         )
@@ -177,3 +181,4 @@ fun MusicAuroraUnderglow(
         )
     }
 }
+

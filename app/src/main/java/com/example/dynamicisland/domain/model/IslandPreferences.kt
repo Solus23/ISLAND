@@ -477,7 +477,15 @@ data class IslandPreferences(
     val groupPriorityOrder: NotificationGroupPriorityMode = NotificationGroupPriorityMode.URGENT_FIRST,
 
     // Phase 9 — Custom Activity Icons (JSON map of package or "type:<TYPE>" -> assignment)
-    val customIconAssignmentsJson: String = "{}"
+    val customIconAssignmentsJson: String = "{}",
+
+    // Music Aurora Underglow Customizer
+    val auroraEnabled: Boolean = true,
+    val auroraPreset: AuroraPalettePreset = AuroraPalettePreset.CLASSIC_APPLE,
+    val auroraCustomColorsJson: String = "",
+    val auroraIntensity: Float = 0.85f,
+    val auroraSpeedMultiplier: Float = 1.0f,
+    val auroraSpreadDp: Float = 24f
 ) {
     fun resetProgressiveTypography(): IslandPreferences = copy(
         progressiveTypographyEnabled = true,

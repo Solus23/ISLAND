@@ -601,20 +601,26 @@ fun DynamicIslandView(
                         scaleY = pressScale * chargingPulse.value
                     }
             ) {
-                val isMusicPlayingCompact = !isExpanded &&
+                val isMusicPlayingCompact = prefs.auroraEnabled &&
+                    !isExpanded &&
                     !isDragMode &&
                     !idleHubOpen &&
                     (compactPrimary as? IslandActivity.MediaPlayback)?.isPlaying == true &&
                     currentExpansionProgress <= 0.15f
-                val auroraHeightDp = 24.dp
+                val auroraHeightDp = prefs.auroraSpreadDp.coerceIn(14f, 40f).dp
                 val auroraWidthDp = compactAnchorDp.coerceAtLeast(108.dp)
                 val auroraOverlapYPx = with(density) { 7.dp.roundToPx() }
+                val auroraColors = remember(prefs.auroraPreset, prefs.auroraCustomColorsJson) {
+                    com.example.dynamicisland.domain.model.AuroraColorCodec
+                        .resolveHexList(prefs.auroraPreset, prefs.auroraCustomColorsJson)
+                        .mapNotNull(LiquidGlassEngine::parseHexColor)
+                }
                 Box(
                     modifier = containerWidthModifier,
                     contentAlignment = boxHorizontalAlignment
                 ) {
                     if (isMusicPlayingCompact) {
-                        // Draw classic Apple multi-color Aurora directly beneath the compact music pill
+                        // Draw customizable multi-color Aurora directly beneath the compact music pill
                         Box(
                             modifier = Modifier
                                 .width(auroraWidthDp)
@@ -625,9 +631,10 @@ fun DynamicIslandView(
                         ) {
                             MusicAuroraUnderglow(
                                 visible = true,
-                                glowIntensity = prefs.glowIntensity,
+                                glowIntensity = (prefs.glowIntensity * prefs.auroraIntensity).coerceIn(0f, 1f),
                                 reducedMotion = prefs.reducedMotion,
-                                speedMultiplier = prefs.animationSpeed
+                                speedMultiplier = prefs.animationSpeed * prefs.auroraSpeedMultiplier,
+                                colors = auroraColors.ifEmpty { DefaultAuroraColors }
                             )
                         }
                     }

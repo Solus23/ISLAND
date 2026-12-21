@@ -77,6 +77,7 @@ import com.example.R
 import com.example.dynamicisland.domain.model.AccentPreset
 import com.example.dynamicisland.domain.model.AnimationFxMode
 import com.example.dynamicisland.domain.model.AppThemeMode
+import com.example.dynamicisland.domain.model.AuroraColorCodec
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandAnimationFeel
@@ -128,6 +129,7 @@ fun AppearanceScreen(
     onReplayIntro: () -> Unit = {},
     onImportCustomIconUri: (String, Uri) -> Unit = { _, _ -> },
     onClearCustomIcon: (String) -> Unit = {},
+    onOpenAuroraCustomizer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
@@ -1113,6 +1115,12 @@ fun AppearanceScreen(
             }
         }
         item {
+            AuroraCustomizerEntryCard(
+                prefs = prefs,
+                onOpen = onOpenAuroraCustomizer
+            )
+        }
+        item {
             AdaptiveExperienceSettingsCard(
                 prefs = prefs,
                 onUpdatePrefs = onUpdatePrefs
@@ -1212,3 +1220,69 @@ private data class QuadPickerMeta(
     val fallback: Color,
     val secondary: Color?
 )
+
+@Composable
+private fun AuroraCustomizerEntryCard(
+    prefs: IslandPreferences,
+    onOpen: () -> Unit
+) {
+    val neu = MaterialTheme.neu
+    val hexStops = remember(prefs.auroraPreset, prefs.auroraCustomColorsJson) {
+        AuroraColorCodec.resolveHexList(prefs.auroraPreset, prefs.auroraCustomColorsJson)
+    }
+    val previewColors = remember(hexStops) {
+        val parsed = hexStops.mapNotNull(LiquidGlassEngine::parseHexColor)
+        if (parsed.size >= AuroraColorCodec.MIN_STOPS) parsed else com.example.dynamicisland.ui.island.DefaultAuroraColors
+    }
+
+    GlassDashboardCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Aurora Underglow",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = neu.ink
+                )
+                Text(
+                    text = if (prefs.auroraEnabled) {
+                        "${prefs.auroraPreset.label} • ${previewColors.size} stops"
+                    } else {
+                        "Disabled • Tap to customize"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neu.mutedInk
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.horizontalGradient(
+                        if (prefs.auroraEnabled) previewColors
+                        else previewColors.map { it.copy(alpha = 0.28f) }
+                    )
+                )
+                .semantics { contentDescription = "Active Aurora gradient preview" }
+        )
+
+        NeumorphicPillButton(
+            text = "Customize Aurora Underglow",
+            icon = Icons.Rounded.AutoAwesome,
+            emphasized = prefs.auroraEnabled,
+            onClick = onOpen,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("open_aurora_customizer_btn")
+        )
+    }
+}
+

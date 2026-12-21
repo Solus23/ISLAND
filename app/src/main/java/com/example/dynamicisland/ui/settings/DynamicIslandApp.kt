@@ -432,7 +432,10 @@ fun DynamicIslandApp(
                                         introReplayActive = true
                                     },
                                     onImportCustomIconUri = viewModel::importCustomIconUri,
-                                    onClearCustomIcon = viewModel::clearCustomIcon
+                                    onClearCustomIcon = viewModel::clearCustomIcon,
+                                    onOpenAuroraCustomizer = {
+                                        navController.navigate("aurora_customizer") { launchSingleTop = true }
+                                    }
                                 )
                             }
 
@@ -725,6 +728,16 @@ fun DynamicIslandApp(
                                     onResetDefaults = viewModel::resetCursorDefaults,
                                     onExportThemeJson = viewModel::exportCursorThemeJson,
                                     onProposeFromPrompt = viewModel::proposeCursorFromPrompt
+                                )
+                            }
+
+                            composable("aurora_customizer") {
+                                val currentPrefs by viewModel.preferences.collectAsStateWithLifecycle()
+
+                                AuroraCustomizerScreen(
+                                    prefs = currentPrefs,
+                                    onUpdatePrefs = viewModel::updatePreferences,
+                                    onBack = { navController.popBackStack() }
                                 )
                             }
                         }

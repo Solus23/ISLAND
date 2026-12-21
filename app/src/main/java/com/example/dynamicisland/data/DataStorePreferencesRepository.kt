@@ -212,6 +212,12 @@ class DataStorePreferencesRepository(
         val GROUP_EXPAND_BY_DEFAULT = booleanPreferencesKey("group_expand_by_default")
         val GROUP_PRIORITY_ORDER = stringPreferencesKey("group_priority_order")
         val CUSTOM_ICON_ASSIGNMENTS_JSON = stringPreferencesKey("custom_icon_assignments_json")
+        val AURORA_ENABLED = booleanPreferencesKey("aurora_enabled")
+        val AURORA_PRESET = stringPreferencesKey("aurora_preset")
+        val AURORA_CUSTOM_COLORS_JSON = stringPreferencesKey("aurora_custom_colors_json")
+        val AURORA_INTENSITY = floatPreferencesKey("aurora_intensity")
+        val AURORA_SPEED_MULTIPLIER = floatPreferencesKey("aurora_speed_multiplier")
+        val AURORA_SPREAD_DP = floatPreferencesKey("aurora_spread_dp")
     }
 
     override val preferences: Flow<IslandPreferences> = context.islandDataStore.data.map(::mapPreferences)
@@ -393,6 +399,12 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.GROUP_EXPAND_BY_DEFAULT] = updated.groupExpandByDefault
             mutablePrefs[Keys.GROUP_PRIORITY_ORDER] = updated.groupPriorityOrder.name
             mutablePrefs[Keys.CUSTOM_ICON_ASSIGNMENTS_JSON] = updated.customIconAssignmentsJson.ifBlank { "{}" }.take(12_000)
+            mutablePrefs[Keys.AURORA_ENABLED] = updated.auroraEnabled
+            mutablePrefs[Keys.AURORA_PRESET] = updated.auroraPreset.name
+            mutablePrefs[Keys.AURORA_CUSTOM_COLORS_JSON] = updated.auroraCustomColorsJson.take(512)
+            mutablePrefs[Keys.AURORA_INTENSITY] = updated.auroraIntensity.coerceIn(0.2f, 1.0f)
+            mutablePrefs[Keys.AURORA_SPEED_MULTIPLIER] = updated.auroraSpeedMultiplier.coerceIn(0.5f, 2.0f)
+            mutablePrefs[Keys.AURORA_SPREAD_DP] = updated.auroraSpreadDp.coerceIn(14f, 40f)
         }
     }
 
@@ -589,7 +601,15 @@ class DataStorePreferencesRepository(
             groupPriorityOrder = prefs[Keys.GROUP_PRIORITY_ORDER]?.let {
                 runCatching { com.example.dynamicisland.domain.model.NotificationGroupPriorityMode.valueOf(it) }.getOrNull()
             } ?: com.example.dynamicisland.domain.model.NotificationGroupPriorityMode.URGENT_FIRST,
-            customIconAssignmentsJson = prefs[Keys.CUSTOM_ICON_ASSIGNMENTS_JSON]?.takeIf { it.isNotBlank() } ?: "{}"
+            customIconAssignmentsJson = prefs[Keys.CUSTOM_ICON_ASSIGNMENTS_JSON]?.takeIf { it.isNotBlank() } ?: "{}",
+            auroraEnabled = prefs[Keys.AURORA_ENABLED] ?: true,
+            auroraPreset = prefs[Keys.AURORA_PRESET]?.let {
+                runCatching { com.example.dynamicisland.domain.model.AuroraPalettePreset.valueOf(it) }.getOrNull()
+            } ?: com.example.dynamicisland.domain.model.AuroraPalettePreset.CLASSIC_APPLE,
+            auroraCustomColorsJson = prefs[Keys.AURORA_CUSTOM_COLORS_JSON].orEmpty(),
+            auroraIntensity = (prefs[Keys.AURORA_INTENSITY] ?: 0.85f).coerceIn(0.2f, 1.0f),
+            auroraSpeedMultiplier = (prefs[Keys.AURORA_SPEED_MULTIPLIER] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            auroraSpreadDp = (prefs[Keys.AURORA_SPREAD_DP] ?: 24f).coerceIn(14f, 40f)
         )
     }
 
