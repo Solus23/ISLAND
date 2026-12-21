@@ -1,5 +1,6 @@
 package com.example.dynamicisland.ui.settings
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -125,6 +126,8 @@ fun AppearanceScreen(
     onSwipeDismiss: () -> Unit,
     onCollapseOutside: () -> Unit,
     onReplayIntro: () -> Unit = {},
+    onImportCustomIconUri: (String, Uri) -> Unit = { _, _ -> },
+    onClearCustomIcon: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
@@ -959,20 +962,11 @@ fun AppearanceScreen(
                 )
                 ToggleSettingRow(
                     title = stringResource(R.string.live_app_icon_badge_label),
-                    subtitle = stringResource(R.string.live_app_icon_badge_desc),
+                    subtitle = "Shows the active app icon inside the main pill corner only (never on mini pills).",
                     icon = Icons.Rounded.Apps,
                     checked = prefs.showLiveAppIconBadge,
                     onCheckedChange = { v -> onUpdatePrefs { it.copy(showLiveAppIconBadge = v) } },
                     testTag = "toggle_live_app_icon_badge"
-                )
-                ToggleSettingRow(
-                    title = stringResource(R.string.live_app_icon_mini_pill_label),
-                    subtitle = stringResource(R.string.live_app_icon_mini_pill_desc),
-                    icon = Icons.Rounded.Workspaces,
-                    checked = prefs.liveAppIconInMiniPill,
-                    enabled = prefs.showLiveAppIconBadge,
-                    onCheckedChange = { v -> onUpdatePrefs { it.copy(liveAppIconInMiniPill = v) } },
-                    testTag = "toggle_live_app_icon_mini_pill"
                 )
                 ToggleSettingRow(
                     title = stringResource(R.string.show_idle_dot_label),
@@ -1117,6 +1111,21 @@ fun AppearanceScreen(
                         .testTag("open_auto_hide_apps_btn")
                 )
             }
+        }
+        item {
+            AdaptiveExperienceSettingsCard(
+                prefs = prefs,
+                onUpdatePrefs = onUpdatePrefs
+            )
+        }
+        item {
+            CustomActivityIconsSettingsCard(
+                prefs = prefs,
+                installedApps = installedApps,
+                onUpdatePrefs = onUpdatePrefs,
+                onImportCustomIconUri = onImportCustomIconUri,
+                onClearCustomIcon = onClearCustomIcon
+            )
         }
         }
     }

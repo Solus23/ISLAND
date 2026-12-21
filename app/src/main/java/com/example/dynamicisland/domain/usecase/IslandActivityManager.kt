@@ -1,10 +1,16 @@
 package com.example.dynamicisland.domain.usecase
 
+import com.example.dynamicisland.domain.model.ActivityHistoryEntry
+import com.example.dynamicisland.domain.model.ActivityHistoryStatus
+import com.example.dynamicisland.domain.model.ActivityPriorityMode
 import com.example.dynamicisland.domain.model.ActivityType
+import com.example.dynamicisland.domain.model.HapticEvent
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandUiState
 import com.example.dynamicisland.domain.model.PinnedDropItem
+import com.example.dynamicisland.domain.model.originPackageName
+import com.example.dynamicisland.engine.AdaptivePillSizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,10 +22,25 @@ import kotlinx.coroutines.launch
 
 class IslandActivityManager(
     private val stateEngine: ActivityStateEngine = ActivityStateEngine(),
-    private val scope: CoroutineScope? = null
+    private val scope: CoroutineScope? = null,
+    private val onHistoryStarted: ((ActivityHistoryEntry) -> Unit)? = null,
+    private val onHistoryFinished: ((activityId: String, status: ActivityHistoryStatus) -> Unit)? = null,
+    private val onHapticEvent: ((HapticEvent) -> Unit)? = null
 ) {
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
+
+    @Volatile
+    private var priorityMode: ActivityPriorityMode = ActivityPriorityMode.BALANCED
+
+    fun setPriorityMode(mode: ActivityPriorityMode) {
+        if (priorityMode == mode) return
+        priorityMode = mode
+        synchronized(lock) {
+            val sorted = sortedActivitiesLocked()
+            _uiState.update { it.copy(activities = sorted) }
+        }
+    }
 
     private val lock = Any()
     private val activeMap = linkedMapOf<String, IslandActivity>()
@@ -66,6 +87,14 @@ class IslandActivityManager(
                 showContextMenu = prev.showContextMenu && nextDisplayState == IslandDisplayState.EXPANDED,
                 isIdleHubOpen = false
             )
+            if (existing == null) {
+                onHistoryStarted?.invoke(toHistoryEntry(activity))
+                if (activity is IslandActivity.NotificationAlert) {
+                    onHapticEvent?.invoke(HapticEvent.NOTIFICATION_ARRIVAL)
+                } else {
+                    onHapticEvent?.invoke(HapticEvent.ACTIVITY_TRANSITION)
+                }
+            }
         }
 
         if (shouldStartPeek) {
@@ -107,7 +136,8 @@ class IslandActivityManager(
         cancelTransientDismiss(activityId)
         synchronized(lock) {
             pinnedIds.remove(activityId)
-            if (activeMap.remove(activityId) == null) return
+            val removed = activeMap.remove(activityId) ?: return
+            onHistoryFinished?.invoke(removed.id, ActivityHistoryStatus.COMPLETED)
             val sorted = sortedActivitiesLocked()
             val prev = _uiState.value
             if (sorted.isEmpty()) {
@@ -296,6 +326,8 @@ class IslandActivityManager(
         synchronized(lock) {
             pinnedIds.remove(targetId)
             activeMap.remove(targetId)
+            onHistoryFinished?.invoke(targetId, ActivityHistoryStatus.DISMISSED)
+            onHapticEvent?.invoke(HapticEvent.DISMISS)
             val sorted = sortedActivitiesLocked()
             val prev = _uiState.value
             val finalState = stateEngine.transition(
@@ -515,8 +547,36 @@ class IslandActivityManager(
     }
 
     private fun effectivePriorityWeight(activity: IslandActivity): Int {
-        val offset = if (activity is IslandActivity.NotificationAlert) activity.priorityOffset else 0
-        return activity.priority.weight + offset
+        return AdaptivePillSizer.effectivePriorityWeight(activity, priorityMode)
+    }
+
+    private fun toHistoryEntry(activity: IslandActivity): ActivityHistoryEntry {
+        val (appName, title) = when (activity) {
+            is IslandActivity.MediaPlayback -> activity.appName.ifBlank { "Media" } to activity.title.ifBlank { "Playing" }
+            is IslandActivity.NotificationAlert -> activity.appName.ifBlank { "App" } to activity.title.ifBlank { "Notification" }
+            is IslandActivity.CallStatus -> "Phone" to activity.callerName.ifBlank { "Call" }
+            is IslandActivity.TimerActivity -> "Timer" to activity.label.ifBlank { "Timer" }
+            is IslandActivity.StopwatchActivity -> "Stopwatch" to activity.label.ifBlank { "Stopwatch" }
+            is IslandActivity.BatteryStatus -> "Battery" to "${activity.percentage}% • ${activity.sourceLabel}"
+            is IslandActivity.BluetoothDeviceActivity -> "Bluetooth" to activity.deviceName
+            is IslandActivity.VolumeStatus -> "Volume" to (if (activity.maxVolume > 0) "${(activity.currentVolume * 100) / activity.maxVolume}%" else "${activity.currentVolume}")
+            is IslandActivity.RingerStatus -> "Ringer" to activity.mode.label
+            is IslandActivity.FlashlightStatus -> "Flashlight" to if (activity.isOn) "Torch On" else "Torch Off"
+            is IslandActivity.LiveProgressActivity -> activity.appName.ifBlank { activity.journeyKind.label } to activity.title
+            is IslandActivity.SmartDropActivity -> activity.sourceLabel to activity.displayTitle
+            is IslandActivity.DeviceStatusActivity -> "System" to activity.title
+            is IslandActivity.AiAssistantActivity -> "Assistant" to activity.statusLabel.ifBlank { "Assistant" }
+        }
+        return ActivityHistoryEntry(
+            id = activity.id,
+            activityType = activity.type,
+            packageName = activity.originPackageName.orEmpty(),
+            appName = appName,
+            title = title,
+            startTimeMs = activity.updatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            endTimeMs = null,
+            status = ActivityHistoryStatus.ACTIVE
+        )
     }
 
     private fun scheduleTransientDismiss(activityId: String, delayMs: Long) {

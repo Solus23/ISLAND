@@ -189,6 +189,29 @@ class DataStorePreferencesRepository(
         val PILL_FONT_PACK = stringPreferencesKey("pill_font_pack")
         val APP_INTRO_ENABLED = booleanPreferencesKey("app_intro_animation_enabled")
         val APP_INTRO_STYLE = stringPreferencesKey("app_intro_style")
+        val ADAPTIVE_SIZING_ENABLED = booleanPreferencesKey("adaptive_expanded_sizing_enabled")
+        val PREFERRED_PANEL_PRESET = stringPreferencesKey("preferred_panel_preset")
+        val SWIPEABLE_PAGES_ENABLED = booleanPreferencesKey("swipeable_pages_enabled")
+        val SHOW_PAGE_INDICATORS = booleanPreferencesKey("show_page_indicators")
+        val LIQUID_MORPH_ENABLED = booleanPreferencesKey("liquid_morph_enabled")
+        val LIQUID_MORPH_INTENSITY = floatPreferencesKey("liquid_morph_intensity")
+        val CONTEXT_AWARE_ENABLED = booleanPreferencesKey("context_aware_enabled")
+        val ACTIVITY_PRIORITY_MODE = stringPreferencesKey("activity_priority_mode")
+        val ENABLE_ACTIVITY_HISTORY = booleanPreferencesKey("enable_activity_history")
+        val ACTIVITY_HISTORY_RETENTION_DAYS = intPreferencesKey("activity_history_retention_days")
+        val ACTIVITY_HISTORY_MAX_ITEMS = intPreferencesKey("activity_history_max_items")
+        val HAPTIC_INTENSITY = floatPreferencesKey("haptic_intensity")
+        val HAPTIC_ON_EXPAND = booleanPreferencesKey("haptic_on_expand")
+        val HAPTIC_ON_COLLAPSE = booleanPreferencesKey("haptic_on_collapse")
+        val HAPTIC_ON_PAGE_SWITCH = booleanPreferencesKey("haptic_on_page_switch")
+        val HAPTIC_ON_NOTIF_ARRIVAL = booleanPreferencesKey("haptic_on_notif_arrival")
+        val HAPTIC_ON_DISMISS = booleanPreferencesKey("haptic_on_dismiss")
+        val HAPTIC_ON_CONTROLS = booleanPreferencesKey("haptic_on_controls")
+        val HAPTIC_ON_TRANSITIONS = booleanPreferencesKey("haptic_on_transitions")
+        val ENABLE_NOTIF_GROUPING = booleanPreferencesKey("enable_notification_grouping")
+        val GROUP_EXPAND_BY_DEFAULT = booleanPreferencesKey("group_expand_by_default")
+        val GROUP_PRIORITY_ORDER = stringPreferencesKey("group_priority_order")
+        val CUSTOM_ICON_ASSIGNMENTS_JSON = stringPreferencesKey("custom_icon_assignments_json")
     }
 
     override val preferences: Flow<IslandPreferences> = context.islandDataStore.data.map(::mapPreferences)
@@ -347,6 +370,29 @@ class DataStorePreferencesRepository(
             mutablePrefs[Keys.PILL_FONT_PACK] = updated.pillFontPack.name
             mutablePrefs[Keys.APP_INTRO_ENABLED] = updated.appIntroAnimationEnabled
             mutablePrefs[Keys.APP_INTRO_STYLE] = updated.appIntroStyle.name
+            mutablePrefs[Keys.ADAPTIVE_SIZING_ENABLED] = updated.adaptiveExpandedSizingEnabled
+            mutablePrefs[Keys.PREFERRED_PANEL_PRESET] = updated.preferredPanelPreset.name
+            mutablePrefs[Keys.SWIPEABLE_PAGES_ENABLED] = updated.swipeablePagesEnabled
+            mutablePrefs[Keys.SHOW_PAGE_INDICATORS] = updated.showPageIndicators
+            mutablePrefs[Keys.LIQUID_MORPH_ENABLED] = updated.liquidMorphEnabled
+            mutablePrefs[Keys.LIQUID_MORPH_INTENSITY] = updated.liquidMorphIntensity.coerceIn(0.2f, 1.0f)
+            mutablePrefs[Keys.CONTEXT_AWARE_ENABLED] = updated.contextAwareEnabled
+            mutablePrefs[Keys.ACTIVITY_PRIORITY_MODE] = updated.activityPriorityMode.name
+            mutablePrefs[Keys.ENABLE_ACTIVITY_HISTORY] = updated.enableActivityHistory
+            mutablePrefs[Keys.ACTIVITY_HISTORY_RETENTION_DAYS] = updated.activityHistoryRetentionDays.coerceIn(1, 30)
+            mutablePrefs[Keys.ACTIVITY_HISTORY_MAX_ITEMS] = updated.activityHistoryMaxItems.coerceIn(20, 200)
+            mutablePrefs[Keys.HAPTIC_INTENSITY] = updated.hapticIntensity.coerceIn(0.1f, 1.0f)
+            mutablePrefs[Keys.HAPTIC_ON_EXPAND] = updated.hapticOnExpand
+            mutablePrefs[Keys.HAPTIC_ON_COLLAPSE] = updated.hapticOnCollapse
+            mutablePrefs[Keys.HAPTIC_ON_PAGE_SWITCH] = updated.hapticOnPageSwitch
+            mutablePrefs[Keys.HAPTIC_ON_NOTIF_ARRIVAL] = updated.hapticOnNotifArrival
+            mutablePrefs[Keys.HAPTIC_ON_DISMISS] = updated.hapticOnDismiss
+            mutablePrefs[Keys.HAPTIC_ON_CONTROLS] = updated.hapticOnControls
+            mutablePrefs[Keys.HAPTIC_ON_TRANSITIONS] = updated.hapticOnTransitions
+            mutablePrefs[Keys.ENABLE_NOTIF_GROUPING] = updated.enableNotificationGrouping
+            mutablePrefs[Keys.GROUP_EXPAND_BY_DEFAULT] = updated.groupExpandByDefault
+            mutablePrefs[Keys.GROUP_PRIORITY_ORDER] = updated.groupPriorityOrder.name
+            mutablePrefs[Keys.CUSTOM_ICON_ASSIGNMENTS_JSON] = updated.customIconAssignmentsJson.ifBlank { "{}" }.take(12_000)
         }
     }
 
@@ -514,7 +560,36 @@ class DataStorePreferencesRepository(
             appIntroAnimationEnabled = prefs[Keys.APP_INTRO_ENABLED] ?: true,
             appIntroStyle = prefs[Keys.APP_INTRO_STYLE]?.let {
                 runCatching { com.example.dynamicisland.domain.model.AppIntroStyle.valueOf(it) }.getOrNull()
-            } ?: com.example.dynamicisland.domain.model.AppIntroStyle.CYBER_SLASH
+            } ?: com.example.dynamicisland.domain.model.AppIntroStyle.CYBER_SLASH,
+            adaptiveExpandedSizingEnabled = prefs[Keys.ADAPTIVE_SIZING_ENABLED] ?: true,
+            preferredPanelPreset = prefs[Keys.PREFERRED_PANEL_PRESET]?.let {
+                runCatching { com.example.dynamicisland.domain.model.ExtendedPanelPreset.valueOf(it) }.getOrNull()
+            } ?: com.example.dynamicisland.domain.model.ExtendedPanelPreset.AUTO,
+            swipeablePagesEnabled = prefs[Keys.SWIPEABLE_PAGES_ENABLED] ?: true,
+            showPageIndicators = prefs[Keys.SHOW_PAGE_INDICATORS] ?: true,
+            liquidMorphEnabled = prefs[Keys.LIQUID_MORPH_ENABLED] ?: true,
+            liquidMorphIntensity = (prefs[Keys.LIQUID_MORPH_INTENSITY] ?: 0.72f).coerceIn(0.2f, 1.0f),
+            contextAwareEnabled = prefs[Keys.CONTEXT_AWARE_ENABLED] ?: true,
+            activityPriorityMode = prefs[Keys.ACTIVITY_PRIORITY_MODE]?.let {
+                runCatching { com.example.dynamicisland.domain.model.ActivityPriorityMode.valueOf(it) }.getOrNull()
+            } ?: com.example.dynamicisland.domain.model.ActivityPriorityMode.BALANCED,
+            enableActivityHistory = prefs[Keys.ENABLE_ACTIVITY_HISTORY] ?: true,
+            activityHistoryRetentionDays = (prefs[Keys.ACTIVITY_HISTORY_RETENTION_DAYS] ?: 7).coerceIn(1, 30),
+            activityHistoryMaxItems = (prefs[Keys.ACTIVITY_HISTORY_MAX_ITEMS] ?: 80).coerceIn(20, 200),
+            hapticIntensity = (prefs[Keys.HAPTIC_INTENSITY] ?: 0.75f).coerceIn(0.1f, 1.0f),
+            hapticOnExpand = prefs[Keys.HAPTIC_ON_EXPAND] ?: true,
+            hapticOnCollapse = prefs[Keys.HAPTIC_ON_COLLAPSE] ?: true,
+            hapticOnPageSwitch = prefs[Keys.HAPTIC_ON_PAGE_SWITCH] ?: true,
+            hapticOnNotifArrival = prefs[Keys.HAPTIC_ON_NOTIF_ARRIVAL] ?: true,
+            hapticOnDismiss = prefs[Keys.HAPTIC_ON_DISMISS] ?: true,
+            hapticOnControls = prefs[Keys.HAPTIC_ON_CONTROLS] ?: true,
+            hapticOnTransitions = prefs[Keys.HAPTIC_ON_TRANSITIONS] ?: true,
+            enableNotificationGrouping = prefs[Keys.ENABLE_NOTIF_GROUPING] ?: true,
+            groupExpandByDefault = prefs[Keys.GROUP_EXPAND_BY_DEFAULT] ?: false,
+            groupPriorityOrder = prefs[Keys.GROUP_PRIORITY_ORDER]?.let {
+                runCatching { com.example.dynamicisland.domain.model.NotificationGroupPriorityMode.valueOf(it) }.getOrNull()
+            } ?: com.example.dynamicisland.domain.model.NotificationGroupPriorityMode.URGENT_FIRST,
+            customIconAssignmentsJson = prefs[Keys.CUSTOM_ICON_ASSIGNMENTS_JSON]?.takeIf { it.isNotBlank() } ?: "{}"
         )
     }
 

@@ -24,10 +24,13 @@ import com.example.dynamicisland.studio.AnimationRuleConfig
 import com.example.dynamicisland.studio.IslandEventType
 import com.example.dynamicisland.studio.IslandProfileConfig
 import com.example.dynamicisland.studio.QueuedAnimationPlayback
+import com.example.dynamicisland.data.CustomActivityIconRepository
 import com.example.dynamicisland.data.PreferencesBackupManager
+import com.example.dynamicisland.domain.model.ActivityHistoryEntry
 import com.example.dynamicisland.domain.model.ActivityPriority
 import com.example.dynamicisland.domain.model.CutoutProfile
 import com.example.dynamicisland.domain.model.DiagnosticsReport
+import com.example.dynamicisland.domain.model.HapticEvent
 import com.example.dynamicisland.domain.model.InstalledAppInfo
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
@@ -80,6 +83,9 @@ class MainViewModel(
     val accessibilityRunning: StateFlow<Boolean> = IslandAccessibilityService.isRunning
     val notificationHistory: StateFlow<List<NotificationHistoryEntry>> =
         container.notificationHistoryRepository.history
+    val activityHistoryEntries: StateFlow<List<ActivityHistoryEntry>> =
+        container.activityHistoryRepository.entries
+    val customIconRepository: CustomActivityIconRepository = container.customActivityIconRepository
 
     val aiLaunchRequest: StateFlow<AppContainer.AiLaunchRequest?> = container.aiLaunchRequest
     val agentState: StateFlow<GeminiAgentUiState> = container.geminiAgentEngine.state
@@ -464,6 +470,35 @@ class MainViewModel(
             container.notificationHistoryRepository.clearAll()
             _statusBannerMessage.value = "Notification history cleared."
         }
+    }
+
+    fun removeActivityHistoryEntry(id: String) {
+        container.removeActivityHistoryEntry(id)
+    }
+
+    fun clearActivityHistory() {
+        container.clearActivityHistory()
+        _statusBannerMessage.value = "Activity history cleared."
+    }
+
+    fun importCustomIconUri(targetKey: String, uri: Uri) {
+        viewModelScope.launch {
+            val ok = container.importCustomIcon(targetKey, uri)
+            _statusBannerMessage.value = if (ok) {
+                "Custom icon updated."
+            } else {
+                "Could not import image. Try a PNG or JPEG photo."
+            }
+        }
+    }
+
+    fun clearCustomIcon(targetKey: String) {
+        container.clearCustomIcon(targetKey)
+        _statusBannerMessage.value = "Restored default activity icon."
+    }
+
+    fun triggerHapticEvent(event: HapticEvent) {
+        container.triggerHapticEvent(event)
     }
 
     fun exportBackupToUri(uri: Uri) {

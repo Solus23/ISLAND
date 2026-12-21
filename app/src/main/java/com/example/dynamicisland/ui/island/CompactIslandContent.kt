@@ -10,11 +10,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,6 +42,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FlashlightOn
@@ -62,6 +58,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
+import com.example.dynamicisland.domain.model.originPackageName
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.RoundaboutRight
 import androidx.compose.material.icons.rounded.ScreenLockRotation
@@ -378,222 +375,6 @@ fun SecondaryActivityBubble(
 }
 
 @Composable
-fun LiveAppIconMiniPill(
-    activity: IslandActivity,
-    prefs: IslandPreferences,
-    baseTokens: LiquidGlassTokens,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    // For active calls always show the crisp call icon; for music/apps show the real active app icon.
-    val isCallActivity = activity is IslandActivity.CallStatus
-    val appIconBitmap = when (activity) {
-        is IslandActivity.MediaPlayback -> activity.appIcon
-        is IslandActivity.NotificationAlert -> activity.appIcon
-        is IslandActivity.LiveProgressActivity -> activity.appIcon
-        is IslandActivity.CallStatus -> null
-        else -> null
-    }
-    val tint = if (isCallActivity) {
-        LiquidGlassEngine.resolveAccentColor(activity, prefs)
-    } else {
-        baseTokens.accentColor
-    }
-    val pillSize = (prefs.compactHeightDp * 0.68f).coerceIn(22f, 28f).dp
-    val iconSizeDp = (prefs.compactHeightDp * 0.42f).coerceIn(13f, 16f).toInt()
-    val pulseActive = !prefs.reducedMotion && (
-        (activity as? IslandActivity.MediaPlayback)?.isPlaying == true ||
-            isCallActivity ||
-            (activity as? IslandActivity.LiveProgressActivity)?.journeyKind == JourneyKind.VOICE_RECORDING ||
-            (activity as? IslandActivity.AiAssistantActivity)?.let { it.isListening || it.isLiveSession } == true
-        )
-    val pulseScale: Float
-    val ringAngle: Float
-    val rippleAlpha: Float
-    if (pulseActive) {
-        val infinite = rememberInfiniteTransition(label = "live_app_mini_fx")
-        val p by infinite.animateFloat(
-            initialValue = 0.90f,
-            targetValue = 1.08f,
-            animationSpec = infiniteRepeatable(tween(if (isCallActivity) 650 else 1050, easing = LinearEasing), RepeatMode.Reverse),
-            label = "live_app_mini_scale"
-        )
-        val a by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(if (isCallActivity) 1400 else 2400, easing = LinearEasing), RepeatMode.Restart),
-            label = "live_app_mini_angle"
-        )
-        val r by infinite.animateFloat(
-            initialValue = 0.18f,
-            targetValue = 0.65f,
-            animationSpec = infiniteRepeatable(tween(if (isCallActivity) 650 else 1100, easing = LinearEasing), RepeatMode.Reverse),
-            label = "live_app_mini_ripple"
-        )
-        pulseScale = p
-        ringAngle = a
-        rippleAlpha = r
-    } else {
-        pulseScale = 1f
-        ringAngle = 0f
-        rippleAlpha = 0.25f
-    }
-
-    Box(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .size(pillSize)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .testTag("live_app_icon_mini_pill"),
-        contentAlignment = Alignment.Center
-    ) {
-        DarkGlassSurface(
-            shape = CircleShape,
-            tokens = baseTokens.copy(accentColor = tint),
-            cornerRadiusForGlow = pillSize / 2,
-            glowIntensity = if (pulseActive) (prefs.glowIntensity * 0.85f).coerceAtLeast(0.45f) else prefs.glowIntensity * 0.45f,
-            showGlow = prefs.glowIntensity > 0.05f || pulseActive,
-            reducedMotion = prefs.reducedMotion,
-            rgbCircularBorderEnabled = prefs.rgbCircularBorderEnabled && !isCallActivity,
-            borderWidthPx = prefs.borderWidthPx.coerceAtMost(2f),
-            customBorderColor = prefs.customBorderColorHex?.let(LiquidGlassEngine::parseHexColor),
-            customBorderSecondaryColor = prefs.customBorderSecondaryHex?.let(LiquidGlassEngine::parseHexColor),
-            borderGradientEnabled = prefs.borderGradientEnabled
-        ) {
-            Box(
-                modifier = Modifier.size(pillSize),
-                contentAlignment = Alignment.Center
-            ) {
-                // Animated rotating halo ring around the mini icon
-                Canvas(modifier = Modifier.size(pillSize - 1.5.dp)) {
-                    val stroke = 1.6.dp.toPx()
-                    drawArc(
-                        color = tint.copy(alpha = rippleAlpha * 0.45f),
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-                    if (pulseActive) {
-                        drawArc(
-                            color = tint,
-                            startAngle = ringAngle,
-                            sweepAngle = if (isCallActivity) 150f else 120f,
-                            useCenter = false,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = tint.copy(alpha = 0.55f),
-                            startAngle = ringAngle + 180f,
-                            sweepAngle = 70f,
-                            useCenter = false,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier.size((iconSizeDp * pulseScale).dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    BitmapOrIconBadge(
-                        bitmap = appIconBitmap,
-                        fallbackIcon = iconForActivity(activity),
-                        tint = tint,
-                        contentDescription = if (isCallActivity) "Active call indicator" else "Active app indicator",
-                        sizeDp = iconSizeDp,
-                        roundedSquare = !isCallActivity && appIconBitmap != null
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Dedicated mini counter pill displaying the total number of pending/unread notifications
- * with a crisp zero-blur glowy white/accent number halo. Counts as 1 of the max-4 mini pill slots.
- */
-@Composable
-fun ActivityCountMiniPill(
-    count: Int,
-    prefs: IslandPreferences,
-    baseTokens: LiquidGlassTokens,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val pillSize = (prefs.compactHeightDp * 0.68f).coerceIn(22f, 28f).dp
-    val accent = baseTokens.accentColor
-    val label = if (count > 99) "99+" else count.toString()
-
-    Box(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .size(pillSize)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .testTag("activity_count_mini_pill"),
-        contentAlignment = Alignment.Center
-    ) {
-        DarkGlassSurface(
-            shape = CircleShape,
-            tokens = baseTokens.copy(accentColor = accent),
-            cornerRadiusForGlow = pillSize / 2,
-            glowIntensity = (prefs.glowIntensity * 0.9f).coerceAtLeast(0.5f),
-            showGlow = true,
-            reducedMotion = prefs.reducedMotion,
-            rgbCircularBorderEnabled = false,
-            borderWidthPx = 1.6f,
-            customBorderColor = Color.White.copy(alpha = 0.72f),
-            customBorderSecondaryColor = accent,
-            borderGradientEnabled = true
-        ) {
-            Box(
-                modifier = Modifier.size(pillSize),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.size(pillSize)) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.24f),
-                                accent.copy(alpha = 0.14f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = size.minDimension * 0.55f
-                        )
-                    )
-                }
-                AnimatedContent(
-                    targetState = label,
-                    transitionSpec = {
-                        if (prefs.reducedMotion) {
-                            fadeIn(tween(60)) togetherWith fadeOut(tween(60))
-                        } else {
-                            (fadeIn(tween(130)) + scaleIn(initialScale = 0.7f, animationSpec = tween(130))) togetherWith
-                                (fadeOut(tween(90)) + scaleOut(targetScale = 0.8f, animationSpec = tween(90)))
-                        }
-                    },
-                    label = "notif_count_badge_anim"
-                ) { animatedLabel ->
-                    Text(
-                        text = animatedLabel,
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = if (animatedLabel.length >= 3) 8.sp else 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun CompactLeadingVisual(
     activity: IslandActivity,
     accentColor: Color,
@@ -602,10 +383,18 @@ private fun CompactLeadingVisual(
     val iconScale = prefs.compactIconScale.coerceIn(0.8f, 1.3f)
     val badgeSizeDp = (22f * iconScale).roundToInt().coerceIn(18, 28)
     val innerIconDp = (14f * iconScale).dp
-    val showCornerAppBadge = prefs.showLiveAppIconBadge && !prefs.liveAppIconInMiniPill
+    val showCornerAppBadge = prefs.showLiveAppIconBadge
 
     Box(contentAlignment = Alignment.BottomEnd) {
-        when (activity) {
+        val usedCustomIcon = CustomIconIfAssigned(
+            packageName = activity.originPackageName,
+            activityTypeKey = activity.type.name,
+            tint = accentColor,
+            sizeDp = badgeSizeDp.dp,
+            cornerRadiusDp = (badgeSizeDp / 3).dp,
+            contentDescription = activity.type.name
+        )
+        if (!usedCustomIcon) when (activity) {
             is IslandActivity.MediaPlayback -> {
                 when (activity.shortVideoKind) {
                     IslandActivity.ShortVideoKind.INSTAGRAM_REELS -> {
@@ -1698,6 +1487,7 @@ fun iconForActivity(activity: IslandActivity): ImageVector {
             DeviceStatusKind.BATTERY_SAVER -> Icons.Rounded.BatterySaver
             DeviceStatusKind.ROTATION -> Icons.Rounded.ScreenLockRotation
             DeviceStatusKind.USB -> Icons.Rounded.Usb
+            DeviceStatusKind.APP_INSTALL -> Icons.Rounded.Apps
             DeviceStatusKind.SCREEN_RECORDING -> Icons.Rounded.ScreenShare
         }
         is IslandActivity.AiAssistantActivity -> when {

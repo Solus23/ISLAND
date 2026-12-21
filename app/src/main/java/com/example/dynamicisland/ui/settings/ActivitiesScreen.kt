@@ -90,6 +90,8 @@ fun ActivitiesScreen(
     onCopyHistoryOtp: (String) -> Unit = {},
     onRemoveHistoryEntry: (String) -> Unit = {},
     onClearNotificationHistory: () -> Unit = {},
+    activityHistoryCount: Int = 0,
+    onClearActivityHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val neu = MaterialTheme.neu
@@ -509,6 +511,14 @@ fun ActivitiesScreen(
                     testTag = "toggle_calls"
                 )
             }
+        }
+        item {
+            ActivityIntelligenceAndGroupingCard(
+                prefs = prefs,
+                historyCount = activityHistoryCount,
+                onUpdatePrefs = onUpdatePrefs,
+                onClearActivityHistory = onClearActivityHistory
+            )
         }
     }
 

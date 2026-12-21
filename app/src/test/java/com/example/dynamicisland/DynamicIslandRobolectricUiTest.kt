@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -146,10 +147,27 @@ class DynamicIslandRobolectricUiTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("detached_secondary_bubble").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("stacked_glass_peek").fetchSemanticsNodes().size)
 
+        // Expand with multiple activities active — no separate box underneath the extended pill
         composeRule.onNodeWithTag("dynamic_island_surface").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("stacked_glass_peek").assertIsDisplayed()
+        composeRule.onNodeWithTag("expanded_island_panel").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("stacked_glass_peek").fetchSemanticsNodes().size)
+
+        // Switch activities while expanded — still no separate box underneath
+        manager.switchActivity(1)
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithTag("stacked_glass_peek").fetchSemanticsNodes().size)
+
+        // Repeated collapse and expand — never leaves a detached box
+        manager.collapse()
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithTag("stacked_glass_peek").fetchSemanticsNodes().size)
+        manager.expand()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("expanded_island_panel").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("stacked_glass_peek").fetchSemanticsNodes().size)
     }
 
     @Test

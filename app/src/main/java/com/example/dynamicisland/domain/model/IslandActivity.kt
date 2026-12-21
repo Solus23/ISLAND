@@ -30,6 +30,7 @@ enum class DeviceStatusKind(val label: String) {
     BATTERY_SAVER("Battery Saver"),
     ROTATION("Rotation"),
     USB("USB Connected"),
+    APP_INSTALL("App Installed"),
     SCREEN_RECORDING("Screen Recording")
 }
 
@@ -460,11 +461,41 @@ data class IslandUiState(
         }
 
     val compactSecondaryActivity: IslandActivity?
+        get() = otherLiveMiniPillActivities.firstOrNull()
+
+    /**
+     * Detached mini pill rule:
+     * - Never show the counter mini pill.
+     * - Never show the main compact pill's active activity or originating app icon.
+     * - Show ONLY other concurrent live activities from different apps, strictly capped at 4.
+     */
+    val otherLiveMiniPillActivities: List<IslandActivity>
         get() {
-            val compactPrimary = compactPrimaryActivity ?: return null
-            return liveActivities.firstOrNull { it.id != compactPrimary.id }
+            val main = compactPrimaryActivity
+            val mainId = main?.id
+            val mainPkg = main?.originPackageName?.lowercase()?.takeIf { it.isNotBlank() }
+            val seenPackages = mutableSetOf<String>()
+            val out = mutableListOf<IslandActivity>()
+            for (item in liveActivities) {
+                if (item.id == mainId) continue
+                val pkg = item.originPackageName?.lowercase()?.takeIf { it.isNotBlank() }
+                if (pkg != null && mainPkg != null && pkg == mainPkg) continue
+                if (pkg != null && !seenPackages.add(pkg)) continue
+                out.add(item)
+                if (out.size == 4) break
+            }
+            return out
         }
 
     val hasMultipleActivities: Boolean
         get() = activities.size > 1
 }
+
+val IslandActivity.originPackageName: String?
+    get() = when (this) {
+        is IslandActivity.MediaPlayback -> packageName
+        is IslandActivity.NotificationAlert -> packageName
+        is IslandActivity.LiveProgressActivity -> packageName
+        is IslandActivity.CallStatus -> packageName
+        else -> null
+    }

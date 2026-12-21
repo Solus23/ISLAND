@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +66,7 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -95,6 +98,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -203,18 +207,22 @@ fun ExpandedIslandContent(
     accessibilityActionsAvailable: Boolean = false,
     onSwitchDirection: (Int) -> Unit = {},
     pinnedActivityIds: Set<String> = emptySet(),
+    showHistoryPage: Boolean = false,
+    onToggleHistoryPage: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val horizontalPad = prefs.expandedPaddingDp.coerceIn(10f, 20f).dp
     val verticalPad = (prefs.expandedPaddingDp.coerceIn(10f, 16f) - 4f).coerceIn(4f, 8f).dp
     val currentIndex = allActivities.indexOfFirst { it.id == primaryActivity.id }.coerceAtLeast(0)
+    val historyEntries = LocalActivityHistoryEntries.current
+    val historyActions = LocalActivityHistoryActions.current
+    val hapticSync = LocalHapticSync.current
     val mediaBackdropBitmap = (primaryActivity as? IslandActivity.MediaPlayback)
-        ?.takeIf { !showContextMenu && prefs.showExpandedArtwork && prefs.showExpandedMediaBackdrop }
+        ?.takeIf { !showContextMenu && !showHistoryPage && prefs.showExpandedArtwork && prefs.showExpandedMediaBackdrop }
         ?.artwork
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .height(FIXED_EXPANDED_HEIGHT_DP)
+            .fillMaxSize()
             .testTag("expanded_island_panel")
     ) {
         if (mediaBackdropBitmap != null) {
@@ -279,7 +287,11 @@ fun ExpandedIslandContent(
                 },
                 onDismissCurrent = { callbacks.onDismiss(primaryActivity) },
                 notificationCount = allActivities.count { it is IslandActivity.NotificationAlert },
-                onClearAllNotifications = callbacks::onClearAllNotifications
+                onClearAllNotifications = callbacks::onClearAllNotifications,
+                showPageIndicators = prefs.showPageIndicators,
+                showHistoryButton = prefs.enableActivityHistory,
+                isHistoryOpen = showHistoryPage,
+                onToggleHistory = onToggleHistoryPage
             )
         }
 
@@ -293,10 +305,18 @@ fun ExpandedIslandContent(
                 .weight(1f)
                 .fillMaxWidth()
                 .then(nonMediaReveal)
-                .verticalScroll(rememberScrollState()),
+                .then(if (showHistoryPage) Modifier else Modifier.verticalScroll(rememberScrollState())),
             contentAlignment = Alignment.Center
         ) {
-            if (showContextMenu) {
+            if (showHistoryPage) {
+                SmartActivityHistoryPanel(
+                    entries = historyEntries,
+                    tokens = tokens,
+                    onRemove = historyActions.onRemoveEntry,
+                    onClearAll = historyActions.onClearAll,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (showContextMenu) {
                 IslandContextMenu(
                     primaryActivity = primaryActivity,
                     hasMultiple = allActivities.size > 1,
@@ -305,98 +325,164 @@ fun ExpandedIslandContent(
                     tokens = tokens,
                     callbacks = callbacks
                 )
-            } else {
-                when (primaryActivity) {
-                    is IslandActivity.SmartDropActivity -> ExpandedSmartDropCard(
-                        drop = primaryActivity,
-                        pinnedDrops = pinnedDrops,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.LiveProgressActivity -> ExpandedLiveProgressCard(
-                        live = primaryActivity,
-                        prefs = prefs,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.MediaPlayback -> ExpandedMediaCard(
-                        media = primaryActivity,
-                        prefs = prefs,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.NotificationAlert -> {
-                        val samePkg = allActivities
-                            .filterIsInstance<IslandActivity.NotificationAlert>()
-                            .filter { it.packageName == primaryActivity.packageName }
-                        val groupIdx = samePkg.indexOfFirst { it.id == primaryActivity.id }.coerceAtLeast(0)
-                        ExpandedNotificationCard(
-                            alert = primaryActivity,
-                            groupCount = samePkg.size,
-                            groupIndex = groupIdx,
+            } else if (prefs.swipeablePagesEnabled && allActivities.size > 1) {
+                val pagerState = rememberPagerState(
+                    initialPage = currentIndex.coerceIn(0, (allActivities.size - 1).coerceAtLeast(0)),
+                    pageCount = { allActivities.size }
+                )
+                LaunchedEffect(primaryActivity.id, allActivities.size) {
+                    val target = allActivities.indexOfFirst { it.id == primaryActivity.id }.coerceAtLeast(0)
+                    if (pagerState.currentPage != target && target < allActivities.size) {
+                        pagerState.animateScrollToPage(target)
+                    }
+                }
+                LaunchedEffect(pagerState.settledPage) {
+                    val settled = pagerState.settledPage
+                    val targetActivity = allActivities.getOrNull(settled)
+                    if (targetActivity != null && targetActivity.id != primaryActivity.id) {
+                        val dir = if (settled > currentIndex) 1 else -1
+                        onSwitchDirection(dir)
+                        hapticSync.onEvent(com.example.dynamicisland.domain.model.HapticEvent.PAGE_SWITCH)
+                        callbacks.onSelectActivity(targetActivity.id)
+                    }
+                }
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("extended_activity_pager"),
+                    userScrollEnabled = true
+                ) { pageIdx ->
+                    val pageActivity = allActivities.getOrNull(pageIdx) ?: primaryActivity
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        RenderExpandedActivityCard(
+                            activity = pageActivity,
+                            allActivities = allActivities,
+                            pinnedDrops = pinnedDrops,
+                            prefs = prefs,
                             tokens = tokens,
                             redactSensitiveContent = redactSensitiveContent,
-                            showPreview = prefs.showNotificationPreview,
                             callbacks = callbacks
                         )
                     }
-                    is IslandActivity.TimerActivity -> ExpandedTimerCard(
-                        timer = primaryActivity,
-                        prefs = prefs,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.StopwatchActivity -> ExpandedStopwatchCard(
-                        stopwatch = primaryActivity,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.CallStatus -> ExpandedCallCard(
-                        call = primaryActivity,
-                        prefs = prefs,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.BatteryStatus -> ExpandedBatteryCard(
-                        battery = primaryActivity,
-                        prefs = prefs,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.BluetoothDeviceActivity -> ExpandedBluetoothCard(
-                        device = primaryActivity,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.VolumeStatus -> ExpandedVolumeCard(
-                        volume = primaryActivity,
-                        prefs = prefs,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.RingerStatus -> ExpandedRingerCard(
-                        ringer = primaryActivity,
-                        tokens = tokens
-                    )
-                    is IslandActivity.FlashlightStatus -> ExpandedFlashlightCard(
-                        flashlight = primaryActivity,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.DeviceStatusActivity -> ExpandedDeviceStatusCard(
-                        status = primaryActivity,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
-                    is IslandActivity.AiAssistantActivity -> ExpandedAiAssistantCard(
-                        ai = primaryActivity,
-                        tokens = tokens,
-                        callbacks = callbacks
-                    )
                 }
+            } else {
+                RenderExpandedActivityCard(
+                    activity = primaryActivity,
+                    allActivities = allActivities,
+                    pinnedDrops = pinnedDrops,
+                    prefs = prefs,
+                    tokens = tokens,
+                    redactSensitiveContent = redactSensitiveContent,
+                    callbacks = callbacks
+                )
             }
         }
         }
+    }
+}
+
+@Composable
+private fun RenderExpandedActivityCard(
+    activity: IslandActivity,
+    allActivities: List<IslandActivity>,
+    pinnedDrops: List<PinnedDropItem>,
+    prefs: IslandPreferences,
+    tokens: LiquidGlassTokens,
+    redactSensitiveContent: Boolean,
+    callbacks: IslandInteractionCallbacks
+) {
+    when (activity) {
+        is IslandActivity.SmartDropActivity -> ExpandedSmartDropCard(
+            drop = activity,
+            pinnedDrops = pinnedDrops,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.LiveProgressActivity -> ExpandedLiveProgressCard(
+            live = activity,
+            prefs = prefs,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.MediaPlayback -> ExpandedMediaCard(
+            media = activity,
+            prefs = prefs,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.NotificationAlert -> {
+            val allNotifs = allActivities.filterIsInstance<IslandActivity.NotificationAlert>()
+            val samePkg = allNotifs.filter { it.packageName == activity.packageName }
+            val groupIdx = samePkg.indexOfFirst { it.id == activity.id }.coerceAtLeast(0)
+            ExpandedNotificationCard(
+                alert = activity,
+                groupCount = samePkg.size,
+                groupIndex = groupIdx,
+                tokens = tokens,
+                redactSensitiveContent = redactSensitiveContent,
+                showPreview = prefs.showNotificationPreview,
+                callbacks = callbacks,
+                allNotifications = allNotifs,
+                prefs = prefs
+            )
+        }
+        is IslandActivity.TimerActivity -> ExpandedTimerCard(
+            timer = activity,
+            prefs = prefs,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.StopwatchActivity -> ExpandedStopwatchCard(
+            stopwatch = activity,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.CallStatus -> ExpandedCallCard(
+            call = activity,
+            prefs = prefs,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.BatteryStatus -> ExpandedBatteryCard(
+            battery = activity,
+            prefs = prefs,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.BluetoothDeviceActivity -> ExpandedBluetoothCard(
+            device = activity,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.VolumeStatus -> ExpandedVolumeCard(
+            volume = activity,
+            prefs = prefs,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.RingerStatus -> ExpandedRingerCard(
+            ringer = activity,
+            tokens = tokens
+        )
+        is IslandActivity.FlashlightStatus -> ExpandedFlashlightCard(
+            flashlight = activity,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.DeviceStatusActivity -> ExpandedDeviceStatusCard(
+            status = activity,
+            tokens = tokens,
+            callbacks = callbacks
+        )
+        is IslandActivity.AiAssistantActivity -> ExpandedAiAssistantCard(
+            ai = activity,
+            tokens = tokens,
+            callbacks = callbacks
+        )
     }
 }
 
@@ -412,7 +498,11 @@ private fun StackedActivityHeaderBar(
     onSelectDirection: (Int) -> Unit,
     onDismissCurrent: () -> Unit,
     notificationCount: Int = 0,
-    onClearAllNotifications: () -> Unit = {}
+    onClearAllNotifications: () -> Unit = {},
+    showPageIndicators: Boolean = true,
+    showHistoryButton: Boolean = false,
+    isHistoryOpen: Boolean = false,
+    onToggleHistory: () -> Unit = {}
 ) {
     val label = primaryActivity.type.name.replace('_', ' ').lowercase()
         .replaceFirstChar { it.uppercase() }
@@ -492,33 +582,40 @@ private fun StackedActivityHeaderBar(
                 )
             }
 
-            if (hasMultiple && notificationCount == 0) {
+            if (notificationCount > 0) {
+                val badgeText = if (notificationCount > 99) "99+" else notificationCount.toString()
                 Spacer(Modifier.width(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.36f)), RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .testTag("expanded_notification_count_badge")
                 ) {
-                    val maxDots = activities.size.coerceAtMost(6)
-                    val dotOffset = if (activities.size > 6 && currentIndex >= 5) {
-                        (currentIndex - 5).coerceAtMost(activities.size - 6)
-                    } else 0
-                    for (i in 0 until maxDots) {
-                        val realIndex = dotOffset + i
-                        val selected = realIndex == currentIndex
-                        val dotTint = if (selected) {
-                            LiquidGlassEngine.activityTint(activities[realIndex].type)
-                        } else {
-                            tokens.secondaryTextColor.copy(alpha = 0.35f)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(if (selected) 12.dp else 5.dp)
-                                .height(5.dp)
-                                .clip(CircleShape)
-                                .background(dotTint)
-                        )
-                    }
+                    Text(
+                        text = "$badgeText unread",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1
+                    )
                 }
+            }
+
+            if (hasMultiple && notificationCount == 0 && showPageIndicators) {
+                Spacer(Modifier.width(6.dp))
+                ExtendedPageIndicatorRow(
+                    pageCount = activities.size,
+                    currentPage = currentIndex,
+                    accentColor = LiquidGlassEngine.activityTint(primaryActivity.type),
+                    inactiveColor = tokens.secondaryTextColor
+                )
             }
         }
 
@@ -548,6 +645,20 @@ private fun StackedActivityHeaderBar(
                     iconSize = 16.dp,
                     showBadgeDot = notificationCount > 1,
                     modifier = Modifier.testTag("clear_all_notifications_btn")
+                )
+            }
+            if (showHistoryButton) {
+                GlowingControlIconButton(
+                    icon = Icons.Rounded.History,
+                    contentDescription = if (isHistoryOpen) "Close activity history" else "Open activity history",
+                    onClick = onToggleHistory,
+                    tint = tokens.secondaryTextColor,
+                    accentColor = accent,
+                    isActive = isHistoryOpen,
+                    reducedMotion = reducedMotion,
+                    visualSize = 28.dp,
+                    iconSize = 15.dp,
+                    modifier = Modifier.testTag("header_history_toggle_btn")
                 )
             }
             GlowingControlIconButton(
@@ -1332,7 +1443,9 @@ private fun ExpandedNotificationCard(
     tokens: LiquidGlassTokens,
     redactSensitiveContent: Boolean,
     showPreview: Boolean = true,
-    callbacks: IslandInteractionCallbacks
+    callbacks: IslandInteractionCallbacks,
+    allNotifications: List<IslandActivity.NotificationAlert> = emptyList(),
+    prefs: IslandPreferences? = null
 ) {
     val accentColor = tokens.accentColor
     var activeReplyAction by remember(alert.id) { mutableStateOf<NotificationActionItem?>(null) }
@@ -1344,14 +1457,24 @@ private fun ExpandedNotificationCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            BitmapOrIconBadge(
-                bitmap = alert.appIcon,
-                fallbackIcon = iconForActivity(alert),
+            val usedCustomIcon = CustomIconIfAssigned(
+                packageName = alert.packageName,
+                activityTypeKey = "NOTIFICATION",
                 tint = accentColor,
-                contentDescription = alert.appName,
-                sizeDp = 42,
-                roundedSquare = true
+                sizeDp = 42.dp,
+                cornerRadiusDp = 12.dp,
+                contentDescription = alert.appName
             )
+            if (!usedCustomIcon) {
+                BitmapOrIconBadge(
+                    bitmap = alert.appIcon,
+                    fallbackIcon = iconForActivity(alert),
+                    tint = accentColor,
+                    contentDescription = alert.appName,
+                    sizeDp = 42,
+                    roundedSquare = true
+                )
+            }
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -1606,6 +1729,24 @@ private fun ExpandedNotificationCard(
                         }
                     }
                 }
+            }
+        }
+        if (prefs?.enableNotificationGrouping == true && allNotifications.size > 1 && !redactSensitiveContent) {
+            val grouped = remember(allNotifications, prefs.groupPriorityOrder) {
+                com.example.dynamicisland.engine.NotificationGroupEngine.group(
+                    allNotifications,
+                    prefs.groupPriorityOrder
+                )
+            }
+            if (grouped.isNotEmpty()) {
+                SmartNotificationGroupStrip(
+                    groups = grouped,
+                    activeAlertId = alert.id,
+                    expandByDefault = prefs.groupExpandByDefault,
+                    tokens = tokens,
+                    onSelectNotification = callbacks::onSelectActivity,
+                    onDismissNotification = callbacks::onDismiss
+                )
             }
         }
     }

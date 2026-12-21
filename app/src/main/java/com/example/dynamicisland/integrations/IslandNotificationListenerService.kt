@@ -227,7 +227,7 @@ object NotificationParser {
         val hasStopRecordingAction = lower.containsAny("save and stop", "stop recording", "pause recording", "finish recording")
 
         val detectedKind = when {
-            lower.containsAny("out for delivery", "delivering", "courier", "order arriving", "picked up your order", "preparing your order", "doorstep") ->
+            lower.containsAny("out for delivery", "delivering", "courier", "order arriving", "picked up your order", "preparing your order", "doorstep", "in transit", "parcel", "package delivered", "shipped") ->
                 JourneyKind.DELIVERY
             lower.containsAny("driver is", "ride arriving", "cab arriving", "uber", "lyft", "ola", "en route to pickup", "trip in progress") ->
                 JourneyKind.RIDE
@@ -247,8 +247,14 @@ object NotificationParser {
                     "arrived at destination", "eta "
                 ) ->
                 JourneyKind.NAVIGATION
-            hasProgressBar && (category == Notification.CATEGORY_PROGRESS || lower.containsAny("downloading", "uploading", "backup", "sending file", "installing", "exporting", "syncing")) ->
+            (hasProgressBar || isOngoing) && lower.containsAny("quick share", "nearby share", "receiving file", "sending file", "transferring") ->
                 JourneyKind.DOWNLOAD
+            hasProgressBar && (category == Notification.CATEGORY_PROGRESS || lower.containsAny("downloading", "uploading", "backup", "installing", "exporting", "syncing")) ->
+                JourneyKind.DOWNLOAD
+            isOngoing && (lower.containsAny("workout", "running session", "cycling", "walking session", "calories burned", "heart rate") || (category == Notification.CATEGORY_WORKOUT)) ->
+                JourneyKind.GENERIC
+            isOngoing && lower.containsAny("live score", "halftime", "full time", "inning", "quarter ", "overtime", "wicket", "penalty shootout", "match live") ->
+                JourneyKind.GENERIC
             hasProgressBar && isOngoing ->
                 JourneyKind.GENERIC
             else -> null

@@ -167,7 +167,7 @@ class DeviceStatusMonitor(
             }.getOrDefault(pkg.substringAfterLast('.'))
             if (label.isNotBlank()) {
                 publishStatus(
-                    kind = DeviceStatusKind.USB,
+                    kind = DeviceStatusKind.APP_INSTALL,
                     title = "App Installed",
                     subtitle = label,
                     isActive = true,

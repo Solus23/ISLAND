@@ -1,5 +1,6 @@
 package com.example.dynamicisland
 
+import android.app.Notification
 import android.app.PendingIntent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -9,10 +10,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import com.example.dynamicisland.domain.model.DeviceStatusKind
 import com.example.dynamicisland.domain.model.IslandActivity
+import com.example.dynamicisland.integrations.DeviceStatusMonitor
+import com.example.dynamicisland.integrations.NotificationParser
 import com.example.dynamicisland.domain.model.IslandDisplayState
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.model.IslandUiState
+import com.example.dynamicisland.domain.model.JourneyKind
 import com.example.dynamicisland.domain.model.PermissionSnapshot
 import com.example.dynamicisland.domain.usecase.ActivityStateEngine
 import com.example.dynamicisland.domain.usecase.IslandActivityManager
@@ -71,15 +76,20 @@ class NotificationPeekAndCounterTest {
         )
     }
 
-    private fun media(id: String = "media_com.spotify.music", title: String = "Track One"): IslandActivity.MediaPlayback {
+    private fun media(
+        id: String = "media_com.spotify.music",
+        title: String = "Track One",
+        pkg: String = "com.spotify.music",
+        isPlaying: Boolean = true
+    ): IslandActivity.MediaPlayback {
         return IslandActivity.MediaPlayback(
             id = id,
             title = title,
             artist = "Artist",
             album = "Album",
             appName = "Spotify",
-            packageName = "com.spotify.music",
-            isPlaying = true,
+            packageName = pkg,
+            isPlaying = isPlaying,
             durationMs = 180_000L,
             positionMs = 45_000L
         )
@@ -97,16 +107,13 @@ class NotificationPeekAndCounterTest {
         )
         runCurrent()
 
-        // During the 3s window, compact pill shows the notification
         assertEquals("notif_1", manager.uiState.value.compactPrimaryActivity?.id)
         assertEquals(1, manager.uiState.value.notificationCount)
 
-        // Still peeking at 2.9s
         advanceTimeBy(2_900L)
         runCurrent()
         assertEquals("notif_1", manager.uiState.value.compactPrimaryActivity?.id)
 
-        // After 3s total, compact pill retreats to null (live activities only), notification stays persisted!
         advanceTimeBy(200L)
         runCurrent()
         assertNull(manager.uiState.value.compactPrimaryActivity)
@@ -116,10 +123,29 @@ class NotificationPeekAndCounterTest {
     }
 
     @Test
-    fun notification_peeksOverLiveActivityThenRevertsToLiveActivityAndCounterExcludesLive() = runTest {
-        val manager = IslandActivityManager(stateEngine = ActivityStateEngine(), scope = backgroundScope)
-        val liveMedia = media()
-        val liveTimer = IslandActivity.TimerActivity(
+    fun otherLiveMiniPillActivities_excludesMainPillAppAndCapsAtFour() {
+        val spotifyMain = media(id = "media_spotify", pkg = "com.spotify.music")
+        val spotifyDuplicateProgress = IslandActivity.LiveProgressActivity(
+            id = "progress_spotify",
+            journeyKind = JourneyKind.DOWNLOAD,
+            title = "Downloading playlist",
+            subtitle = "Spotify",
+            etaLabel = "60%",
+            progress = 0.6f,
+            appName = "Spotify",
+            packageName = "com.spotify.music"
+        )
+        val maps = IslandActivity.LiveProgressActivity(
+            id = "progress_maps",
+            journeyKind = JourneyKind.NAVIGATION,
+            title = "Turn right",
+            subtitle = "Maps",
+            etaLabel = "5m",
+            progress = 0.5f,
+            appName = "Maps",
+            packageName = "com.google.android.apps.maps"
+        )
+        val timer = IslandActivity.TimerActivity(
             id = "timer_1",
             label = "Pasta",
             totalDurationMs = 60_000L,
@@ -127,53 +153,53 @@ class NotificationPeekAndCounterTest {
             endElapsedMs = 45_000L,
             isRunning = true
         )
-        manager.upsertActivity(liveMedia)
-        manager.upsertActivity(liveTimer)
-        runCurrent()
-
-        // Live activities do NOT count as notifications
-        assertEquals(0, manager.uiState.value.notificationCount)
-        assertEquals(2, manager.uiState.value.liveActivities.size)
-
-        // New notification peeks temporarily on compact pill
-        manager.upsertActivity(
-            activity = notification("notif_2", "Bob"),
-            autoDismissAfterMs = null,
-            peekOnCompactMs = IslandActivityManager.NOTIFICATION_PEEK_DURATION_MS
+        val stopwatch = IslandActivity.StopwatchActivity(
+            id = "sw_1",
+            elapsedMs = 12_000L,
+            startedAtElapsedMs = 0L,
+            isRunning = true
         )
-        runCurrent()
-        assertEquals("notif_2", manager.uiState.value.compactPrimaryActivity?.id)
-        assertEquals(1, manager.uiState.value.notificationCount)
+        val delivery = IslandActivity.LiveProgressActivity(
+            id = "progress_uber",
+            journeyKind = JourneyKind.DELIVERY,
+            title = "Order arriving",
+            subtitle = "Uber Eats",
+            etaLabel = "3m",
+            progress = 0.8f,
+            appName = "Uber Eats",
+            packageName = "com.ubercab.eats"
+        )
+        val call = IslandActivity.CallStatus(
+            id = "call_1",
+            callerName = "Sam",
+            callStateLabel = "01:12",
+            startedAtElapsedMs = 0L,
+            isOngoing = true,
+            packageName = "com.samsung.android.dialer"
+        )
+        val notif = notification("n1", "Alice")
 
-        // After 3s, compact pill returns to live activity; notification remains in extended pill
-        advanceTimeBy(3_050L)
-        runCurrent()
-        assertTrue(manager.uiState.value.compactPrimaryActivity !is IslandActivity.NotificationAlert)
-        assertEquals(1, manager.uiState.value.notificationCount)
-        assertEquals(3, manager.uiState.value.activities.size)
+        val state = IslandUiState(
+            displayState = IslandDisplayState.COMPACT,
+            activities = listOf(spotifyMain, spotifyDuplicateProgress, maps, timer, stopwatch, delivery, call, notif),
+            selectedActivityId = spotifyMain.id
+        )
 
-        // Clear All Notifications removes only notifications and keeps all live activities
-        val cleared = manager.clearNotificationsOnly()
-        assertEquals(1, cleared)
-        assertEquals(0, manager.uiState.value.notificationCount)
-        assertEquals(2, manager.uiState.value.activities.size)
-        assertNull(manager.uiState.value.peekingNotificationId)
+        val minis = state.otherLiveMiniPillActivities
+        assertEquals(4, minis.size)
+        assertTrue(minis.none { it.id == spotifyMain.id })
+        assertTrue(minis.none { it.id == spotifyDuplicateProgress.id })
+        assertTrue(minis.none { it is IslandActivity.NotificationAlert })
     }
 
     @Test
-    fun compactView_hidesCountMiniPillWhenOnlyLiveActivitiesExist() {
+    fun compactView_neverShowsCounterOrMainAppMiniPillAndShowsNotifCountInExpandedHeader() {
         val uiState = IslandUiState(
             displayState = IslandDisplayState.COMPACT,
             activities = listOf(
                 media(),
-                IslandActivity.TimerActivity(
-                    id = "timer_1",
-                    label = "Tea",
-                    totalDurationMs = 120_000L,
-                    remainingMs = 90_000L,
-                    endElapsedMs = 90_000L,
-                    isRunning = true
-                )
+                notification("n1", "Alice"),
+                notification("n2", "Bob")
             )
         )
         composeRule.setContent {
@@ -191,26 +217,21 @@ class NotificationPeekAndCounterTest {
         }
         composeRule.waitForIdle()
         assertEquals(0, composeRule.onAllNodesWithTag("activity_count_mini_pill").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithTag("live_app_icon_mini_pill").fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("music_aurora_underglow").assertIsDisplayed()
     }
 
     @Test
-    fun compactView_showsNotificationCountMiniPillAfterPeekEndsAndNoLiveActivityExists() {
+    fun compactView_hidesMusicAuroraWhenPaused() {
         val uiState = IslandUiState(
             displayState = IslandDisplayState.COMPACT,
-            activities = listOf(
-                notification("n1", "Alice"),
-                notification("n2", "Bob")
-            ),
-            peekingNotificationId = null
+            activities = listOf(media(isPlaying = false))
         )
-        assertNull(uiState.compactPrimaryActivity)
-        assertEquals(2, uiState.notificationCount)
-
         composeRule.setContent {
             DynamicIslandTheme(darkTheme = true) {
                 DynamicIslandView(
                     uiState = uiState,
-                    prefs = IslandPreferences(reducedMotion = true, enableSplitBubble = true),
+                    prefs = IslandPreferences(reducedMotion = true),
                     callbacks = noopCallbacks,
                     onTapToggleExpand = {},
                     onLongPressContextMenu = {},
@@ -220,8 +241,36 @@ class NotificationPeekAndCounterTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("activity_count_mini_pill").assertIsDisplayed()
-        composeRule.onNodeWithText("2").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("music_aurora_underglow").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun expandedView_showsPendingNotificationCountInHeaderAndHidesAurora() {
+        val uiState = IslandUiState(
+            displayState = IslandDisplayState.EXPANDED,
+            activities = listOf(
+                media(isPlaying = true),
+                notification("n1", "Alice"),
+                notification("n2", "Bob")
+            )
+        )
+        composeRule.setContent {
+            DynamicIslandTheme(darkTheme = true) {
+                DynamicIslandView(
+                    uiState = uiState,
+                    prefs = IslandPreferences(reducedMotion = true),
+                    callbacks = noopCallbacks,
+                    onTapToggleExpand = {},
+                    onLongPressContextMenu = {},
+                    onSwipeSwitchActivity = {},
+                    onSwipeDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("expanded_notification_count_badge").assertIsDisplayed()
+        composeRule.onNodeWithText("2 unread").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("music_aurora_underglow").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -241,7 +290,7 @@ class NotificationPeekAndCounterTest {
                     onStartTimerSeconds = {},
                     onStartStopwatch = {},
                     onSetSleepTimerSeconds = { appliedSeconds = it },
-                    activeSleepTimerRemainingSec = 3909 // 1:05:09
+                    activeSleepTimerRemainingSec = 3909
                 )
             }
         }
@@ -257,5 +306,56 @@ class NotificationPeekAndCounterTest {
         composeRule.onNodeWithTag("custom_sleep_start_btn").performClick()
 
         assertEquals(1 * 3600 + 25 * 60 + 30, appliedSeconds)
+    }
+
+    @Test
+    fun deviceStatusKind_appInstallHasDistinctIdFromUsb() {
+        assertTrue(DeviceStatusMonitor.idFor(DeviceStatusKind.APP_INSTALL) != DeviceStatusMonitor.idFor(DeviceStatusKind.USB))
+    }
+
+    @Test
+    fun notificationParser_detectsQuickShareParcelWorkoutAndOngoingSportsScore() {
+        fun makeNotif(title: String, text: String, ongoing: Boolean, progressMax: Int = 0, category: String? = null): Notification {
+            return Notification().apply {
+                extras.putCharSequence(Notification.EXTRA_TITLE, title)
+                extras.putCharSequence(Notification.EXTRA_TEXT, text)
+                if (ongoing) flags = flags or Notification.FLAG_ONGOING_EVENT
+                if (progressMax > 0) {
+                    extras.putInt(Notification.EXTRA_PROGRESS_MAX, progressMax)
+                    extras.putInt(Notification.EXTRA_PROGRESS, progressMax / 2)
+                }
+                this.category = category
+            }
+        }
+
+        val quickShare = NotificationParser.parse(
+            makeNotif("Quick Share", "Receiving file photo.jpg", ongoing = true, progressMax = 100),
+            "Quick Share"
+        )
+        assertEquals(JourneyKind.DOWNLOAD, quickShare?.liveProgress?.journeyKind)
+
+        val parcel = NotificationParser.parse(
+            makeNotif("Amazon", "Parcel in transit - arriving today", ongoing = false),
+            "Amazon"
+        )
+        assertEquals(JourneyKind.DELIVERY, parcel?.liveProgress?.journeyKind)
+
+        val workout = NotificationParser.parse(
+            makeNotif("Samsung Health", "Running session 24 min", ongoing = true, category = Notification.CATEGORY_WORKOUT),
+            "Samsung Health"
+        )
+        assertEquals(JourneyKind.GENERIC, workout?.liveProgress?.journeyKind)
+
+        val sportsOngoing = NotificationParser.parse(
+            makeNotif("Match Live", "Team A 2 - 1 Team B • Halftime", ongoing = true),
+            "Sports"
+        )
+        assertEquals(JourneyKind.GENERIC, sportsOngoing?.liveProgress?.journeyKind)
+
+        val sportsPromoNonOngoing = NotificationParser.parse(
+            makeNotif("Match Live", "Watch highlights now!", ongoing = false),
+            "Sports"
+        )
+        assertNull(sportsPromoNonOngoing?.liveProgress)
     }
 }

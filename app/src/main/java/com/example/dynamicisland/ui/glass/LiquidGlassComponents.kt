@@ -6,8 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -224,37 +222,6 @@ fun DarkGlassSurface(
     ) {
         content()
     }
-}
-
-/**
- * Solid opaque stacked depth layer peeking beneath an expanded island when 2+ live
- * activities are active. No translucency or blur.
- */
-@Composable
-fun StackedGlassPeek(
-    cornerRadius: Dp,
-    @Suppress("UNUSED_PARAMETER") isLightGlass: Boolean,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val shape = RoundedCornerShape(
-        bottomStart = cornerRadius,
-        bottomEnd = cornerRadius,
-        topStart = 8.dp,
-        topEnd = 8.dp
-    )
-    Box(
-        modifier = modifier
-            .fillMaxWidth(0.90f)
-            .height(8.dp)
-            .clip(shape)
-            .background(CharcoalCard)
-            .border(
-                width = 1.dp,
-                color = lerpOpaque(CharcoalBorder, accentColor, 0.32f),
-                shape = shape
-            )
-    )
 }
 
 /**

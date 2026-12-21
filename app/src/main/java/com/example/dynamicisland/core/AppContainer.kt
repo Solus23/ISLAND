@@ -2,6 +2,7 @@ package com.example.dynamicisland.core
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.view.DisplayCutout
 import com.example.dynamicisland.ai.GeminiAgentEngine
 import com.example.dynamicisland.ai.GeminiDeviceToolExecutor
@@ -16,14 +17,19 @@ import com.example.dynamicisland.ai.expansion.PersonalMemoryManager
 import com.example.dynamicisland.ai.expansion.SpatialAudioFeedbackManager
 import com.example.dynamicisland.cursor.CursorDesignManager
 import com.example.dynamicisland.studio.AnimationEventManager
+import com.example.dynamicisland.data.ActivityHistoryRepository
+import com.example.dynamicisland.data.CustomActivityIconRepository
 import com.example.dynamicisland.data.DataStorePreferencesRepository
 import com.example.dynamicisland.data.NotificationHistoryRepository
 import com.example.dynamicisland.domain.model.ActivityType
+import com.example.dynamicisland.domain.model.CustomIconAssignment
+import com.example.dynamicisland.domain.model.HapticEvent
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandPreferences
 import com.example.dynamicisland.domain.repository.PreferencesRepository
 import com.example.dynamicisland.domain.usecase.ActivityStateEngine
 import com.example.dynamicisland.domain.usecase.IslandActivityManager
+import com.example.dynamicisland.engine.HapticSyncCoordinator
 import com.example.dynamicisland.engine.SmartActionType
 import com.example.dynamicisland.integrations.BatteryIntegration
 import com.example.dynamicisland.integrations.BluetoothIntegration
@@ -59,10 +65,19 @@ class AppContainer(val appContext: Context) {
 
     val preferencesRepository: PreferencesRepository = DataStorePreferencesRepository(appContext)
     val notificationHistoryRepository = NotificationHistoryRepository(appContext, applicationScope)
+    val activityHistoryRepository = ActivityHistoryRepository(appContext, applicationScope)
+    val customActivityIconRepository = CustomActivityIconRepository(appContext)
+    val hapticSyncCoordinator = HapticSyncCoordinator(appContext)
     val permissionManager = PermissionManager(appContext)
     val shizukuManager = ShizukuManager(appContext)
     val stateEngine = ActivityStateEngine()
-    val activityManager = IslandActivityManager(stateEngine = stateEngine, scope = applicationScope)
+    val activityManager = IslandActivityManager(
+        stateEngine = stateEngine,
+        scope = applicationScope,
+        onHistoryStarted = { entry -> activityHistoryRepository.recordAsync(entry) },
+        onHistoryFinished = { id, status -> activityHistoryRepository.markFinishedAsync(id, status) },
+        onHapticEvent = { event -> triggerHapticEvent(event) }
+    )
 
     val animationEventManager = AnimationEventManager(appContext)
     val personalMemoryManager = PersonalMemoryManager(appContext)
@@ -450,6 +465,12 @@ class AppContainer(val appContext: Context) {
         clipboardAndDropIntegration.setEnabled(prefs.enableSmartDrop)
         privacyIndicatorIntegration.setEnabled(prefs.enablePrivacyDots)
         deviceStatusMonitor.setEnabled(prefs.enableDeviceStatusIndicators)
+        activityManager.setPriorityMode(prefs.activityPriorityMode)
+        activityHistoryRepository.updatePolicy(
+            enabled = prefs.enableActivityHistory,
+            retentionDays = prefs.activityHistoryRetentionDays,
+            maxItems = prefs.activityHistoryMaxItems
+        )
         if (!prefs.enableNotifications) {
             activityManager.removeByType(ActivityType.NOTIFICATION)
         }
@@ -467,5 +488,49 @@ class AppContainer(val appContext: Context) {
         } else if (WakeWordService.isRunning.value) {
             WakeWordService.stop(appContext)
         }
+    }
+
+    fun triggerHapticEvent(event: HapticEvent) {
+        hapticSyncCoordinator.trigger(event, currentPreferences)
+    }
+
+    fun removeActivityHistoryEntry(id: String) {
+        applicationScope.launch {
+            activityHistoryRepository.remove(id)
+        }
+    }
+
+    fun clearActivityHistory() {
+        applicationScope.launch {
+            activityHistoryRepository.clearAll()
+        }
+    }
+
+    suspend fun importCustomIcon(targetKey: String, uri: Uri): Boolean {
+        val fileName = customActivityIconRepository.importImageFromUri(targetKey, uri) ?: return false
+        val currentMap = CustomActivityIconRepository.decodeAssignments(currentPreferences.customIconAssignmentsJson)
+        val oldFile = currentMap[targetKey]?.imageFileName
+        val updated = currentMap.toMutableMap().apply {
+            put(targetKey, CustomIconAssignment(targetKey = targetKey, imageFileName = fileName))
+        }
+        preferencesRepository.updatePreferences {
+            it.copy(customIconAssignmentsJson = CustomActivityIconRepository.encodeAssignments(updated))
+        }
+        if (oldFile != null && oldFile != fileName) {
+            customActivityIconRepository.deleteImageFile(oldFile)
+        }
+        return true
+    }
+
+    fun clearCustomIcon(targetKey: String) {
+        val currentMap = CustomActivityIconRepository.decodeAssignments(currentPreferences.customIconAssignmentsJson)
+        val oldFile = currentMap[targetKey]?.imageFileName
+        val updated = currentMap.toMutableMap().apply { remove(targetKey) }
+        applicationScope.launch {
+            preferencesRepository.updatePreferences {
+                it.copy(customIconAssignmentsJson = CustomActivityIconRepository.encodeAssignments(updated))
+            }
+        }
+        customActivityIconRepository.deleteImageFile(oldFile)
     }
 }

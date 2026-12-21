@@ -298,6 +298,12 @@ fun GesturesScreen(
                 }
             }
         }
+        item {
+            HapticSyncSettingsCard(
+                prefs = prefs,
+                onUpdatePrefs = onUpdatePrefs
+            )
+        }
     }
 }
 

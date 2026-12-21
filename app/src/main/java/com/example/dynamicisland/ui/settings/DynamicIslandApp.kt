@@ -68,6 +68,13 @@ import com.example.dynamicisland.ui.components.LocalAnimationSpeed
 import com.example.dynamicisland.ui.components.LocalReducedMotion
 import com.example.dynamicisland.ui.components.NeumorphicDock
 import com.example.dynamicisland.ui.components.NeumorphicRail
+import com.example.dynamicisland.ui.island.ActivityHistoryActions
+import com.example.dynamicisland.ui.island.HapticCallbackHolder
+import com.example.dynamicisland.ui.island.LocalActivityHistoryActions
+import com.example.dynamicisland.ui.island.LocalActivityHistoryEntries
+import com.example.dynamicisland.ui.island.LocalCustomIconResolver
+import com.example.dynamicisland.ui.island.LocalHapticSync
+import com.example.dynamicisland.ui.island.buildCustomIconResolver
 import com.example.ui.theme.DynamicIslandTheme
 import com.example.ui.theme.neu
 
@@ -238,10 +245,28 @@ fun DynamicIslandApp(
             )
         }
 
+        val activityHistoryEntries by viewModel.activityHistoryEntries.collectAsStateWithLifecycle()
+        val customIconResolver = remember(prefs.customIconAssignmentsJson) {
+            buildCustomIconResolver(viewModel.customIconRepository, prefs.customIconAssignmentsJson)
+        }
+        val historyActions = remember(viewModel) {
+            ActivityHistoryActions(
+                onRemoveEntry = viewModel::removeActivityHistoryEntry,
+                onClearAll = viewModel::clearActivityHistory
+            )
+        }
+        val hapticHolder = remember(viewModel) {
+            HapticCallbackHolder(onEvent = viewModel::triggerHapticEvent)
+        }
+
         CompositionLocalProvider(
             LocalAnimationFxMode provides prefs.fxMode,
             LocalReducedMotion provides prefs.reducedMotion,
-            LocalAnimationSpeed provides prefs.animationSpeed
+            LocalAnimationSpeed provides prefs.animationSpeed,
+            LocalCustomIconResolver provides customIconResolver,
+            LocalActivityHistoryEntries provides activityHistoryEntries,
+            LocalActivityHistoryActions provides historyActions,
+            LocalHapticSync provides hapticHolder
         ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -405,7 +430,9 @@ fun DynamicIslandApp(
                                     onReplayIntro = {
                                         introReplayKey += 1
                                         introReplayActive = true
-                                    }
+                                    },
+                                    onImportCustomIconUri = viewModel::importCustomIconUri,
+                                    onClearCustomIcon = viewModel::clearCustomIcon
                                 )
                             }
 
@@ -435,7 +462,9 @@ fun DynamicIslandApp(
                                     activeSleepTimerRemainingSec = sleepRemainingSec,
                                     onCopyHistoryOtp = { code -> viewModel.copyCommandToClipboard("OTP", code) },
                                     onRemoveHistoryEntry = viewModel::removeHistoryEntry,
-                                    onClearNotificationHistory = viewModel::clearNotificationHistory
+                                    onClearNotificationHistory = viewModel::clearNotificationHistory,
+                                    activityHistoryCount = activityHistoryEntries.size,
+                                    onClearActivityHistory = viewModel::clearActivityHistory
                                 )
                             }
 

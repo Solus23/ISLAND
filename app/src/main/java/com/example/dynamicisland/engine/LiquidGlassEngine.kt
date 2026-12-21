@@ -114,6 +114,7 @@ object LiquidGlassEngine {
                 com.example.dynamicisland.domain.model.DeviceStatusKind.BATTERY_SAVER -> AmberAlert
                 com.example.dynamicisland.domain.model.DeviceStatusKind.ROTATION -> ElectricCyan
                 com.example.dynamicisland.domain.model.DeviceStatusKind.USB -> ElectricCyan
+                com.example.dynamicisland.domain.model.DeviceStatusKind.APP_INSTALL -> EmeraldCharge
                 com.example.dynamicisland.domain.model.DeviceStatusKind.SCREEN_RECORDING -> CoralCall
             }
             is IslandActivity.AiAssistantActivity -> if (activity.isLiveSession || activity.isVisionActive) ElectricCyan else OriginViolet

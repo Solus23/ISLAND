@@ -309,7 +309,7 @@ data class IslandPreferences(
     val borderGradientEnabled: Boolean = false,
     val customAccentColorHex: String? = null,
     val showLiveAppIconBadge: Boolean = true,
-    val liveAppIconInMiniPill: Boolean = true,
+    val liveAppIconInMiniPill: Boolean = false,
 
     // What is shown toggles (compact & expanded)
     val showIdleIndicatorDot: Boolean = true,
@@ -438,7 +438,46 @@ data class IslandPreferences(
 
     // Gaming / Anime App Opening Intro Animation
     val appIntroAnimationEnabled: Boolean = true,
-    val appIntroStyle: AppIntroStyle = AppIntroStyle.CYBER_SLASH
+    val appIntroStyle: AppIntroStyle = AppIntroStyle.CYBER_SLASH,
+
+    // Phase 2 — Adaptive Extended-Pill Dimensions
+    val adaptiveExpandedSizingEnabled: Boolean = true,
+    val preferredPanelPreset: ExtendedPanelPreset = ExtendedPanelPreset.AUTO,
+
+    // Phase 3 — Swipeable Activity Pages
+    val swipeablePagesEnabled: Boolean = true,
+    val showPageIndicators: Boolean = true,
+
+    // Phase 4 — Liquid Morph Transitions
+    val liquidMorphEnabled: Boolean = true,
+    val liquidMorphIntensity: Float = 0.72f,
+
+    // Phase 5 — Context-Aware Pill & Priority
+    val contextAwareEnabled: Boolean = true,
+    val activityPriorityMode: ActivityPriorityMode = ActivityPriorityMode.BALANCED,
+
+    // Phase 6 — Smart Activity History
+    val enableActivityHistory: Boolean = true,
+    val activityHistoryRetentionDays: Int = 7,
+    val activityHistoryMaxItems: Int = 80,
+
+    // Phase 7 — Haptic Animation Synchronization
+    val hapticIntensity: Float = 0.75f,
+    val hapticOnExpand: Boolean = true,
+    val hapticOnCollapse: Boolean = true,
+    val hapticOnPageSwitch: Boolean = true,
+    val hapticOnNotifArrival: Boolean = true,
+    val hapticOnDismiss: Boolean = true,
+    val hapticOnControls: Boolean = true,
+    val hapticOnTransitions: Boolean = true,
+
+    // Phase 8 — Smart Notification Grouping
+    val enableNotificationGrouping: Boolean = true,
+    val groupExpandByDefault: Boolean = false,
+    val groupPriorityOrder: NotificationGroupPriorityMode = NotificationGroupPriorityMode.URGENT_FIRST,
+
+    // Phase 9 — Custom Activity Icons (JSON map of package or "type:<TYPE>" -> assignment)
+    val customIconAssignmentsJson: String = "{}"
 ) {
     fun resetProgressiveTypography(): IslandPreferences = copy(
         progressiveTypographyEnabled = true,

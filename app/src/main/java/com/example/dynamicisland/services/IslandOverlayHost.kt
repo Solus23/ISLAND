@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,11 +53,19 @@ import com.example.dynamicisland.domain.model.IslandStylePreset
 import com.example.dynamicisland.domain.model.NotificationActionItem
 import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.PinnedDropItem
+import com.example.dynamicisland.engine.AdaptivePillSizer
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.SmartActionOption
 import com.example.dynamicisland.integrations.IslandNotificationListenerService
+import com.example.dynamicisland.ui.island.ActivityHistoryActions
 import com.example.dynamicisland.ui.island.DynamicIslandView
+import com.example.dynamicisland.ui.island.HapticCallbackHolder
 import com.example.dynamicisland.ui.island.IslandInteractionCallbacks
+import com.example.dynamicisland.ui.island.LocalActivityHistoryActions
+import com.example.dynamicisland.ui.island.LocalActivityHistoryEntries
+import com.example.dynamicisland.ui.island.LocalCustomIconResolver
+import com.example.dynamicisland.ui.island.LocalHapticSync
+import com.example.dynamicisland.ui.island.buildCustomIconResolver
 import com.example.dynamicisland.utils.CutoutHelper
 import com.example.dynamicisland.utils.OverlayBoundsManager
 import com.example.ui.theme.DynamicIslandTheme
@@ -244,6 +253,19 @@ class IslandOverlayHost(
                 val isVisualExpandAllowed by isVisualExpandAllowedFlow.collectAsStateWithLifecycle()
                 val studioQueue by container.animationEventManager.activeQueue.collectAsStateWithLifecycle()
                 val cutoutCalibration by container.cutoutCalibration.collectAsStateWithLifecycle()
+                val historyEntries by container.activityHistoryRepository.entries.collectAsStateWithLifecycle()
+                val customIconResolver = remember(currentPrefs.customIconAssignmentsJson) {
+                    buildCustomIconResolver(container.customActivityIconRepository, currentPrefs.customIconAssignmentsJson)
+                }
+                val historyActions = remember {
+                    ActivityHistoryActions(
+                        onRemoveEntry = { id -> container.removeActivityHistoryEntry(id) },
+                        onClearAll = { container.clearActivityHistory() }
+                    )
+                }
+                val hapticHolder = remember {
+                    HapticCallbackHolder(onEvent = { event -> container.triggerHapticEvent(event) })
+                }
                 val density = LocalDensity.current
                 val stableContainerWidthDp = remember(screenWidthPx, density.density) {
                     (with(density) { screenWidthPx.toDp() } - 16.dp).coerceAtLeast(180.dp)
@@ -306,12 +328,18 @@ class IslandOverlayHost(
                     appFontPack = currentPrefs.appFontPack,
                     pillFontPack = currentPrefs.pillFontPack
                 ) {
-                    if (!suppressCompletely) {
-                        Box(
-                            modifier = rootModifier,
-                            contentAlignment = boxAlign
-                        ) {
-                            DynamicIslandView(
+                    CompositionLocalProvider(
+                        LocalCustomIconResolver provides customIconResolver,
+                        LocalActivityHistoryEntries provides historyEntries,
+                        LocalActivityHistoryActions provides historyActions,
+                        LocalHapticSync provides hapticHolder
+                    ) {
+                        if (!suppressCompletely) {
+                            Box(
+                                modifier = rootModifier,
+                                contentAlignment = boxAlign
+                            ) {
+                                DynamicIslandView(
                                 uiState = uiState,
                                 prefs = currentPrefs,
                                 callbacks = callbacks,
@@ -407,6 +435,7 @@ class IslandOverlayHost(
                                     }
                                 }
                             )
+                        }
                         }
                     }
                 }
@@ -551,8 +580,8 @@ class IslandOverlayHost(
                     !isDragMode
                 val suppress = hideForRecording || hideForManual || hideForLock || hideForLandscape || hideForIdle || hideForApp
                 val wantWide = !suppress && (isExpanded || isDragMode || snap.isFingerDragActive)
-                // Include ActivityCountMiniPill whenever any activity exists so WindowManager never clips its touch area
-                val hasSidePill = !suppress && snap.hasActivity
+                // Reserve side width ONLY for other concurrent live mini pills (max 4, never counter or main pill app).
+                val hasSidePill = !suppress && container.activityManager.uiState.value.otherLiveMiniPillActivities.isNotEmpty()
                 applyWidthTransition(
                     prefs = snap.prefs,
                     wantWide = wantWide,
@@ -587,7 +616,7 @@ class IslandOverlayHost(
             (prefs.hideWhenIdle && state.primaryActivity == null && !isDragMode) ||
             hideForApp
         val wantWide = !suppress && (isExpanded || isDragMode || isFingerDragActiveFlow.value)
-        val hasSidePill = !suppress && state.primaryActivity != null
+        val hasSidePill = !suppress && state.otherLiveMiniPillActivities.isNotEmpty()
         applyWidthTransition(
             prefs = prefs,
             wantWide = wantWide,
@@ -765,18 +794,13 @@ class IslandOverlayHost(
     private fun computeCompactWindowWidthPx(prefs: IslandPreferences, hasSidePill: Boolean): Int {
         if (!hasSidePill) return WindowManager.LayoutParams.WRAP_CONTENT
         val density = serviceContext.resources.displayMetrics.density
-        // Account for up to 4 detached mini pills (notification count pill + live app icon pill + extra live activity bubbles)
+        // Account strictly for other concurrent live mini pills (max 4; never counter or main-pill active app).
         val uiState = container.activityManager.uiState.value
-        val hasCompactLive = uiState.compactPrimaryActivity != null
-        val showLiveIcon = prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill && hasCompactLive
-        val showNotifCount = uiState.notificationCount > 0
-        val coreCount = (if (showLiveIcon) 1 else 0) + (if (showNotifCount) 1 else 0)
-        val extraLiveCount = if (prefs.enableSplitBubble && hasCompactLive) {
-            (uiState.liveActivities.size - 1).coerceAtLeast(0).coerceAtMost((4 - coreCount).coerceAtLeast(0))
+        val activeSidePills = if (prefs.enableSplitBubble) {
+            uiState.otherLiveMiniPillActivities.size.coerceIn(1, 4)
         } else {
-            0
+            return WindowManager.LayoutParams.WRAP_CONTENT
         }
-        val activeSidePills = (coreCount + extraLiveCount).coerceIn(1, 4)
         val actualCompactDp = (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f) + 12f
         val perSideCount = if (prefs.pillAlignment == PillAlignment.CENTER) {
             ((activeSidePills + 1) / 2).coerceIn(1, 2)
@@ -795,15 +819,36 @@ class IslandOverlayHost(
 
     private fun computeExpandedWindowHeightPx(): Int {
         val density = serviceContext.resources.displayMetrics.density
+        val fontScale = serviceContext.resources.configuration.fontScale
+        val isLandscape = readIsLandscape(serviceContext.resources.configuration)
         val screenHeightPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching { windowManager.currentWindowMetrics.bounds.height() }
                 .getOrDefault(serviceContext.resources.displayMetrics.heightPixels)
         } else {
             serviceContext.resources.displayMetrics.heightPixels
         }
-        val tightDp = OverlayBoundsManager.computeTightExpandedWindowHeightDp(container.currentPreferences)
-        val preferred = (tightDp * density).toInt()
-        return preferred.coerceAtMost((screenHeightPx * 0.50f).toInt().coerceAtLeast(240))
+        val screenWidthDp = (screenWidthPxFlow.value / density).coerceAtLeast(240f)
+        val screenHeightDp = (screenHeightPx / density).coerceAtLeast(480f)
+        val prefs = container.currentPreferences
+        val state = container.activityManager.uiState.value
+        val dims = AdaptivePillSizer.calculate(
+            primary = state.primaryActivity,
+            allActivities = state.activities,
+            prefs = prefs,
+            screenWidthDp = screenWidthDp,
+            fontScale = fontScale,
+            isLandscape = isLandscape,
+            isDragMode = state.isDragTargetActive && prefs.enableSmartDrop,
+            idleHubOpen = state.isIdleHubOpen && state.primaryActivity == null
+        )
+        val budgetDp = AdaptivePillSizer.computeWindowHeightBudgetDp(
+            prefs = prefs,
+            adaptiveHeightDp = maxOf(dims.heightDp, if (prefs.enableActivityHistory) 252f else dims.heightDp),
+            screenHeightDp = screenHeightDp
+        )
+        val fallbackDp = OverlayBoundsManager.computeTightExpandedWindowHeightDp(prefs)
+        val preferred = (maxOf(budgetDp, fallbackDp) * density).toInt()
+        return preferred.coerceAtMost((screenHeightPx * 0.56f).toInt().coerceAtLeast(240))
     }
 
     private fun computeWindowX(prefs: IslandPreferences, isWideWindow: Boolean, density: Float): Int {

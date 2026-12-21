@@ -1,7 +1,6 @@
 package com.example.dynamicisland.ui.island
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -15,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -56,6 +56,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import com.example.dynamicisland.domain.model.HapticEvent
 import com.example.dynamicisland.domain.model.IdleTapAction
 import com.example.dynamicisland.domain.model.IslandActivity
 import com.example.dynamicisland.domain.model.IslandDisplayState
@@ -66,6 +69,7 @@ import com.example.dynamicisland.domain.model.LongPressAction
 import com.example.dynamicisland.domain.model.PillAlignment
 import com.example.dynamicisland.domain.model.RingerModeState
 import com.example.dynamicisland.domain.model.TapAction
+import com.example.dynamicisland.engine.AdaptivePillSizer
 import com.example.dynamicisland.engine.AnimationEngine
 import com.example.dynamicisland.engine.GestureReleaseAction
 import com.example.dynamicisland.engine.LiquidGlassEngine
@@ -73,7 +77,6 @@ import com.example.dynamicisland.engine.TransitionMath
 import com.example.dynamicisland.ui.glass.AdaptiveIslandShape
 import com.example.dynamicisland.ui.glass.CameraCollarToPillShape
 import com.example.dynamicisland.ui.glass.DarkGlassSurface
-import com.example.dynamicisland.ui.glass.StackedGlassPeek
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalPanel
@@ -121,6 +124,7 @@ fun DynamicIslandView(
     val primary = uiState.primaryActivity
     val compactPrimary = uiState.compactPrimaryActivity
     val compactSecondary = uiState.compactSecondaryActivity
+    val otherLiveMiniPills = uiState.otherLiveMiniPillActivities
     val notificationCount = uiState.notificationCount
     val hasActiveActivity = primary != null
     val isDragMode = uiState.isDragTargetActive && prefs.enableSmartDrop
@@ -199,10 +203,22 @@ fun DynamicIslandView(
         }
     }
 
-    // Reset transient drag deltas when morphing between compact and expanded so taps never drift.
+    var showHistoryPage by remember { mutableStateOf(false) }
+    var lastHapticExpanded by remember { mutableStateOf(isExpanded) }
+    val hapticSync = LocalHapticSync.current
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Reset transient drag deltas & history page when collapsing; fire discrete haptic milestones.
     LaunchedEffect(isExpanded) {
         dragOffsetX = 0f
         dragOffsetY = 0f
+        if (!isExpanded) {
+            showHistoryPage = false
+        }
+        if (lastHapticExpanded != isExpanded) {
+            lastHapticExpanded = isExpanded
+            hapticSync.onEvent(if (isExpanded) HapticEvent.EXPAND else HapticEvent.COLLAPSE)
+        }
     }
 
     val latestPrimary by rememberUpdatedState(primary)
@@ -349,8 +365,7 @@ fun DynamicIslandView(
     )
 
     val swipeThresholdPx = with(density) { (58f / prefs.gestureSensitivity.coerceIn(0.5f, 2.0f)).dp.toPx() }
-    val showDetachedBubble = !isExpanded && prefs.enableSplitBubble && compactSecondary != null
-    val showLiveAppMiniPill = !isExpanded && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill && compactPrimary != null
+    val showDetachedBubble = !isExpanded && prefs.enableSplitBubble && otherLiveMiniPills.isNotEmpty()
     val customBorderColor = remember(prefs.customBorderColorHex) {
         prefs.customBorderColorHex?.let(LiquidGlassEngine::parseHexColor)
     }
@@ -358,13 +373,10 @@ fun DynamicIslandView(
         prefs.customBorderSecondaryHex?.let(LiquidGlassEngine::parseHexColor)
     }
     val bubbleSizeDp = prefs.compactHeightDp.coerceIn(32f, 44f).dp
-    val miniPillVisualSizeDp = (prefs.compactHeightDp * 0.68f).coerceIn(22f, 28f).dp
     val minTouchPx = with(density) { 48.dp.roundToPx() }
     val compactHeightPx = with(density) { prefs.compactHeightDp.coerceAtLeast(32f).dp.roundToPx() }
     val bubbleGapPx = with(density) { 6.dp.roundToPx() }
-    val miniGapPx = with(density) { 5.dp.roundToPx() }
     val bubbleWidthPx = with(density) { bubbleSizeDp.roundToPx() }
-    val miniVisualPx = with(density) { miniPillVisualSizeDp.roundToPx() }
     var lastTapTimeMs by remember(primary?.id) { mutableLongStateOf(0L) }
 
     fun performHaptic(type: HapticFeedbackType = HapticFeedbackType.TextHandleMove) {
@@ -478,10 +490,60 @@ fun DynamicIslandView(
         contentAlignment = boxHorizontalAlignment
     ) {
         val effectiveMaxWidth = overrideContainerWidthDp ?: maxWidth
-        val maxExpandedWidth = (effectiveMaxWidth - 16.dp).coerceIn(120.dp, 420.dp)
-        val minExpandedWidth = 220.dp.coerceAtMost(maxExpandedWidth)
-        val widthFraction = (prefs.expandedWidthPercent.coerceIn(70f, 98f) / 100f)
-        val expandedWidth = (effectiveMaxWidth * widthFraction).coerceIn(minExpandedWidth, maxExpandedWidth)
+        val adaptiveDims = remember(
+            primary,
+            uiState.activities,
+            prefs,
+            effectiveMaxWidth,
+            density.fontScale,
+            isLandscape,
+            isDragMode,
+            idleHubOpen,
+            showHistoryPage
+        ) {
+            AdaptivePillSizer.calculate(
+                primary = primary ?: lastRenderedPrimary,
+                allActivities = uiState.activities,
+                prefs = prefs,
+                screenWidthDp = effectiveMaxWidth.value,
+                fontScale = density.fontScale,
+                isLandscape = isLandscape,
+                isDragMode = isDragMode,
+                idleHubOpen = idleHubOpen,
+                showHistoryPage = showHistoryPage
+            )
+        }
+        val morphIntensity = prefs.liquidMorphIntensity.coerceIn(0.2f, 1.0f)
+        val morphDamping = if (prefs.liquidMorphEnabled && !prefs.reducedMotion) {
+            (0.86f - morphIntensity * 0.16f).coerceIn(0.66f, 0.88f)
+        } else {
+            feel.damping
+        }
+        val morphStiffness = if (prefs.liquidMorphEnabled && !prefs.reducedMotion) {
+            (feel.stiffness * (0.85f + morphIntensity * 0.35f))
+        } else {
+            feel.stiffness
+        }
+        val expandedWidth by animateDpAsState(
+            targetValue = adaptiveDims.widthDp.dp.coerceAtMost((effectiveMaxWidth - 16.dp).coerceAtLeast(180.dp)),
+            animationSpec = AnimationEngine.dpMorphSpec(
+                reducedMotion = prefs.reducedMotion || !prefs.liquidMorphEnabled,
+                speedMultiplier = prefs.animationSpeed,
+                dampingRatio = morphDamping,
+                baseStiffness = morphStiffness
+            ),
+            label = "adaptive_expanded_width"
+        )
+        val expandedHeight by animateDpAsState(
+            targetValue = adaptiveDims.heightDp.dp,
+            animationSpec = AnimationEngine.dpMorphSpec(
+                reducedMotion = prefs.reducedMotion || !prefs.liquidMorphEnabled,
+                speedMultiplier = prefs.animationSpeed,
+                dampingRatio = morphDamping,
+                baseStiffness = morphStiffness
+            ),
+            label = "adaptive_expanded_height"
+        )
 
         // Sleek compact pill cap (no cutout safe zone blocking the middle)
         val hardCompactCapDp = (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f)
@@ -505,8 +567,8 @@ fun DynamicIslandView(
             compactHeightDp = prefs.compactHeightDp.coerceAtLeast(32f),
             compactCornerRadiusDp = (prefs.compactHeightDp / 2f).coerceIn(14f, 28f),
             expandedWidthDp = expandedWidth.value,
-            expandedHeightDp = FIXED_EXPANDED_HEIGHT_DP.value,
-            expandedCornerRadiusDp = expandedCornerDp.value,
+            expandedHeightDp = expandedHeight.value,
+            expandedCornerRadiusDp = adaptiveDims.cornerRadiusDp,
             compactElevationDp = 6f,
             expandedElevationDp = 14f,
             reducedMotion = prefs.reducedMotion
@@ -539,10 +601,36 @@ fun DynamicIslandView(
                         scaleY = pressScale * chargingPulse.value
                     }
             ) {
+                val isMusicPlayingCompact = !isExpanded &&
+                    !isDragMode &&
+                    !idleHubOpen &&
+                    (compactPrimary as? IslandActivity.MediaPlayback)?.isPlaying == true &&
+                    currentExpansionProgress <= 0.15f
+                val auroraHeightDp = 24.dp
+                val auroraWidthDp = compactAnchorDp.coerceAtLeast(108.dp)
+                val auroraOverlapYPx = with(density) { 7.dp.roundToPx() }
                 Box(
                     modifier = containerWidthModifier,
                     contentAlignment = boxHorizontalAlignment
                 ) {
+                    if (isMusicPlayingCompact) {
+                        // Draw classic Apple multi-color Aurora directly beneath the compact music pill
+                        Box(
+                            modifier = Modifier
+                                .width(auroraWidthDp)
+                                .height(auroraHeightDp)
+                                .offset {
+                                    IntOffset(x = 0, y = compactHeightPx - auroraOverlapYPx)
+                                }
+                        ) {
+                            MusicAuroraUnderglow(
+                                visible = true,
+                                glowIntensity = prefs.glowIntensity,
+                                reducedMotion = prefs.reducedMotion,
+                                speedMultiplier = prefs.animationSpeed
+                            )
+                        }
+                    }
                 Box(
                     modifier = Modifier
                         .onSizeChanged { size ->
@@ -916,7 +1004,7 @@ fun DynamicIslandView(
                                         Box(
                                             modifier = Modifier
                                                 .requiredWidth(expandedWidth)
-                                                .requiredHeight(FIXED_EXPANDED_HEIGHT_DP)
+                                                .requiredHeight(expandedHeight)
                                                 .graphicsLayer {
                                                     alpha = if (isDragMode || idleHubOpen) 1f else singleSurfaceMetrics.expandedLayerAlpha
                                                 }
@@ -952,9 +1040,11 @@ fun DynamicIslandView(
                                                     accessibilityActionsAvailable = accessibilityActionsAvailable,
                                                     onSwitchDirection = { dir ->
                                                         lastSwitchDirection = dir
-                                                        performHaptic()
+                                                        hapticSync.onEvent(HapticEvent.PAGE_SWITCH)
                                                     },
-                                                    pinnedActivityIds = uiState.pinnedActivityIds
+                                                    pinnedActivityIds = uiState.pinnedActivityIds,
+                                                    showHistoryPage = showHistoryPage,
+                                                    onToggleHistoryPage = { showHistoryPage = !showHistoryPage }
                                                 )
                                             }
                                             if (canAutoCollapseNow && prefs.showAutoTimeoutBar && !isDragMode) {
@@ -1105,7 +1195,7 @@ fun DynamicIslandView(
                         ) { (expanded, key, contextMenu) ->
                             when {
                                 key == "drag_target" -> {
-                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(FIXED_EXPANDED_HEIGHT_DP)) {
+                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(expandedHeight)) {
                                         DragDropTargetContent(
                                             isHovered = uiState.isDragHovered,
                                             tokens = tokens
@@ -1113,7 +1203,7 @@ fun DynamicIslandView(
                                     }
                                 }
                                 key == "idle_hub" -> {
-                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(FIXED_EXPANDED_HEIGHT_DP)) {
+                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(expandedHeight)) {
                                         IdleQuickHubContent(
                                             prefs = prefs,
                                             tokens = tokens,
@@ -1157,7 +1247,7 @@ fun DynamicIslandView(
                                 }
                                 expanded && (primary != null || lastRenderedPrimary != null) -> {
                                     val renderedPrimary = primary ?: lastRenderedPrimary!!
-                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(FIXED_EXPANDED_HEIGHT_DP)) {
+                                    Box(modifier = Modifier.widthIn(min = expandedWidth, max = expandedWidth).height(expandedHeight)) {
                                         ExpandedIslandContent(
                                             primaryActivity = renderedPrimary,
                                             allActivities = uiState.activities.ifEmpty { listOf(renderedPrimary) },
@@ -1170,9 +1260,11 @@ fun DynamicIslandView(
                                             accessibilityActionsAvailable = accessibilityActionsAvailable,
                                             onSwitchDirection = { dir ->
                                                 lastSwitchDirection = dir
-                                                performHaptic()
+                                                hapticSync.onEvent(HapticEvent.PAGE_SWITCH)
                                             },
-                                            pinnedActivityIds = uiState.pinnedActivityIds
+                                            pinnedActivityIds = uiState.pinnedActivityIds,
+                                            showHistoryPage = showHistoryPage,
+                                            onToggleHistoryPage = { showHistoryPage = !showHistoryPage }
                                         )
                                         if (canAutoCollapseNow && prefs.showAutoTimeoutBar) {
                                             Box(
@@ -1290,172 +1382,31 @@ fun DynamicIslandView(
                 }
             }
 
-            // Stacked live-activity depth peek beneath expanded card
-            AnimatedVisibility(
-                visible = isExpanded && !isDragMode && uiState.hasMultipleActivities,
-                enter = AnimationEngine.stackedPeekEnter(prefs.reducedMotion, prefs.animationSpeed),
-                exit = AnimationEngine.stackedPeekExit(prefs.reducedMotion, prefs.animationSpeed)
-            ) {
-                StackedGlassPeek(
-                    cornerRadius = (prefs.cornerRadiusDp - 6f).coerceAtLeast(14f).dp,
-                    isLightGlass = false,
-                    accentColor = tokens.accentColor,
-                    modifier = Modifier
-                        .widthIn(max = expandedWidth)
-                        .testTag("stacked_glass_peek")
-                )
+            // Reserve soft bottom space for the music Aurora underglow so WindowManager WRAP_CONTENT never clips it.
+            val reserveAuroraSpace = !isExpanded &&
+                !isDragMode &&
+                !idleHubOpen &&
+                (compactPrimary as? IslandActivity.MediaPlayback)?.isPlaying == true &&
+                currentExpansionProgress <= 0.15f
+            if (reserveAuroraSpace) {
+                Spacer(modifier = Modifier.height(17.dp))
             }
         }
 
-        // ── LAYER 2: INDEPENDENT MINI PILL & SECONDARY BUBBLE LAYER ──
-        // Completely decoupled from the main pill's Column, offset, pressScale, notificationStretch,
-        // and expand/collapse morph. Uses GPU-only alpha/scale/slideX with zero layout resizing so
-        // side pills can NEVER pull or jitter the main pill horizontally.
-        val miniPillOnLeft = showDetachedBubble
-        val miniCenterYPx = ((compactHeightPx - minTouchPx.coerceAtLeast(miniVisualPx)) / 2f).roundToInt()
+        // ── LAYER 2: INDEPENDENT DETACHED MINI PILLS (OTHER LIVE ACTIVITIES ONLY, MAX 4) ──
+        // Rule:
+        //  - Counter mini pill is removed (notification count lives in the extended pill header).
+        //  - Main pill's active activity / originating app icon NEVER appears on any mini pill.
+        //  - Strictly capped at 4 detached mini pills for concurrent OTHER live activities.
         val bubbleCenterYPx = ((compactHeightPx - minTouchPx.coerceAtLeast(bubbleWidthPx)) / 2f).roundToInt()
-        val miniTouchPadHalfPx = ((minTouchPx - miniVisualPx).coerceAtLeast(0) / 2f).roundToInt()
         val bubbleTouchPadHalfPx = ((minTouchPx - bubbleWidthPx).coerceAtLeast(0) / 2f).roundToInt()
         val showSidePillsNow = if (prefs.singleSurfaceRenderingEnabled) {
             !isExpanded && !rawExpanded && currentExpansionProgress <= 0.15f
         } else {
             !modeTransition.currentState.first && !isExpanded && !rawExpanded
         }
-        val miniTargetVisible = showLiveAppMiniPill && showSidePillsNow && safeAnchorCompactWidthPx > 0
+        val extraBubbleActivities = if (showDetachedBubble) otherLiveMiniPills.take(4) else emptyList()
         val bubbleTargetVisible = showDetachedBubble && showSidePillsNow && safeAnchorCompactWidthPx > 0
-
-        val miniAlpha by animateFloatAsState(
-            targetValue = if (miniTargetVisible) 1f else 0f,
-            animationSpec = tween(
-                durationMillis = if (prefs.reducedMotion) 70 else if (miniTargetVisible) 165 else 90,
-                delayMillis = if (prefs.reducedMotion) 0 else if (miniTargetVisible) 75 else 0
-            ),
-            label = "mini_pill_alpha"
-        )
-        val miniScale by animateFloatAsState(
-            targetValue = if (miniTargetVisible) 1f else 0.72f,
-            animationSpec = if (prefs.reducedMotion) {
-                tween(70)
-            } else {
-                spring(dampingRatio = 0.80f, stiffness = 540f)
-            },
-            label = "mini_pill_scale"
-        )
-        val miniNudgeDp = with(density) { (if (miniPillOnLeft) 10.dp else (-10).dp).toPx() }
-        val miniSlidePx by animateFloatAsState(
-            targetValue = if (miniTargetVisible || prefs.reducedMotion) 0f else miniNudgeDp,
-            animationSpec = tween(durationMillis = if (miniTargetVisible) 165 else 90),
-            label = "mini_pill_slide"
-        )
-
-        if (miniAlpha > 0.01f && compactPrimary != null) {
-            Box(
-                modifier = Modifier
-                    .align(boxHorizontalAlignment)
-                    .offset {
-                        val xPx = when (prefs.pillAlignment) {
-                            PillAlignment.CENTER -> {
-                                val sideOffset = (safeAnchorCompactWidthPx / 2f + miniGapPx + miniVisualPx / 2f).roundToInt()
-                                if (miniPillOnLeft) -sideOffset else sideOffset
-                            }
-                            PillAlignment.START -> {
-                                val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
-                                safeAnchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx
-                            }
-                            PillAlignment.END -> {
-                                val extraBubble = if (showDetachedBubble) bubbleWidthPx + bubbleGapPx else 0
-                                -(safeAnchorCompactWidthPx + miniGapPx + extraBubble - miniTouchPadHalfPx)
-                            }
-                        }
-                        IntOffset(x = xPx + smoothDragX.roundToInt(), y = miniCenterYPx + smoothDragY.roundToInt())
-                    }
-                    .graphicsLayer {
-                        alpha = miniAlpha
-                        scaleX = miniScale
-                        scaleY = miniScale
-                        translationX = miniSlidePx
-                    }
-            ) {
-                LiveAppIconMiniPill(
-                    activity = compactPrimary,
-                    prefs = prefs,
-                    baseTokens = tokens,
-                    onClick = {
-                        if (miniTargetVisible) {
-                            performHaptic()
-                            onTapToggleExpand()
-                        }
-                    }
-                )
-            }
-        }
-
-        // ── STRICT MAX-4 MINI PILL RULE ──
-        // At most 4 detached mini pills appear simultaneously, including 1 dedicated glowy NOTIFICATION count mini pill:
-        // Slot budget = 1 (LiveAppIconMiniPill if compact live/peek shown) + 1 (ActivityCountMiniPill if notificationCount > 0) + remaining live bubbles.
-        val showCountPill = notificationCount > 0
-        val usedByCore = (if (showLiveAppMiniPill) 1 else 0) + (if (showCountPill) 1 else 0)
-        val remainingBubbleSlots = (4 - usedByCore).coerceAtLeast(0)
-        val extraBubbleActivities = if (showDetachedBubble && compactPrimary != null) {
-            uiState.liveActivities.filter { it.id != compactPrimary.id }.take(remainingBubbleSlots)
-        } else {
-            emptyList()
-        }
-
-        val countAlpha by animateFloatAsState(
-            targetValue = if (showCountPill && showSidePillsNow && safeAnchorCompactWidthPx > 0) 1f else 0f,
-            animationSpec = tween(
-                durationMillis = if (prefs.reducedMotion) 70 else if (showCountPill && showSidePillsNow) 165 else 90,
-                delayMillis = if (prefs.reducedMotion) 0 else if (showCountPill && showSidePillsNow) 65 else 0
-            ),
-            label = "count_pill_alpha"
-        )
-        val countScale by animateFloatAsState(
-            targetValue = if (showCountPill && showSidePillsNow && safeAnchorCompactWidthPx > 0) 1f else 0.72f,
-            animationSpec = if (prefs.reducedMotion) tween(70) else spring(dampingRatio = 0.78f, stiffness = 520f),
-            label = "count_pill_scale"
-        )
-
-        if (countAlpha > 0.01f && showCountPill) {
-            val stepPx = miniVisualPx + miniGapPx
-            val leftStackIndex = if (showLiveAppMiniPill && miniPillOnLeft) 1 else 0
-            Box(
-                modifier = Modifier
-                    .align(boxHorizontalAlignment)
-                    .offset {
-                        val xPx = when (prefs.pillAlignment) {
-                            PillAlignment.CENTER -> {
-                                val dist = (safeAnchorCompactWidthPx / 2f + miniGapPx + miniVisualPx / 2f + leftStackIndex * stepPx).roundToInt()
-                                -dist
-                            }
-                            PillAlignment.START -> {
-                                safeAnchorCompactWidthPx + miniGapPx + (if (showLiveAppMiniPill) stepPx else 0) - miniTouchPadHalfPx
-                            }
-                            PillAlignment.END -> {
-                                -(safeAnchorCompactWidthPx + miniGapPx + (if (showLiveAppMiniPill) stepPx else 0) - miniTouchPadHalfPx)
-                            }
-                        }
-                        IntOffset(x = xPx + smoothDragX.roundToInt(), y = miniCenterYPx + smoothDragY.roundToInt())
-                    }
-                    .graphicsLayer {
-                        alpha = countAlpha
-                        scaleX = countScale
-                        scaleY = countScale
-                    }
-            ) {
-                ActivityCountMiniPill(
-                    count = notificationCount,
-                    prefs = prefs,
-                    baseTokens = tokens,
-                    onClick = {
-                        if (showCountPill && showSidePillsNow) {
-                            performHaptic()
-                            onTapToggleExpand()
-                        }
-                    }
-                )
-            }
-        }
 
         val bubbleAlpha by animateFloatAsState(
             targetValue = if (bubbleTargetVisible) 1f else 0f,
