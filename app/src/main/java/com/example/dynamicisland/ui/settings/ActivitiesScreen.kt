@@ -86,6 +86,7 @@ fun ActivitiesScreen(
     onStartTimerSeconds: (Int) -> Unit,
     onStartStopwatch: () -> Unit,
     onSetSleepTimerSeconds: (Int) -> Unit = {},
+    activeSleepTimerRemainingSec: Int = 0,
     onCopyHistoryOtp: (String) -> Unit = {},
     onRemoveHistoryEntry: (String) -> Unit = {},
     onClearNotificationHistory: () -> Unit = {},
@@ -161,23 +162,50 @@ fun ActivitiesScreen(
 
         // Custom Media Sleep Timer (force pauses/stops all active music players)
         item {
+            var sleepHourText by remember { mutableStateOf("0") }
             var sleepMinText by remember { mutableStateOf("15") }
             var sleepSecText by remember { mutableStateOf("0") }
             NeumorphicCard(verticalSpacing = 10.dp) {
-                Text(
-                    text = "Custom Sleep Timer",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = neu.ink
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Custom Sleep Timer",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = neu.ink
+                    )
+                    if (activeSleepTimerRemainingSec > 0) {
+                        Text(
+                            text = com.example.dynamicisland.utils.TimeFormatter.formatDurationMs(
+                                activeSleepTimerRemainingSec * 1000L
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = primary,
+                            modifier = Modifier.testTag("custom_sleep_remaining_label")
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
+                        value = sleepHourText,
+                        onValueChange = { v -> sleepHourText = v.filter { it.isDigit() }.take(2) },
+                        label = { Text("Hours") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("custom_sleep_hours_input")
+                    )
+                    OutlinedTextField(
                         value = sleepMinText,
-                        onValueChange = { v -> sleepMinText = v.filter { it.isDigit() }.take(3) },
+                        onValueChange = { v -> sleepMinText = v.filter { it.isDigit() }.take(2) },
                         label = { Text("Minutes") },
                         singleLine = true,
                         modifier = Modifier
@@ -202,9 +230,10 @@ fun ActivitiesScreen(
                         text = "Start Sleep Timer",
                         emphasized = true,
                         onClick = {
-                            val mins = sleepMinText.toIntOrNull() ?: 0
+                            val hrs = (sleepHourText.toIntOrNull() ?: 0).coerceIn(0, 24)
+                            val mins = (sleepMinText.toIntOrNull() ?: 0).coerceIn(0, 59)
                             val secs = (sleepSecText.toIntOrNull() ?: 0).coerceIn(0, 59)
-                            val total = mins * 60 + secs
+                            val total = (hrs * 3600 + mins * 60 + secs).coerceAtMost(24 * 3600)
                             if (total > 0) {
                                 onSetSleepTimerSeconds(total)
                             }
@@ -220,7 +249,7 @@ fun ActivitiesScreen(
                     )
                 }
                 Text(
-                    text = "Force-pauses active music across Spotify, YouTube, YT Music, and Samsung Music when time runs out.",
+                    text = "Force-pauses active music across Spotify, YouTube, YT Music, and Samsung Music when time runs out (up to 24h).",
                     style = MaterialTheme.typography.bodySmall,
                     color = neu.mutedInk
                 )

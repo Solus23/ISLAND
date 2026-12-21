@@ -414,6 +414,10 @@ fun DynamicIslandApp(
                                 val currentPerms by viewModel.permissions.collectAsStateWithLifecycle()
                                 val currentInstalledApps by viewModel.installedApps.collectAsStateWithLifecycle()
                                 val currentHistory by viewModel.notificationHistory.collectAsStateWithLifecycle()
+                                val currentUiState by viewModel.islandUiState.collectAsStateWithLifecycle()
+                                val sleepRemainingSec = currentUiState.activities
+                                    .filterIsInstance<com.example.dynamicisland.domain.model.IslandActivity.MediaPlayback>()
+                                    .firstOrNull()?.sleepTimerRemainingSec ?: 0
 
                                 ActivitiesScreen(
                                     prefs = currentPrefs,
@@ -428,6 +432,7 @@ fun DynamicIslandApp(
                                     onStartTimerSeconds = { sec -> viewModel.startDemoTimer(sec) },
                                     onStartStopwatch = viewModel::startDemoStopwatch,
                                     onSetSleepTimerSeconds = { sec -> viewModel.islandCallbacks.onMediaSetCustomSleepTimer(sec) },
+                                    activeSleepTimerRemainingSec = sleepRemainingSec,
                                     onCopyHistoryOtp = { code -> viewModel.copyCommandToClipboard("OTP", code) },
                                     onRemoveHistoryEntry = viewModel::removeHistoryEntry,
                                     onClearNotificationHistory = viewModel::clearNotificationHistory

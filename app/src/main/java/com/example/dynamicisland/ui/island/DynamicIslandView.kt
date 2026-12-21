@@ -119,27 +119,30 @@ fun DynamicIslandView(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val primary = uiState.primaryActivity
-    val secondary = uiState.secondaryActivity
+    val compactPrimary = uiState.compactPrimaryActivity
+    val compactSecondary = uiState.compactSecondaryActivity
+    val notificationCount = uiState.notificationCount
     val hasActiveActivity = primary != null
     val isDragMode = uiState.isDragTargetActive && prefs.enableSmartDrop
     val idleHubOpen = uiState.isIdleHubOpen && !hasActiveActivity && prefs.idleTapAction == IdleTapAction.QUICK_HUB
     val rawExpanded = isDragMode || idleHubOpen || (uiState.displayState == IslandDisplayState.EXPANDED && hasActiveActivity)
     val isExpanded = rawExpanded && isVisualExpandAllowed
 
+    val surfaceActivity = if (isExpanded) primary else compactPrimary
     val effectiveState = if (isDragMode || idleHubOpen) IslandDisplayState.EXPANDED else uiState.displayState
     val tokens = LiquidGlassEngine.resolveTokens(
         displayState = effectiveState,
-        activity = primary,
+        activity = surfaceActivity,
         prefs = prefs,
         systemDarkTheme = systemDarkTheme
     )
-    val showGlow = isDragMode || idleHubOpen || LiquidGlassEngine.shouldShowGlow(uiState.displayState, primary, prefs)
+    val showGlow = isDragMode || idleHubOpen || LiquidGlassEngine.shouldShowGlow(uiState.displayState, surfaceActivity, prefs)
 
     val feel = prefs.animationFeel
     val expandedCornerDp = prefs.expandedCornerRadiusDp.coerceIn(16f, 40f).dp
     val targetCornerDp = if (isExpanded) expandedCornerDp else (prefs.compactHeightDp / 2f).dp
     val collarMorphProgress by animateFloatAsState(
-        targetValue = if (isExpanded || primary != null) 1f else 0f,
+        targetValue = if (isExpanded || compactPrimary != null) 1f else 0f,
         animationSpec = AnimationEngine.iosSpring(
             reducedMotion = prefs.reducedMotion,
             speedMultiplier = prefs.animationSpeed,
@@ -203,6 +206,7 @@ fun DynamicIslandView(
     }
 
     val latestPrimary by rememberUpdatedState(primary)
+    val latestCompactPrimary by rememberUpdatedState(compactPrimary)
     val latestHasActive by rememberUpdatedState(hasActiveActivity)
     val latestIsExpanded by rememberUpdatedState(isExpanded)
     val latestPrefs by rememberUpdatedState(prefs)
@@ -302,10 +306,10 @@ fun DynamicIslandView(
         }
     }
 
-    LaunchedEffect(primary?.id, primary?.updatedAtMs) {
-        val currentId = primary?.id
+    LaunchedEffect(compactPrimary?.id, compactPrimary?.updatedAtMs) {
+        val currentId = compactPrimary?.id
         if (currentId != null && currentId != previousPrimaryId) {
-            if (primary is IslandActivity.NotificationAlert) {
+            if (compactPrimary is IslandActivity.NotificationAlert) {
                 if (!prefs.reducedMotion && prefs.notificationStretchEnabled) {
                     notificationStretchX.snapTo(1f)
                     notificationStretchX.animateTo(
@@ -320,7 +324,7 @@ fun DynamicIslandView(
                     notificationFlash.snapTo(0.85f)
                     notificationFlash.animateTo(0f, animationSpec = tween(if (prefs.reducedMotion) 120 else 360))
                 }
-            } else if (primary is IslandActivity.BatteryStatus && primary.isCharging && !prefs.reducedMotion && prefs.chargingPulseEnabled) {
+            } else if (compactPrimary is IslandActivity.BatteryStatus && compactPrimary.isCharging && !prefs.reducedMotion && prefs.chargingPulseEnabled) {
                 chargingPulse.snapTo(1f)
                 chargingPulse.animateTo(1f, animationSpec = AnimationEngine.chargingPulseSpec(false))
             }
@@ -345,8 +349,8 @@ fun DynamicIslandView(
     )
 
     val swipeThresholdPx = with(density) { (58f / prefs.gestureSensitivity.coerceIn(0.5f, 2.0f)).dp.toPx() }
-    val showDetachedBubble = !isExpanded && prefs.enableSplitBubble && secondary != null
-    val showLiveAppMiniPill = !isExpanded && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill && primary != null
+    val showDetachedBubble = !isExpanded && prefs.enableSplitBubble && compactSecondary != null
+    val showLiveAppMiniPill = !isExpanded && prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill && compactPrimary != null
     val customBorderColor = remember(prefs.customBorderColorHex) {
         prefs.customBorderColorHex?.let(LiquidGlassEngine::parseHexColor)
     }
@@ -620,14 +624,20 @@ fun DynamicIslandView(
                                         if (latestIsExpanded) {
                                             latestOnTapToggleExpand()
                                         } else {
-                                            when (p.tapAction) {
-                                                TapAction.EXPAND_COLLAPSE -> latestOnTapToggleExpand()
-                                                TapAction.OPEN_APP -> latestCallbacks.onOpenSource(active)
-                                                TapAction.TOGGLE_PLAYBACK -> {
-                                                    if (active is IslandActivity.MediaPlayback) {
-                                                        latestCallbacks.onMediaTogglePlayPause()
-                                                    } else {
-                                                        latestOnTapToggleExpand()
+                                            val compactActive = latestCompactPrimary
+                                            if (compactActive == null) {
+                                                // Only persisted notifications exist (compact pill retreated after 3s peek) — expand to browse them.
+                                                latestOnTapToggleExpand()
+                                            } else {
+                                                when (p.tapAction) {
+                                                    TapAction.EXPAND_COLLAPSE -> latestOnTapToggleExpand()
+                                                    TapAction.OPEN_APP -> latestCallbacks.onOpenSource(compactActive)
+                                                    TapAction.TOGGLE_PLAYBACK -> {
+                                                        if (compactActive is IslandActivity.MediaPlayback) {
+                                                            latestCallbacks.onMediaTogglePlayPause()
+                                                        } else {
+                                                            latestOnTapToggleExpand()
+                                                        }
                                                     }
                                                 }
                                             }
@@ -975,7 +985,7 @@ fun DynamicIslandView(
                                         }
                                     }
                                     if (showCompactLayer && !isDragMode && !idleHubOpen) {
-                                        val compactActivity = primary ?: lastRenderedPrimary
+                                        val compactActivity = compactPrimary
                                         val singleCompactProgress: Float? = when (compactActivity) {
                                             is IslandActivity.MediaPlayback -> if (compactActivity.durationMs > 0L) {
                                                 (compactActivity.positionMs.toFloat() / compactActivity.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -1041,13 +1051,13 @@ fun DynamicIslandView(
                                             )
                                             CompactIslandContent(
                                                 primaryActivity = compactActivity,
-                                                secondaryActivity = secondary,
+                                                secondaryActivity = compactSecondary,
                                                 prefs = prefs,
                                                 tokens = tokens,
                                                 showInlineSecondaryBadge = !prefs.enableSplitBubble,
                                                 redactSensitiveContent = redactSensitiveContent,
                                                 privacyDots = uiState.privacyDots,
-                                                activityCount = uiState.activities.size,
+                                                activityCount = notificationCount,
                                                 cutoutNoGoWidthDp = 0f,
                                                 hasPixelFlow = prefs.pixelMatrixEnabled,
                                                 hasBottomProgressRail = singleHasBottomRail
@@ -1055,9 +1065,9 @@ fun DynamicIslandView(
                                         }
                                     }
                                     // 326 — Text Reflow Transition shared overlay bridge between compact and expanded anchors.
-                                    if (renderedPrimary != null && !isDragMode && !idleHubOpen) {
+                                    if (renderedPrimary != null && (compactPrimary != null || isExpanded) && !isDragMode && !idleHubOpen) {
                                         ReflowTransitionOverlay(
-                                            activity = renderedPrimary,
+                                            activity = if (isExpanded) renderedPrimary else (compactPrimary ?: renderedPrimary),
                                             progress = currentExpansionProgress,
                                             config = transitionConfig,
                                             compactWidthDp = compactAnchorDp,
@@ -1193,25 +1203,25 @@ fun DynamicIslandView(
                                 }
                                 else -> {
                                     val isCurrentlyCompact = !modeTransition.currentState.first && !modeTransition.targetState.first
-                                    val compactProgress: Float? = if (!isCurrentlyCompact) null else when (primary) {
-                                        is IslandActivity.MediaPlayback -> if (primary.durationMs > 0L) {
-                                            (primary.positionMs.toFloat() / primary.durationMs.toFloat()).coerceIn(0f, 1f)
+                                    val compactProgress: Float? = if (!isCurrentlyCompact) null else when (compactPrimary) {
+                                        is IslandActivity.MediaPlayback -> if (compactPrimary.durationMs > 0L) {
+                                            (compactPrimary.positionMs.toFloat() / compactPrimary.durationMs.toFloat()).coerceIn(0f, 1f)
                                         } else null
-                                        is IslandActivity.TimerActivity -> if (primary.totalDurationMs > 0L) {
-                                            (primary.remainingMs.toFloat() / primary.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+                                        is IslandActivity.TimerActivity -> if (compactPrimary.totalDurationMs > 0L) {
+                                            (compactPrimary.remainingMs.toFloat() / compactPrimary.totalDurationMs.toFloat()).coerceIn(0f, 1f)
                                         } else null
-                                        is IslandActivity.LiveProgressActivity -> if (!primary.isIndeterminate) {
-                                            primary.progress.coerceIn(0f, 1f)
+                                        is IslandActivity.LiveProgressActivity -> if (!compactPrimary.isIndeterminate) {
+                                            compactPrimary.progress.coerceIn(0f, 1f)
                                         } else null
-                                        is IslandActivity.BatteryStatus -> if (primary.isCharging) {
-                                            (primary.percentage / 100f).coerceIn(0f, 1f)
+                                        is IslandActivity.BatteryStatus -> if (compactPrimary.isCharging) {
+                                            (compactPrimary.percentage / 100f).coerceIn(0f, 1f)
                                         } else null
                                         else -> null
                                     }
-                                    val compactProgressActive = when (primary) {
-                                        is IslandActivity.MediaPlayback -> primary.isPlaying
-                                        is IslandActivity.TimerActivity -> primary.isRunning
-                                        is IslandActivity.BatteryStatus -> primary.isCharging
+                                    val compactProgressActive = when (compactPrimary) {
+                                        is IslandActivity.MediaPlayback -> compactPrimary.isPlaying
+                                        is IslandActivity.TimerActivity -> compactPrimary.isRunning
+                                        is IslandActivity.BatteryStatus -> compactPrimary.isCharging
                                         is IslandActivity.LiveProgressActivity -> true
                                         else -> false
                                     }
@@ -1219,20 +1229,20 @@ fun DynamicIslandView(
                                     Box(modifier = Modifier.widthIn(min = minCompactWidth, max = maxCompactWidth)) {
                                         BatchedPixelMatrixCanvas(
                                             accentColor = tokens.accentColor,
-                                            isIdleCollar = primary == null,
+                                            isIdleCollar = compactPrimary == null,
                                             petStyle = prefs.notchPetStyle,
-                                            isPetWearingHeadphones = (primary as? IslandActivity.MediaPlayback)?.isPlaying == true,
-                                            isPetSleeping = (primary as? IslandActivity.RingerStatus)?.mode == RingerModeState.SILENT,
+                                            isPetWearingHeadphones = (compactPrimary as? IslandActivity.MediaPlayback)?.isPlaying == true,
+                                            isPetSleeping = (compactPrimary as? IslandActivity.RingerStatus)?.mode == RingerModeState.SILENT,
                                             petJumpTick = petJumpTick,
-                                            isRinging = (primary as? IslandActivity.CallStatus)?.isOngoing == false,
-                                            isActiveAudio = (primary as? IslandActivity.MediaPlayback)?.isPlaying == true ||
-                                                primary is IslandActivity.CallStatus ||
-                                                (primary as? IslandActivity.BatteryStatus)?.isCharging == true ||
-                                                primary is IslandActivity.LiveProgressActivity,
+                                            isRinging = (compactPrimary as? IslandActivity.CallStatus)?.isOngoing == false,
+                                            isActiveAudio = (compactPrimary as? IslandActivity.MediaPlayback)?.isPlaying == true ||
+                                                compactPrimary is IslandActivity.CallStatus ||
+                                                (compactPrimary as? IslandActivity.BatteryStatus)?.isCharging == true ||
+                                                compactPrimary is IslandActivity.LiveProgressActivity,
                                             pixelMatrixEnabled = prefs.pixelMatrixEnabled,
                                             reducedMotion = prefs.reducedMotion,
                                             speedMultiplier = prefs.animationSpeed,
-                                            transferFraction = (primary as? IslandActivity.LiveProgressActivity)
+                                            transferFraction = (compactPrimary as? IslandActivity.LiveProgressActivity)
                                                 ?.takeIf { !it.isIndeterminate }?.progress,
                                             cutoutExclusionWidthDp = cutoutNoGoWidthDp,
                                             hasBottomProgressRail = hasBottomRail,
@@ -1244,18 +1254,18 @@ fun DynamicIslandView(
                                             cutoutExclusionWidthDp = cutoutNoGoWidthDp,
                                             isActive = compactProgressActive,
                                             reducedMotion = prefs.reducedMotion,
-                                            progressKey = primary?.id,
+                                            progressKey = compactPrimary?.id,
                                             modifier = Modifier.matchParentSize()
                                         )
                                         CompactIslandContent(
-                                            primaryActivity = primary,
-                                            secondaryActivity = secondary,
+                                            primaryActivity = compactPrimary,
+                                            secondaryActivity = compactSecondary,
                                             prefs = prefs,
                                             tokens = tokens,
                                             showInlineSecondaryBadge = !prefs.enableSplitBubble,
                                             redactSensitiveContent = redactSensitiveContent,
                                             privacyDots = uiState.privacyDots,
-                                            activityCount = uiState.activities.size,
+                                            activityCount = notificationCount,
                                             cutoutNoGoWidthDp = cutoutNoGoWidthDp,
                                             hasPixelFlow = prefs.pixelMatrixEnabled,
                                             hasBottomProgressRail = hasBottomRail
@@ -1338,7 +1348,7 @@ fun DynamicIslandView(
             label = "mini_pill_slide"
         )
 
-        if (miniAlpha > 0.01f && primary != null) {
+        if (miniAlpha > 0.01f && compactPrimary != null) {
             Box(
                 modifier = Modifier
                     .align(boxHorizontalAlignment)
@@ -1367,7 +1377,7 @@ fun DynamicIslandView(
                     }
             ) {
                 LiveAppIconMiniPill(
-                    activity = primary,
+                    activity = compactPrimary,
                     prefs = prefs,
                     baseTokens = tokens,
                     onClick = {
@@ -1381,14 +1391,13 @@ fun DynamicIslandView(
         }
 
         // ── STRICT MAX-4 MINI PILL RULE ──
-        // At most 4 detached mini pills appear simultaneously, including 1 dedicated glowy count mini pill:
-        // Slot budget = 1 (LiveAppIconMiniPill if shown) + 1 (ActivityCountMiniPill if any activity) + up to remaining SecondaryActivityBubbles.
-        val totalActivities = uiState.activities.size
-        val showCountPill = totalActivities > 0
+        // At most 4 detached mini pills appear simultaneously, including 1 dedicated glowy NOTIFICATION count mini pill:
+        // Slot budget = 1 (LiveAppIconMiniPill if compact live/peek shown) + 1 (ActivityCountMiniPill if notificationCount > 0) + remaining live bubbles.
+        val showCountPill = notificationCount > 0
         val usedByCore = (if (showLiveAppMiniPill) 1 else 0) + (if (showCountPill) 1 else 0)
         val remainingBubbleSlots = (4 - usedByCore).coerceAtLeast(0)
-        val extraBubbleActivities = if (showDetachedBubble && primary != null) {
-            uiState.activities.filter { it.id != primary.id }.take(remainingBubbleSlots)
+        val extraBubbleActivities = if (showDetachedBubble && compactPrimary != null) {
+            uiState.liveActivities.filter { it.id != compactPrimary.id }.take(remainingBubbleSlots)
         } else {
             emptyList()
         }
@@ -1407,7 +1416,7 @@ fun DynamicIslandView(
             label = "count_pill_scale"
         )
 
-        if (countAlpha > 0.01f && primary != null) {
+        if (countAlpha > 0.01f && showCountPill) {
             val stepPx = miniVisualPx + miniGapPx
             val leftStackIndex = if (showLiveAppMiniPill && miniPillOnLeft) 1 else 0
             Box(
@@ -1435,7 +1444,7 @@ fun DynamicIslandView(
                     }
             ) {
                 ActivityCountMiniPill(
-                    count = totalActivities,
+                    count = notificationCount,
                     prefs = prefs,
                     baseTokens = tokens,
                     onClick = {

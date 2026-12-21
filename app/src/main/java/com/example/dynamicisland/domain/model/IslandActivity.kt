@@ -411,6 +411,7 @@ data class IslandUiState(
     val displayState: IslandDisplayState = IslandDisplayState.IDLE,
     val activities: List<IslandActivity> = emptyList(),
     val selectedActivityId: String? = null,
+    val peekingNotificationId: String? = null,
     val showContextMenu: Boolean = false,
     val isDragTargetActive: Boolean = false,
     val isDragHovered: Boolean = false,
@@ -421,6 +422,7 @@ data class IslandUiState(
     val autoCollapseRestartToken: Long = 0L,
     val pinnedActivityIds: Set<String> = emptySet()
 ) {
+    /** All persisted items (live activities + notifications) for the extended pill. */
     val primaryActivity: IslandActivity?
         get() = activities.firstOrNull { it.id == selectedActivityId } ?: activities.firstOrNull()
 
@@ -428,6 +430,39 @@ data class IslandUiState(
         get() {
             val primary = primaryActivity ?: return null
             return activities.firstOrNull { it.id != primary.id }
+        }
+
+    /** Only unread/persisted NotificationAlert entries (excludes live activities). */
+    val notificationCount: Int
+        get() = activities.count { it.type == ActivityType.NOTIFICATION }
+
+    /** Live ongoing/transient non-notification activities eligible to occupy the compact pill. */
+    val liveActivities: List<IslandActivity>
+        get() = activities.filter { it.type != ActivityType.NOTIFICATION }
+
+    /**
+     * Compact-pill primary slot rule:
+     * 1) If a new notification is actively peeking (3s window), show it temporarily.
+     * 2) Otherwise show ONLY live activities (never persistent notifications).
+     * 3) Return null if no live activity and no active peek (counter mini pill stays visible).
+     */
+    val compactPrimaryActivity: IslandActivity?
+        get() {
+            val peekId = peekingNotificationId
+            if (peekId != null) {
+                val peeking = activities.firstOrNull {
+                    it.id == peekId && it.type == ActivityType.NOTIFICATION
+                }
+                if (peeking != null) return peeking
+            }
+            val live = liveActivities
+            return live.firstOrNull { it.id == selectedActivityId } ?: live.firstOrNull()
+        }
+
+    val compactSecondaryActivity: IslandActivity?
+        get() {
+            val compactPrimary = compactPrimaryActivity ?: return null
+            return liveActivities.firstOrNull { it.id != compactPrimary.id }
         }
 
     val hasMultipleActivities: Boolean

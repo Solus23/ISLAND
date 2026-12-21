@@ -588,6 +588,7 @@ private fun ExpandedMediaCard(
     val isSpotify = media.packageName == "com.spotify.music"
     var showSearchQueue by remember(media.id) { mutableStateOf(false) }
     var showCustomSleep by remember(media.id) { mutableStateOf(false) }
+    var customSleepHours by remember(media.id) { mutableStateOf("0") }
     var customSleepMin by remember(media.id) { mutableStateOf("15") }
     var searchQuery by remember(media.id) { mutableStateOf("") }
     var selectedTargetApp by remember(media.id) { mutableStateOf<String?>(null) }
@@ -682,9 +683,9 @@ private fun ExpandedMediaCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (media.sleepTimerRemainingSec > 0) {
-                        val timerMin = (media.sleepTimerRemainingSec + 59) / 60
+                        val timerLabel = TimeFormatter.formatDurationMs(media.sleepTimerRemainingSec * 1000L)
                         Text(
-                            text = "${timerMin}m",
+                            text = timerLabel,
                             color = accentColor,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
@@ -1008,8 +1009,25 @@ private fun ExpandedMediaCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedTextField(
+                    value = customSleepHours,
+                    onValueChange = { v -> customSleepHours = v.filter { it.isDigit() }.take(2) },
+                    placeholder = { Text("Hr", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = tokens.primaryTextColor,
+                        unfocusedTextColor = tokens.primaryTextColor,
+                        focusedBorderColor = accentColor,
+                        unfocusedBorderColor = tokens.borderColor,
+                        cursorColor = accentColor
+                    ),
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .onFocusChanged { callbacks.onReplyFocusChanged(it.isFocused) }
+                        .testTag("media_custom_sleep_hours_input")
+                )
+                OutlinedTextField(
                     value = customSleepMin,
-                    onValueChange = { v -> customSleepMin = v.filter { it.isDigit() }.take(3) },
+                    onValueChange = { v -> customSleepMin = v.filter { it.isDigit() }.take(2) },
                     placeholder = { Text("Min", style = MaterialTheme.typography.labelSmall) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1026,8 +1044,10 @@ private fun ExpandedMediaCard(
                 )
                 FilledTonalButton(
                     onClick = {
-                        val mins = customSleepMin.toIntOrNull() ?: 0
-                        callbacks.onMediaSetCustomSleepTimer(mins * 60)
+                        val hrs = (customSleepHours.toIntOrNull() ?: 0).coerceIn(0, 24)
+                        val mins = (customSleepMin.toIntOrNull() ?: 0).coerceIn(0, 59)
+                        val totalSec = (hrs * 3600 + mins * 60).coerceAtMost(24 * 3600)
+                        callbacks.onMediaSetCustomSleepTimer(totalSec)
                         showCustomSleep = false
                         callbacks.onReplyFocusChanged(false)
                     },
@@ -1145,8 +1165,7 @@ private fun ExpandedMediaCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val sleepLabel = if (media.sleepTimerRemainingSec > 0) {
-                        val m = (media.sleepTimerRemainingSec + 59) / 60
-                        "Sleep ${m}m"
+                        "Sleep ${TimeFormatter.formatDurationMs(media.sleepTimerRemainingSec * 1000L)}"
                     } else {
                         "Sleep Timer"
                     }

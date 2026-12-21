@@ -10,6 +10,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -506,7 +511,7 @@ fun LiveAppIconMiniPill(
 }
 
 /**
- * Dedicated mini counter pill displaying the total number of active notifications & activities
+ * Dedicated mini counter pill displaying the total number of pending/unread notifications
  * with a crisp zero-blur glowy white/accent number halo. Counts as 1 of the max-4 mini pill slots.
  */
 @Composable
@@ -560,16 +565,29 @@ fun ActivityCountMiniPill(
                         )
                     )
                 }
-                Text(
-                    text = label,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = if (label.length >= 3) 8.sp else 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    maxLines = 1
-                )
+                AnimatedContent(
+                    targetState = label,
+                    transitionSpec = {
+                        if (prefs.reducedMotion) {
+                            fadeIn(tween(60)) togetherWith fadeOut(tween(60))
+                        } else {
+                            (fadeIn(tween(130)) + scaleIn(initialScale = 0.7f, animationSpec = tween(130))) togetherWith
+                                (fadeOut(tween(90)) + scaleOut(targetScale = 0.8f, animationSpec = tween(90)))
+                        }
+                    },
+                    label = "notif_count_badge_anim"
+                ) { animatedLabel ->
+                    Text(
+                        text = animatedLabel,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = if (animatedLabel.length >= 3) 8.sp else 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

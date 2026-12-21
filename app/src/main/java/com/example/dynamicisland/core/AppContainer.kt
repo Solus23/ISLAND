@@ -326,7 +326,7 @@ class AppContainer(val appContext: Context) {
         when (activity) {
             is IslandActivity.NotificationAlert -> {
                 IslandNotificationListenerService.dismissNotificationIfAllowed(activity)
-                activityManager.dismissCurrentActivity()
+                activityManager.removeActivity(activity.id)
             }
             is IslandActivity.TimerActivity -> timerIntegration.resetTimer(activity.id)
             is IslandActivity.StopwatchActivity -> timerIntegration.resetStopwatch()

@@ -765,15 +765,18 @@ class IslandOverlayHost(
     private fun computeCompactWindowWidthPx(prefs: IslandPreferences, hasSidePill: Boolean): Int {
         if (!hasSidePill) return WindowManager.LayoutParams.WRAP_CONTENT
         val density = serviceContext.resources.displayMetrics.density
-        // Account for up to 4 detached mini pills (count pill + app icon pill + extra activity bubbles)
-        val totalActivities = container.activityManager.uiState.value.activities.size
-        val activeSidePills = if (prefs.enableSplitBubble) {
-            totalActivities.coerceIn(1, 4)
+        // Account for up to 4 detached mini pills (notification count pill + live app icon pill + extra live activity bubbles)
+        val uiState = container.activityManager.uiState.value
+        val hasCompactLive = uiState.compactPrimaryActivity != null
+        val showLiveIcon = prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill && hasCompactLive
+        val showNotifCount = uiState.notificationCount > 0
+        val coreCount = (if (showLiveIcon) 1 else 0) + (if (showNotifCount) 1 else 0)
+        val extraLiveCount = if (prefs.enableSplitBubble && hasCompactLive) {
+            (uiState.liveActivities.size - 1).coerceAtLeast(0).coerceAtMost((4 - coreCount).coerceAtLeast(0))
         } else {
-            val core = (if (prefs.showLiveAppIconBadge && prefs.liveAppIconInMiniPill) 1 else 0) +
-                (if (totalActivities > 0) 1 else 0)
-            core.coerceAtLeast(1)
+            0
         }
+        val activeSidePills = (coreCount + extraLiveCount).coerceIn(1, 4)
         val actualCompactDp = (prefs.compactWidthDp.coerceIn(112f, 168f) + 38f).coerceIn(144f, 196f) + 12f
         val perSideCount = if (prefs.pillAlignment == PillAlignment.CENTER) {
             ((activeSidePills + 1) / 2).coerceIn(1, 2)

@@ -363,7 +363,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
             runCatching { activeNotifications }
                 .getOrNull()
                 ?.sortedByDescending { it.postTime }
-                ?.forEach { processPostedNotification(it, prefs) }
+                ?.forEach { processPostedNotification(it, prefs, peekOnCompact = false) }
         }
     }
 
@@ -379,7 +379,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
         if (sbn == null) return
         val container = (applicationContext as? DynamicIslandApplication)?.container ?: return
         val prefs = container.currentPreferences
-        processPostedNotification(sbn, prefs)
+        processPostedNotification(sbn, prefs, peekOnCompact = true)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -398,13 +398,14 @@ class IslandNotificationListenerService : NotificationListenerService() {
             runCatching { activeNotifications }
                 .getOrNull()
                 ?.filter { it.packageName == sbn.packageName && it.key != sbn.key }
-                ?.forEach { processPostedNotification(it, prefs) }
+                ?.forEach { processPostedNotification(it, prefs, peekOnCompact = false) }
         }
     }
 
     private fun processPostedNotification(
         sbn: StatusBarNotification,
-        prefs: IslandPreferences
+        prefs: IslandPreferences,
+        peekOnCompact: Boolean = true
     ) {
         val container = (applicationContext as? DynamicIslandApplication)?.container ?: return
         val notification = sbn.notification
@@ -545,11 +546,16 @@ class IslandNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        // Persist notifications in the pill until the user manually dismisses them or taps
-        // "Clear All Notifications" (never auto-disappear real messages).
+        // Persist notifications in the extended pill until manually dismissed or cleared via
+        // "Clear All Notifications". Live arrivals peek on the normal compact pill for 3s only.
         container.activityManager.upsertActivity(
             activity = activity,
-            autoDismissAfterMs = null
+            autoDismissAfterMs = null,
+            peekOnCompactMs = if (peekOnCompact) {
+                com.example.dynamicisland.domain.usecase.IslandActivityManager.NOTIFICATION_PEEK_DURATION_MS
+            } else {
+                null
+            }
         )
         if (prefs.autoExpandOnAlert) {
             val collapseSec = if (prefs.expandedAutoCollapseSec > 0) {
@@ -677,7 +683,7 @@ class IslandNotificationListenerService : NotificationListenerService() {
                 .getOrNull()
                 ?.filter { (it.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 || it.notification.category == Notification.CATEGORY_CALL }
                 ?.take(8)
-                ?.forEach { service.processPostedNotification(it, prefs) }
+                ?.forEach { service.processPostedNotification(it, prefs, peekOnCompact = false) }
         }
     }
 }

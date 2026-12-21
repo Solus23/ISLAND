@@ -26,14 +26,18 @@ class IslandActivityManager(
     private val pinnedIds = linkedSetOf<String>()
     private var transientJobs = mutableMapOf<String, Job>()
     private var autoCollapseJob: Job? = null
+    private var notificationPeekJob: Job? = null
     @Volatile
     private var autoCollapsePaused: Boolean = false
 
     fun upsertActivity(
         activity: IslandActivity,
         autoDismissAfterMs: Long? = null,
-        selectImmediately: Boolean = false
+        selectImmediately: Boolean = false,
+        peekOnCompactMs: Long? = null
     ) {
+        val shouldStartPeek = activity is IslandActivity.NotificationAlert &&
+            peekOnCompactMs != null && peekOnCompactMs > 0L
         synchronized(lock) {
             val existing = activeMap[activity.id]
             if (existing != null && existing.updatedAtMs > activity.updatedAtMs) {
@@ -58,9 +62,14 @@ class IslandActivityManager(
                 displayState = nextDisplayState,
                 activities = sorted,
                 selectedActivityId = resolvedSelected,
+                peekingNotificationId = if (shouldStartPeek) activity.id else prev.peekingNotificationId,
                 showContextMenu = prev.showContextMenu && nextDisplayState == IslandDisplayState.EXPANDED,
                 isIdleHubOpen = false
             )
+        }
+
+        if (shouldStartPeek) {
+            scheduleNotificationPeek(activity.id, peekOnCompactMs!!)
         }
 
         if (autoDismissAfterMs != null && autoDismissAfterMs > 0L && !pinnedIds.contains(activity.id)) {
@@ -103,6 +112,8 @@ class IslandActivityManager(
             val prev = _uiState.value
             if (sorted.isEmpty()) {
                 autoCollapseJob?.cancel()
+                notificationPeekJob?.cancel()
+                notificationPeekJob = null
                 val nextState = stateEngine.transition(
                     prev.displayState,
                     IslandStateEvent.AllActivitiesCleared
@@ -111,10 +122,18 @@ class IslandActivityManager(
                     displayState = nextState,
                     activities = emptyList(),
                     selectedActivityId = null,
+                    peekingNotificationId = null,
                     showContextMenu = false,
                     pinnedActivityIds = emptySet()
                 )
             } else {
+                val clearedPeek = if (prev.peekingNotificationId == activityId) {
+                    notificationPeekJob?.cancel()
+                    notificationPeekJob = null
+                    null
+                } else {
+                    prev.peekingNotificationId
+                }
                 val currentSelected = prev.selectedActivityId
                 val nextSelected = if (currentSelected != null && sorted.any { it.id == currentSelected }) {
                     currentSelected
@@ -125,6 +144,7 @@ class IslandActivityManager(
                     state.copy(
                         activities = sorted,
                         selectedActivityId = nextSelected,
+                        peekingNotificationId = clearedPeek,
                         pinnedActivityIds = pinnedIds.toSet()
                     )
                 }
@@ -282,10 +302,18 @@ class IslandActivityManager(
                 prev.displayState,
                 IslandStateEvent.DismissCompleted(hasRemainingActivities = sorted.isNotEmpty())
             )
+            val clearedPeek = if (prev.peekingNotificationId == targetId) {
+                notificationPeekJob?.cancel()
+                notificationPeekJob = null
+                null
+            } else {
+                prev.peekingNotificationId
+            }
             _uiState.value = prev.copy(
                 displayState = finalState,
                 activities = sorted,
                 selectedActivityId = sorted.firstOrNull()?.id,
+                peekingNotificationId = clearedPeek,
                 showContextMenu = false,
                 pinnedActivityIds = pinnedIds.toSet()
             )
@@ -320,10 +348,13 @@ class IslandActivityManager(
             } else {
                 prev.displayState
             }
+            notificationPeekJob?.cancel()
+            notificationPeekJob = null
             _uiState.value = prev.copy(
                 displayState = nextDisplayState,
                 activities = sorted,
                 selectedActivityId = nextSelected,
+                peekingNotificationId = null,
                 showContextMenu = false,
                 pinnedActivityIds = pinnedIds.toSet()
             )
@@ -452,6 +483,8 @@ class IslandActivityManager(
 
     fun clearAll() {
         autoCollapseJob?.cancel()
+        notificationPeekJob?.cancel()
+        notificationPeekJob = null
         transientJobs.values.forEach { it.cancel() }
         transientJobs.clear()
         synchronized(lock) {
@@ -466,6 +499,7 @@ class IslandActivityManager(
                 displayState = next,
                 activities = emptyList(),
                 selectedActivityId = null,
+                peekingNotificationId = null,
                 showContextMenu = false,
                 pinnedActivityIds = emptySet()
             )
@@ -498,6 +532,19 @@ class IslandActivityManager(
         transientJobs.remove(activityId)?.cancel()
     }
 
+    private fun scheduleNotificationPeek(activityId: String, delayMs: Long) {
+        val coroutineScope = scope ?: return
+        notificationPeekJob?.cancel()
+        notificationPeekJob = coroutineScope.launch {
+            delay(delayMs)
+            synchronized(lock) {
+                if (_uiState.value.peekingNotificationId == activityId) {
+                    _uiState.update { it.copy(peekingNotificationId = null) }
+                }
+            }
+        }
+    }
+
     private fun scheduleAutoCollapse(autoCollapseAfterSec: Int?) {
         autoCollapseJob?.cancel()
         val seconds = autoCollapseAfterSec ?: return
@@ -519,5 +566,9 @@ class IslandActivityManager(
                 }
             }
         }
+    }
+
+    companion object {
+        const val NOTIFICATION_PEEK_DURATION_MS = 3_000L
     }
 }

@@ -295,14 +295,17 @@ class MediaIntegration(
             publishFromController(activeController)
             return
         }
-        sleepTimerRemainingSec = totalSec.coerceIn(1, 12 * 3600)
+        sleepTimerRemainingSec = totalSec.coerceIn(1, 24 * 3600)
         publishFromController(activeController)
         sleepTimerJob = scope.launch {
             while (isActive && sleepTimerRemainingSec > 0) {
                 delay(1000L)
                 sleepTimerRemainingSec = (sleepTimerRemainingSec - 1).coerceAtLeast(0)
                 if (sleepTimerRemainingSec == 0) {
+                    sleepTimerJob = null
                     forcePauseAllMedia()
+                    publishSleepTimerTick()
+                    break
                 }
                 publishSleepTimerTick()
             }
