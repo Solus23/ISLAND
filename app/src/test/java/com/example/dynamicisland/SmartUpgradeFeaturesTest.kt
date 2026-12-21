@@ -2,6 +2,8 @@ package com.example.dynamicisland
 
 import android.app.PendingIntent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -336,13 +338,14 @@ class SmartUpgradeFeaturesTest {
         )
 
         composeRule.setContent {
+            val uiState by manager.uiState.collectAsState()
             DynamicIslandTheme(darkTheme = true) {
                 CompositionLocalProvider(
                     LocalActivityHistoryEntries provides emptyList(),
                     LocalActivityHistoryActions provides ActivityHistoryActions()
                 ) {
                     DynamicIslandView(
-                        uiState = manager.uiState.value,
+                        uiState = uiState,
                         prefs = prefs,
                         callbacks = noopCallbacks,
                         onTapToggleExpand = {},
